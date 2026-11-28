@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-扫描件分类对齐';
+        var APP_VER = 'V710s-20261128-分类映射表修复';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -40463,25 +40463,44 @@ function _fhScanPreview(idx) {
 }
 
 function _fhScanOnCat() { /* 触发重绘时下拉已绑定 onchange */ }
-// V710s: 从 dietKnowledge 收集指定主分类下已有的子分类和细分类（主分类 = dietKnowledge.category）
+// V710s: 主分类→子分类 固定映射表（优先用文库树的固定子分类，避免 dietKnowledge 老条目 category 字段缺失导致过滤后为空）
+var _FH_TOP_SUB_MAP = {
+    '食养': ['人群配餐', '节气食养', '天气食养', '体质食养', '日常食养', '食养原则', '食养食谱', '当季食材', '烹饪技巧', '饮食文化', '食育', '食方', '食疗药膳', '内科食方'],
+    '食材': ['根菜类', '茎菜类', '叶菜类', '花菜类', '果菜类', '菌菇类', '豆类', '坚果类', '水产类', '禽肉类', '畜肉类', '蛋奶类'],
+    '食谱': ['家常快手', '宴客菜', '汤羹粥品', '面点主食', '凉菜小菜', '腌腊制品', '饮品甜品'],
+    '营养': ['宏量营养素', '微量营养素', '膳食纤维', '水分与电解质', '营养与疾病'],
+    '饮食文化': ['菜系文化', '节日饮食', '地域食俗', '饮食礼仪', '古籍食论'],
+};
+// V710s: 从 dietKnowledge 收集指定主分类下已有的子分类和细分类（优先固定映射表）
 function _fhScanCollectCatOpts(topCat) {
-    var subs = {};
+    var subList = _FH_TOP_SUB_MAP[topCat] || [];
+    // 如果固定映射表没这个主分类，兜底用 dietKnowledge 动态收集
+    if (!subList.length) {
+        var subs = {};
+        try {
+            (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
+                if (!k) return;
+                var kTop = k.category || k.topCategory || '';
+                if (!kTop && k.mainCategory === 'shiyang') kTop = '食养';
+                if (kTop !== topCat) return;
+                if (k.subCategory) subs[k.subCategory] = true;
+            });
+        } catch (e) {}
+        subList = Object.keys(subs).sort();
+    }
+    // 细分类：只能从 dietKnowledge 动态收集（固定映射表里没有细分类）
     var sub2s = {};
     try {
         (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
             if (!k) return;
-            // dietKnowledge 用 category 存主分类，或兼容 topCategory/mainCategory
             var kTop = k.category || k.topCategory || '';
-            // 老条目没 category 的，mainCategory='shiyang' 归 "食养"
             if (!kTop && k.mainCategory === 'shiyang') kTop = '食养';
             if (kTop !== topCat) return;
-            var sc = k.subCategory || '';
-            if (sc) subs[sc] = true;
             var sc2 = k.subCategory2 || k.leafCategory || '';
             if (sc2) sub2s[sc2] = true;
         });
     } catch (e) {}
-    return { sub: Object.keys(subs).sort(), sub2: Object.keys(sub2s).sort() };
+    return { sub: subList, sub2: Object.keys(sub2s).sort() };
 }
 // V710s: 主分类切换时刷新子分类/细分类下拉
 function _fhScanOnTopCat() {
