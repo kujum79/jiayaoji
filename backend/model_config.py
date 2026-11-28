@@ -580,10 +580,25 @@ def _is_retryable(exc: Exception) -> bool:
     """429 与 5xx 重试；连接层故障也重试。
 
     读超时不重试：长生成（如 7 天计划 150s）超时多为上游确实慢，重试只会成倍拉长等待。
+    V710s: 空 content（agnes reasoning 耗尽 tokens）→ 不重试，直接降级；
+           402 Payment Required（siliconflow 没钱）→ 不重试，熔断该 provider。
     """
     if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code == 429 or exc.response.status_code >= 500
+        code = exc.response.status_code
+        if code == 429 or code >= 500:
+            return True
+        return False  # 4xx 客户端错误一律不重试（401/402/403/404 等）
+    # Agnes/V139: 返回空内容（reasoning_tokens 耗尽 max_tokens）
+    if isinstance(exc, ValueError) and "返回内容为空" in str(exc):
+        return False
     return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadError))
+
+
+# V710s: 402 Payment Required 视为「永久不可用」——立即熔断 300s，不再白费请求
+def _is_payment_required(exc: Exception) -> bool:
+    return (isinstance(exc, httpx.HTTPStatusError) 
+            and exc.response.status_code in (401, 402, 403)
+            and "siliconflow" in str(exc).lower())
 
 
 def _retry_plan(task_type: Optional[str]) -> tuple:
@@ -631,6 +646,13 @@ async def _call_with_retry(
         except AIServiceBusy:
             raise  # 闸门排队超时属系统级过载，换服务商无意义，直接上抛
         except Exception as exc:
+            # V710s: 立即熔断——空内容 Agnes、没钱 siliconflow，别再白费下一个请求
+            if isinstance(exc, ValueError) and "返回内容为空" in str(exc):
+                _cool_down(name, 90.0)  # agnes reasoning 耗尽 → 熔断 90s
+                raise
+            if _is_payment_required(exc):
+                _cool_down(name, 300.0)  # siliconflow 没钱 → 熔断 300s
+                raise
             if attempt >= max_retries or not _is_retryable(exc):
                 if _is_rate_limited(exc):
                     _cool_down(name, RATE_LIMIT_COOLDOWN_SEC)
