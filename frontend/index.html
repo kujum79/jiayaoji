@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-分类映射表修复';
+        var APP_VER = 'V710s-20261129-分类树自动对齐';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -40262,16 +40262,21 @@ function _fhScanRender() {
     if (s.classify) {
         var c = s.classify;
         // V710s: 从 dietKnowledge 收集当前主分类下已有的子分类和细分类
-        var _curTop = c.topCategory || '食养';
+        var _curTop = c.topCategory || '食方';  // V710s FIXED: 默认主分类对齐树名"食方"（不是旧名"食养"）
         var _fhCatOpts = _fhScanCollectCatOpts(_curTop);
-        var _fhSubSel = _fhCatOpts.sub.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === (c.subCategory||'食疗药膳') ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
-        var _fhSub2Sel = '<option value="">（无）</option>' + _fhCatOpts.sub2.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === (c.subCategory2||'') ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
+        var _curSub = c.subCategory || (_fhCatOpts.sub[0] || '');
+        var _fhSubSel = _fhCatOpts.sub.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === _curSub ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
+        var _fhSub2List = _fhCatOpts.dynamicSub2(_curSub);
+        var _fhSub2Sel = '<option value="">（无）</option>' + _fhSub2List.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === (c.subCategory2||'') ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
+        // V710s FIXED: 主分类选项从 DEFAULT_CATEGORY_TREE 自动提取（永远对齐）
+        var _fhTopSel = (DEFAULT_CATEGORY_TREE || []).map(function(n){
+            if (!n || !n.name) return '';
+            return '<option value="' + escapeAttr(n.name) + '"' + (n.name === _curTop ? ' selected' : '') + '>' + escapeHtml(n.name) + '</option>';
+        }).join('');
         html += '<div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:10px;">'
             + '<div style="display:flex;gap:6px;margin-bottom:6px;">'
-            + '<select id="fhScanTopCat" onchange="_fhScanOnTopCat()" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">'
-            + ['食养','食材','食谱','营养','饮食文化'].map(function(x){return '<option value="'+x+'"'+(_curTop===x?' selected':'')+'>'+x+'</option>';}).join('')
-            + '</select>'
-            + '<select id="fhScanSubCat" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">' + _fhSubSel + '</select>'
+            + '<select id="fhScanTopCat" onchange="_fhScanOnTopCat()" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">' + _fhTopSel + '</select>'
+            + '<select id="fhScanSubCat" onchange="_fhScanOnSubCat()" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">' + _fhSubSel + '</select>'
             + '</div>'
             + '<select id="fhScanSub2Cat" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;margin-bottom:6px;">' + _fhSub2Sel + '</select>'
             + '<input id="fhScanTitle" value="' + escapeAttr(c.title || '') + '" placeholder="标题" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:13px;font-weight:600;margin-bottom:4px;">'
@@ -40463,46 +40468,57 @@ function _fhScanPreview(idx) {
 }
 
 function _fhScanOnCat() { /* 触发重绘时下拉已绑定 onchange */ }
-// V710s: 主分类→子分类 固定映射表（优先用文库树的固定子分类，避免 dietKnowledge 老条目 category 字段缺失导致过滤后为空）
-var _FH_TOP_SUB_MAP = {
-    '食养': ['人群配餐', '节气食养', '天气食养', '体质食养', '日常食养', '食养原则', '食养食谱', '当季食材', '烹饪技巧', '饮食文化', '食育', '食方', '食疗药膳', '内科食方'],
-    '食材': ['根菜类', '茎菜类', '叶菜类', '花菜类', '果菜类', '菌菇类', '豆类', '坚果类', '水产类', '禽肉类', '畜肉类', '蛋奶类'],
-    '食谱': ['家常快手', '宴客菜', '汤羹粥品', '面点主食', '凉菜小菜', '腌腊制品', '饮品甜品'],
-    '营养': ['宏量营养素', '微量营养素', '膳食纤维', '水分与电解质', '营养与疾病'],
-    '饮食文化': ['菜系文化', '节日饮食', '地域食俗', '饮食礼仪', '古籍食论'],
-};
-// V710s: 从 dietKnowledge 收集指定主分类下已有的子分类和细分类（优先固定映射表）
+// V710s FIXED: 从 DEFAULT_CATEGORY_TREE（文库真实树）自动提取子分类/细分类，保持永远对齐
 function _fhScanCollectCatOpts(topCat) {
-    var subList = _FH_TOP_SUB_MAP[topCat] || [];
-    // 如果固定映射表没这个主分类，兜底用 dietKnowledge 动态收集
-    if (!subList.length) {
-        var subs = {};
-        try {
-            (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
-                if (!k) return;
-                var kTop = k.category || k.topCategory || '';
-                if (!kTop && k.mainCategory === 'shiyang') kTop = '食养';
-                if (kTop !== topCat) return;
-                if (k.subCategory) subs[k.subCategory] = true;
-            });
-        } catch (e) {}
-        subList = Object.keys(subs).sort();
-    }
-    // 细分类：只能从 dietKnowledge 动态收集（固定映射表里没有细分类）
-    var sub2s = {};
+    var subList = [];
+    var sub2Map = {};  // subCategory → [subCategory2...]
     try {
-        (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
-            if (!k) return;
-            var kTop = k.category || k.topCategory || '';
-            if (!kTop && k.mainCategory === 'shiyang') kTop = '食养';
-            if (kTop !== topCat) return;
-            var sc2 = k.subCategory2 || k.leafCategory || '';
-            if (sc2) sub2s[sc2] = true;
+        var tree = DEFAULT_CATEGORY_TREE || [];
+        // 找主分类：匹配 id 或 name（兼容旧名）
+        var main = tree.find(function (n) {
+            return n && (n.id === topCat || n.name === topCat);
         });
+        // 兼容：shiyang 的中文名是 "食方"，用户可能输 "食养"
+        if (!main && (topCat === '食养' || topCat === '食方')) {
+            main = tree.find(function (n) { return n && n.id === 'shiyang'; });
+        }
+        if (main && Array.isArray(main.children)) {
+            main.children.forEach(function (sub) {
+                var subName = sub.name || sub.id;
+                subList.push(subName);
+                // 细分类：该子分类下的三级节点
+                var sub2List = [];
+                if (Array.isArray(sub.children)) {
+                    sub.children.forEach(function (leaf) {
+                        if (leaf && leaf.name) sub2List.push(leaf.name);
+                    });
+                }
+                sub2Map[subName] = sub2List;
+            });
+        }
     } catch (e) {}
-    return { sub: subList, sub2: Object.keys(sub2s).sort() };
+    return {
+        sub: subList,
+        sub2Map: sub2Map,
+        // 兼容：动态收集 dietKnowledge 里该主分类下已存过的细分类（补充树里没有的用户自定义值）
+        dynamicSub2: function (curSub) {
+            var out = {};
+            // 先树里的
+            (sub2Map[curSub] || []).forEach(function (x) { out[x] = true; });
+            // 再 dietKnowledge 动态补充
+            try {
+                (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
+                    if (!k) return;
+                    var sc = k.subCategory || '';
+                    var sc2 = k.subCategory2 || k.leafCategory || '';
+                    if (sc === curSub && sc2) out[sc2] = true;
+                });
+            } catch (e) {}
+            return Object.keys(out).sort();
+        }
+    };
 }
-// V710s: 主分类切换时刷新子分类/细分类下拉
+// V710s FIXED: 主分类切换时刷新子分类+细分类下拉；子分类切换时只刷新细分类
 function _fhScanOnTopCat() {
     var topEl = document.getElementById('fhScanTopCat');
     var subEl = document.getElementById('fhScanSubCat');
@@ -40510,7 +40526,20 @@ function _fhScanOnTopCat() {
     if (!topEl || !subEl || !sub2El) return;
     var opts = _fhScanCollectCatOpts(topEl.value);
     subEl.innerHTML = opts.sub.map(function(x){ return '<option value="' + escapeAttr(x) + '">' + escapeHtml(x) + '</option>'; }).join('');
-    sub2El.innerHTML = '<option value="">（无）</option>' + opts.sub2.map(function(x){ return '<option value="' + escapeAttr(x) + '">' + escapeHtml(x) + '</option>'; }).join('');
+    // 细分类按当前子分类联动
+    var curSub = subEl.value || opts.sub[0] || '';
+    var sub2List = opts.dynamicSub2(curSub);
+    sub2El.innerHTML = '<option value="">（无）</option>' + sub2List.map(function(x){ return '<option value="' + escapeAttr(x) + '">' + escapeHtml(x) + '</option>'; }).join('');
+}
+// V710s FIXED: 子分类切换时只刷新细分类
+function _fhScanOnSubCat() {
+    var topEl = document.getElementById('fhScanTopCat');
+    var subEl = document.getElementById('fhScanSubCat');
+    var sub2El = document.getElementById('fhScanSub2Cat');
+    if (!topEl || !subEl || !sub2El) return;
+    var opts = _fhScanCollectCatOpts(topEl.value);
+    var sub2List = opts.dynamicSub2(subEl.value);
+    sub2El.innerHTML = '<option value="">（无）</option>' + sub2List.map(function(x){ return '<option value="' + escapeAttr(x) + '">' + escapeHtml(x) + '</option>'; }).join('');
 }
 
 // ====== V41: 就餐人选择器 DOM 搬运（首页 ⇄ 食记页共用同一节点，两处数据/显示同步） ======
