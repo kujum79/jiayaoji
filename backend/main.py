@@ -3037,6 +3037,195 @@ def _foodhall_plan_context() -> str:
     return "\n".join(lines)
 
 
+# ========== V710s: 超管文库扫描件上传 ==========
+
+class LibOcrRequest(BaseModel):
+    image_data_url: str  # data URL (base64)
+
+
+@app.post("/api/admin/ocr-image", include_in_schema=False)
+async def admin_ocr_image(req: LibOcrRequest) -> JSONResponse:
+    """V710s: 扫描件图片 → 纯文本 OCR。用豆包视觉模型提取全部文字。"""
+    if not req.image_data_url or not req.image_data_url.startswith("data:image"):
+        return JSONResponse({"ok": False, "error": "图片格式不对"}, status_code=400)
+    try:
+        content_parts = [
+            {"type": "image_url", "image_url": {"url": req.image_data_url}},
+            {"type": "text", "text": "请提取这张图片中的全部文字内容，保持原有段落结构。如果是手写/扫描文档，逐字抄录。只输出识别到的文字，不要添加任何解释。"},
+        ]
+        msgs = [{"role": "user", "content": content_parts}]
+        text, _prov = await route_vision(msgs, max_tokens=4096, task_type="lib_scan_ocr")
+        text = text.strip()
+        if not text or len(text) < 5:
+            return JSONResponse({"ok": False, "error": "没认出文字来，请换一张清晰的图"})
+        return JSONResponse({"ok": True, "text": text})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"OCR 失败：{str(exc)[:100]}"}, status_code=502)
+
+
+class LibClassifyRequest(BaseModel):
+    text: str
+
+
+@app.post("/api/admin/classify-article", include_in_schema=False)
+async def admin_classify_article(req: LibClassifyRequest) -> JSONResponse:
+    """V710s: 给一段文字，AI 推荐文库分类 + 标题 + 标签 + 是否需要改写。"""
+    text = (req.text or "").strip()
+    if not text:
+        return JSONResponse({"ok": False, "error": "没有文字可以分类"}, status_code=400)
+    # 截断，避免超长
+    if len(text) > 6000:
+        text = text[:6000] + "\n...(已截断)"
+    system = (
+        "你是家肴记 AI 膳食知识库的资深编辑。你的任务是给一段原始文字（可能是扫描件/OCR识别出来的）分类。\n"
+        "可选的顶级分类（只能选一个）：\n"
+        "- 食养（节气养生、食疗药膳、四季饮食、体质调理）\n"
+        "- 食材（食材百科、选购指南、储存保鲜、营养价值）\n"
+        "- 食谱（菜谱合集、烹饪技巧、美食文化）\n"
+        "- 营养（营养基础、膳食指南、慢病饮食、人群营养）\n"
+        "- 饮食文化（饮食历史、地方菜系、传统习俗、名人饮食）\n\n"
+        "输出严格的 JSON：{\"topCategory\":\"...\",\"subCategory\":\"...\",\"title\":\"...\",\"summary\":\"...\",\"tags\":[\"...\"],\"needsRewrite\":true/false,\"rewriteReason\":\"...\"}\n"
+        "- topCategory 必须从上面 5 个里选\n"
+        "- subCategory 是更细的二级分类（如 topCategory=食养 → subCategory=节气养生/食疗药膳/四季饮食/体质调理 等）\n"
+        "- title: 给文章起个吸引人但准确的标题（20字以内）\n"
+        "- summary: 100字以内的摘要\n"
+        "- tags: 3-5个关键词\n"
+        "- needsRewrite: 如果原文太散/太旧/排版乱 → true；原文通顺有条理 → false\n"
+        "- rewriteReason: 简要说明为什么需要/不需要改写"
+    )
+    user_prompt = f"以下是原始文字内容：\n\n---\n{text}\n---\n\n请按要求输出分类结果 JSON。"
+    try:
+        raw = await route_text([
+            {"role": "system", "content": system},
+            {"role": "user", "content": user_prompt},
+        ], max_tokens=1024, temperature=0.3, task_type="lib_classify")
+        # 从返回里抠 JSON
+        import json as _json
+        raw = raw.strip()
+        if raw.startswith("```"):
+            raw = re.sub(r"^```(?:json)?", "", raw).strip()
+            raw = re.sub(r"```$", "", raw).strip()
+        m = re.search(r"\{[\s\S]*\}", raw)
+        if m:
+            data = _json.loads(m.group())
+        else:
+            data = _json.loads(raw)
+        return JSONResponse({"ok": True, "result": data})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"AI 分类失败：{str(exc)[:120]}"}, status_code=502)
+
+
+class LibRewriteRequest(BaseModel):
+    text: str
+    style: str = "modern"  # modern=现代语体保留原意, condensed=精简浓缩, expanded=展开详述
+
+
+@app.post("/api/admin/rewrite-article", include_in_schema=False)
+async def admin_rewrite_article(req: LibRewriteRequest) -> JSONResponse:
+    """V710s: AI 改写原始文字为现代通顺语体。"""
+    text = (req.text or "").strip()
+    if not text:
+        return JSONResponse({"ok": False, "error": "没有文字可以改写"}, status_code=400)
+    if len(text) > 6000:
+        text = text[:6000] + "\n...(已截断)"
+    style_instr = {
+        "modern": "把原文改写成现代通顺的中文，保留全部核心信息和原意，但去除OCR错误、重复、不通顺的地方。段落分明，适合现代人阅读。",
+        "condensed": "把原文精简浓缩，保留核心要点，去除冗余，篇幅缩短到原来的 60% 左右。输出条理清晰的条目或短文。",
+        "expanded": "基于原文的核心观点，适当展开补充相关解释和实例，让内容更丰富易读。但不要编造原文完全没有的信息。",
+    }.get(req.style, "把原文改写成现代通顺的中文，保留原意。")
+    try:
+        result = await route_text([
+            {"role": "system", "content": f"你是家肴记知识库的资深编辑。{style_instr}\n\n直接输出改写后的正文，不要加前言/后语/标题（标题单独处理）。"},
+            {"role": "user", "content": f"原文如下：\n\n---\n{text}\n---\n\n请输出改写后的内容。"},
+        ], max_tokens=3000, temperature=0.5, task_type="lib_rewrite")
+        return JSONResponse({"ok": True, "text": result.strip()})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"AI 改写失败：{str(exc)[:120]}"}, status_code=502)
+
+
+# --- V710s: 扫描件文章存储 ---
+def _fh_scan_db():
+    import sqlite3
+    conn = sqlite3.connect(_FH_DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("""CREATE TABLE IF NOT EXISTS food_hall_scan_uploads (
+        id TEXT PRIMARY KEY,
+        publish_date TEXT,
+        category TEXT DEFAULT '',
+        sub_category TEXT DEFAULT '',
+        title TEXT DEFAULT '',
+        summary TEXT DEFAULT '',
+        content TEXT DEFAULT '',
+        tips TEXT DEFAULT '[]',
+        tags TEXT DEFAULT '[]',
+        review_status TEXT DEFAULT 'pending',
+        source TEXT DEFAULT 'scan_upload',
+        created_at TEXT DEFAULT '',
+        updated_at TEXT DEFAULT ''
+    )""")
+    return conn
+
+
+class LibSaveRequest(BaseModel):
+    publish_date: str = ""
+    content_type: str = "article"
+    title: str
+    category: str = ""
+    sub_category: str = ""
+    summary: str = ""
+    content: str
+    tips: List[str] = []
+    tags: List[str] = []
+
+
+@app.post("/api/admin/save-article", include_in_schema=False)
+async def admin_save_article(req: LibSaveRequest) -> JSONResponse:
+    """V710s: 扫描件文章保存到食养堂待审池。"""
+    if not (req.title or "").strip() or not (req.content or "").strip():
+        return JSONResponse({"ok": False, "error": "标题和内容不能为空"}, status_code=400)
+    import uuid as _uuid
+    import json as _json
+    import time as _time
+    now = _time.strftime("%Y-%m-%d %H:%M:%S")
+    pid = req.publish_date or _time.strftime("%Y-%m-%d")
+    aid = _uuid.uuid4().hex[:12]
+    try:
+        with _fh_scan_db() as conn:
+            conn.execute(
+                "INSERT INTO food_hall_scan_uploads (id, publish_date, category, sub_category, title, summary, content, tips, tags, review_status, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (aid, pid, req.category, req.sub_category, req.title.strip(), req.summary.strip(), req.content.strip(),
+                 _json.dumps(req.tips or [], ensure_ascii=False),
+                 _json.dumps(req.tags or [], ensure_ascii=False),
+                 'pending', 'scan_upload', now, now),
+            )
+        return JSONResponse({"ok": True, "id": aid})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"保存失败：{str(exc)[:80]}"}, status_code=500)
+
+
+@app.get("/api/admin/scan-list", include_in_schema=False)
+async def admin_scan_list(status: str = "pending") -> JSONResponse:
+    """V710s: 返回扫描件待审列表。"""
+    import json as _json
+    try:
+        with _fh_scan_db() as conn:
+            rows = conn.execute(
+                "SELECT * FROM food_hall_scan_uploads WHERE COALESCE(review_status,'pending')=? ORDER BY created_at DESC LIMIT 50",
+                (status,),
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            try: d["tips"] = _json.loads(d.get("tips") or "[]")
+            except: d["tips"] = []
+            try: d["tags"] = _json.loads(d.get("tags") or "[]")
+            except: d["tags"] = []
+            out.append(d)
+        return JSONResponse({"ok": True, "articles": out})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)[:100]}, status_code=500)
+
+
 # ========== AI 点菜引擎（V133） ==========
 # 低评分阈值：历史评分 ≤ 2（5分制）视为"评分低"，本地预过滤
 _DISH_LOW_RATING = 2.0

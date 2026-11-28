@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-菜品榜重排';
+        var APP_VER = 'V710s-20261128-扫描件上传全链路';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -39449,7 +39449,9 @@ function _openFoodHallMgr() {
         + '<div style="flex-shrink:0;background:white;border-top:1px solid #F3E9DC;padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;">'
         + '<button type="button" onclick="_fhMgrRegen(this)" style="flex:1;border:none;background:#FFF3E2;color:#9A3412;font-size:13px;font-weight:600;border-radius:10px;padding:10px 6px;cursor:pointer;">🔄 重新生成 3+3 篇</button>'
         + '<button type="button" onclick="_fhMgrUpload()" style="flex:1;border:none;background:#FFF3E2;color:#9A3412;font-size:13px;font-weight:600;border-radius:10px;padding:10px 6px;cursor:pointer;">📤 上传文件</button>'
+        + '<button type="button" onclick="_fhMgrScan()" style="flex:1;border:none;background:#F97316;color:white;font-size:13px;font-weight:600;border-radius:10px;padding:10px 6px;cursor:pointer;">📷 扫描件</button>'
         + '<input type="file" id="fhMgrFile" accept=".md,.txt" style="display:none" onchange="_fhMgrFileChosen(this)">'
+        + '<input type="file" id="fhMgrScanFile" accept="image/*" multiple style="display:none" onchange="_fhMgrScanChosen(this)">'
         + '</div></div>';
     document.body.appendChild(ov);
     _fhMgrRender();
@@ -40177,6 +40179,280 @@ function _fhParseUploadText(text, filename) {
     var summary = content.length ? content[0].slice(0, 60) : '';
     return { title: title, summary: summary, content: body, tips: tips.slice(0, 3) };
 }
+
+// ====== V710s: 扫描件上传 → OCR → AI 分类 → 审核编辑 ======
+var _fhScanState = null;  // { items:[{img,text,idx}], mergedText, classify, rewriteMode }
+
+function _fhMgrScan() {
+    var f = document.getElementById('fhMgrScanFile');
+    if (f) { f.value = ''; f.click(); }
+}
+function _fhMgrScanChosen(input) {
+    var files = input && input.files;
+    if (!files || !files.length) return;
+    _fhScanState = { items: [], mergedText: '', classify: null, rewriteMode: 'modern' };
+    // 先把所有图片读成 dataURL
+    var pending = files.length;
+    for (var i = 0; i < files.length; i++) {
+        (function (file, idx) {
+            var r = new FileReader();
+            r.onload = function () {
+                _fhScanState.items.push({ img: r.result, text: '', err: '', idx: idx });
+                pending--;
+                if (pending <= 0) {
+                    // 按原顺序排序
+                    _fhScanState.items.sort(function (a, b) { return a.idx - b.idx; });
+                    _fhScanOpenOverlay();
+                    _fhScanRunOcr();
+                }
+            };
+            r.readAsDataURL(file);
+        })(files[i], i);
+    }
+}
+function _fhScanOpenOverlay() {
+    var ov = document.createElement('div');
+    ov.id = 'fhScanOv';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10003;background:rgba(17,24,39,0.5);display:flex;justify-content:center;';
+    ov.innerHTML = '<div style="width:100%;max-width:430px;height:100%;background:white;display:flex;flex-direction:column;overflow:hidden;">'
+        + '<div style="flex-shrink:0;background:linear-gradient(135deg,#F97316,#EA580C);color:white;padding:10px 16px;display:flex;align-items:center;gap:8px;">'
+        + '<button type="button" onclick="_fhScanClose()" style="border:none;background:none;font-size:18px;color:white;cursor:pointer;padding:2px 6px;line-height:1;">✕</button>'
+        + '<span style="font-size:15px;font-weight:700;flex:1;">📷 扫描件处理</span>'
+        + '<span id="fhScanProgress" style="font-size:12px;opacity:0.9;">准备中…</span>'
+        + '</div>'
+        + '<div id="fhScanBody" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px;"></div>'
+        + '<div id="fhScanFooter" style="flex-shrink:0;background:white;border-top:1px solid #F3E9DC;padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;"></div>'
+        + '</div>';
+    document.body.appendChild(ov);
+    _fhScanRender();
+}
+function _fhScanClose() {
+    var ov = document.getElementById('fhScanOv');
+    if (ov) ov.remove();
+    _fhScanState = null;
+}
+function _fhScanRender() {
+    if (!_fhScanState) return;
+    var body = document.getElementById('fhScanBody');
+    if (!body) return;
+    var s = _fhScanState;
+    var html = '';
+
+    // ① 图片网格（点击预览大图）
+    html += '<div style="margin-bottom:14px;">'
+        + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:8px;">📸 原图预览（' + s.items.length + ' 张）</div>'
+        + '<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;">';
+    s.items.forEach(function (it, i) {
+        html += '<img src="' + it.img + '" onclick="_fhScanPreview(' + i + ')" style="width:80px;height:100px;object-fit:cover;border-radius:8px;border:2px solid ' + (it.text ? '#22C55E' : (it.err ? '#EF4444' : '#E5E7EB')) + ';flex-shrink:0;cursor:pointer;background:#F9FAFB;">';
+    });
+    html += '</div></div>';
+
+    // ② OCR 原文（可编辑 textarea）
+    html += '<div style="margin-bottom:14px;">'
+        + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">📝 OCR 识别原文'
+        + '<span style="font-size:10px;color:#9CA3AF;font-weight:400;margin-left:6px;">（可直接编辑修正）</span>'
+        + '</div>'
+        + '<textarea id="fhScanText" oninput="_fhScanOnTextEdit()" style="width:100%;min-height:160px;border:1px solid #E5E7EB;border-radius:10px;padding:10px;font-size:13px;line-height:1.6;color:#374151;box-sizing:border-box;resize:vertical;font-family:inherit;">' + escapeHtml(s.mergedText) + '</textarea>'
+        + '<div style="font-size:10px;color:#9CA3AF;margin-top:4px;">' + (s.mergedText ? s.mergedText.length : 0) + ' 字</div>'
+        + '</div>';
+
+    // ③ AI 分类建议
+    html += '<div style="margin-bottom:14px;">'
+        + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">🏷️ AI 分类建议</div>';
+    if (s.classify) {
+        var c = s.classify;
+        html += '<div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:10px;">'
+            + '<div style="display:flex;gap:6px;margin-bottom:6px;">'
+            + '<select id="fhScanTopCat" onchange="_fhScanOnCat()" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">'
+            + ['食养','食材','食谱','营养','饮食文化'].map(function(x){return '<option value="'+x+'"'+(c.topCategory===x?' selected':'')+'>'+x+'</option>';}).join('')
+            + '</select>'
+            + '<input id="fhScanSubCat" value="' + escapeAttr(c.subCategory || '') + '" placeholder="子分类" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;">'
+            + '</div>'
+            + '<input id="fhScanTitle" value="' + escapeAttr(c.title || '') + '" placeholder="标题" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:13px;font-weight:600;margin-bottom:4px;">'
+            + '<input id="fhScanSum" value="' + escapeAttr(c.summary || '') + '" placeholder="摘要" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;margin-bottom:4px;">'
+            + '<input id="fhScanTags" value="' + escapeAttr((c.tags||[]).join(',')) + '" placeholder="标签(逗号分隔)" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:11px;color:#6B7280;">';
+        if (c.needsRewrite) {
+            html += '<div style="margin-top:6px;font-size:11px;color:#D97706;">💡 AI 建议改写：' + escapeHtml(c.rewriteReason || '原文排版较乱') + '</div>';
+        }
+        html += '</div>';
+    } else {
+        html += '<div style="background:#F9FAFB;border:1px dashed #E5E7EB;border-radius:10px;padding:14px;text-align:center;font-size:12px;color:#9CA3AF;">⏳ 请先等待 OCR 完成，或点下方「🏷️ AI 帮我分类」</div>';
+    }
+    html += '</div>';
+
+    // ④ AI 改写（可选）
+    html += '<div style="margin-bottom:14px;">'
+        + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">✍️ AI 改写（可选）</div>'
+        + '<div style="display:flex;gap:6px;margin-bottom:6px;">'
+        + '<button onclick="_fhScanRewrite(\'modern\')" style="flex:1;padding:8px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;font-size:12px;color:#C2410C;cursor:pointer;">📖 现代语体</button>'
+        + '<button onclick="_fhScanRewrite(\'condensed\')" style="flex:1;padding:8px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;font-size:12px;color:#C2410C;cursor:pointer;">📋 精简浓缩</button>'
+        + '<button onclick="_fhScanRewrite(\'expanded\')" style="flex:1;padding:8px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;font-size:12px;color:#C2410C;cursor:pointer;">🔍 展开详述</button>'
+        + '</div>'
+        + '<div style="font-size:10px;color:#9CA3AF;margin-top:2px;">💡 原文通顺可跳过改写，直接保存</div>'
+        + '</div>';
+
+    body.innerHTML = html;
+
+    // Footer
+    var footer = document.getElementById('fhScanFooter');
+    var canSave = s.mergedText && s.classify;
+    footer.innerHTML = '<button onclick="_fhScanClassify()" style="flex:1;padding:10px;background:#FFF3E2;color:#9A3412;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;">🏷️ AI 帮我分类</button>'
+        + '<button onclick="_fhScanSave()" style="flex:1;padding:10px;background:' + (canSave ? '#F97316' : '#D1D5DB') + ';color:white;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:' + (canSave ? 'pointer' : 'not-allowed') + ';"' + (canSave ? '' : ' disabled') + '>✅ 保存到文库</button>';
+}
+
+function _fhScanUpdateProgress(text) {
+    var el = document.getElementById('fhScanProgress');
+    if (el) el.textContent = text || '';
+}
+
+async function _fhScanRunOcr() {
+    if (!_fhScanState) return;
+    var s = _fhScanState;
+    var total = s.items.length;
+    var done = 0;
+    _fhScanUpdateProgress('OCR 识别 0/' + total);
+    for (var i = 0; i < s.items.length; i++) {
+        var it = s.items[i];
+        try {
+            var resp = await fetch('/api/admin/ocr-image', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image_data_url: it.img }),
+            });
+            var j = await resp.json();
+            if (j && j.ok) {
+                it.text = j.text;
+            } else {
+                it.err = (j && j.error) || 'OCR 失败';
+            }
+        } catch (e) {
+            it.err = '网络错误';
+        }
+        done++;
+        _fhScanUpdateProgress('OCR ' + done + '/' + total);
+    }
+    // 合并全部 OCR 文本
+    s.mergedText = s.items.map(function (x) { return x.text; }).filter(Boolean).join('\n\n');
+    _fhScanUpdateProgress(total + ' 张识别完成');
+    _fhScanRender();
+}
+
+function _fhScanOnTextEdit() {
+    var el = document.getElementById('fhScanText');
+    if (el && _fhScanState) _fhScanState.mergedText = el.value;
+}
+
+async function _fhScanClassify() {
+    if (!_fhScanState) return;
+    var text = _fhScanState.mergedText;
+    if (!text) { showToast && showToast('还没有识别到文字'); return; }
+    _fhScanUpdateProgress('AI 分类中…');
+    try {
+        var resp = await fetch('/api/admin/classify-article', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text }),
+        });
+        var j = await resp.json();
+        if (j && j.ok) {
+            _fhScanState.classify = j.result;
+            _fhScanUpdateProgress('分类完成');
+        } else {
+            showToast && showToast((j && j.error) || '分类失败');
+            _fhScanUpdateProgress('分类失败');
+        }
+    } catch (e) {
+        showToast && showToast('网络错误');
+        _fhScanUpdateProgress('网络错误');
+    }
+    _fhScanRender();
+}
+
+async function _fhScanRewrite(style) {
+    if (!_fhScanState) return;
+    var text = _fhScanState.mergedText;
+    if (!text) { showToast && showToast('还没有文字可以改写'); return; }
+    _fhScanUpdateProgress('AI 改写中…');
+    _fhScanUpdateProgress = _fhScanUpdateProgress;
+    try {
+        var resp = await fetch('/api/admin/rewrite-article', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text, style: style }),
+        });
+        var j = await resp.json();
+        if (j && j.ok) {
+            _fhScanState.mergedText = j.text;
+            _fhScanUpdateProgress('改写完成 ✅ 原文已替换为改写版');
+            showToast && showToast('改写完成，已替换原文');
+        } else {
+            showToast && showToast((j && j.error) || '改写失败');
+        }
+    } catch (e) {
+        showToast && showToast('网络错误');
+    }
+    _fhScanRender();
+}
+
+function _fhScanSave() {
+    if (!_fhScanState) return;
+    var s = _fhScanState;
+    var c = s.classify;
+    var title = (document.getElementById('fhScanTitle') || {}).value || '';
+    var topCat = (document.getElementById('fhScanTopCat') || {}).value || '';
+    var subCat = (document.getElementById('fhScanSubCat') || {}).value || '';
+    var summary = (document.getElementById('fhScanSum') || {}).value || '';
+    var tagsStr = (document.getElementById('fhScanTags') || {}).value || '';
+    if (!s.mergedText.trim()) { showToast && showToast('内容为空'); return; }
+    if (!title.trim()) { showToast && showToast('请填标题'); return; }
+    if (!topCat) { showToast && showToast('请选顶级分类'); return; }
+    // 保存到食养堂待审（content_type='article'）
+    var tips = [];
+    var tags = tagsStr.split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    var payload = {
+        publish_date: new Date().toISOString().slice(0, 10),
+        content_type: 'article',
+        title: title.trim(),
+        category: topCat,
+        sub_category: subCat,
+        summary: summary.trim(),
+        content: s.mergedText.trim(),
+        tips: tips,
+        tags: tags,
+        source: 'scan_upload',
+    };
+    // 用现成的 food_hall API 存（如果不存在就走本地 pending 逻辑）
+    showConfirmDialog('保存到食养堂待审？超管可在"AI待审"tab看到并发布。', async function () {
+        try {
+            var resp = await fetch('/api/admin/save-article', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            var j = await resp.json();
+            if (j && j.ok) {
+                showToast && showToast('✅ 已保存到待审');
+                _fhScanClose();
+                _fhMgrLoadAiPending(true);
+            } else {
+                // 兜底：直接调本地食养管理编辑
+                showToast && showToast((j && j.error) || '保存失败');
+            }
+        } catch (e) {
+            showToast && showToast('网络错误');
+        }
+    });
+}
+
+// 大图预览（扫描件弹窗内）
+function _fhScanPreview(idx) {
+    if (!_fhScanState) return;
+    var it = _fhScanState.items[idx];
+    if (!it) return;
+    var ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10004;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;';
+    ov.onclick = function () { ov.remove(); };
+    ov.innerHTML = '<img src="' + it.img + '" style="max-width:100%;max-height:100%;object-fit:contain;">';
+    document.body.appendChild(ov);
+}
+
+function _fhScanOnCat() { /* 触发重绘时下拉已绑定 onchange */ }
 
 // ====== V41: 就餐人选择器 DOM 搬运（首页 ⇄ 食记页共用同一节点，两处数据/显示同步） ======
 // 搬到首页食记卡槽位（首页显示时调用）
