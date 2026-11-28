@@ -570,7 +570,7 @@ class VisionRequest(BaseModel):
     user_prompt: str
     image_data_url: str
     system_prompt: str = ""
-    max_tokens: int = Field(default=2000, ge=100, le=4096)
+    max_tokens: int = Field(default=2000, ge=100, le=8192)  # V710s: 4096→8192，支持长食疗书 OCR
     task_type: Optional[str] = None  # V131: 功能标识（flyer_ocr…），写入用量统计
 
 
