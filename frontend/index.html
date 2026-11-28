@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-分类级联过滤';
+        var APP_VER = 'V710s-20261128-细分类可空';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -62968,7 +62968,7 @@ async function _csStructure(raw) {
         }
         d.topCategory = '食养';
         d.subCategory = '食疗药膳';
-        d.subCategory2 = d.sym || '';
+        d.subCategory2 = '';  // V710s: 不强塞，AI 识别不出就留空
         try {
             var _clsResp = await fetch('/api/admin/classify-article', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -62980,7 +62980,7 @@ async function _csStructure(raw) {
                 var _cr = _clj.result;
                 if (_cr.topCategory) d.topCategory = _cr.topCategory;
                 if (_cr.subCategory) d.subCategory = _cr.subCategory;
-                d.subCategory2 = d.sym || _cr.title || '';
+                if (_cr.subCategory2) d.subCategory2 = _cr.subCategory2;  // V710s: AI识别出才填，否则保留空
             }
         } catch (_ce) {}
         _csOv(false);
@@ -63033,7 +63033,7 @@ async function _csStructureLong(raw) {
     if (!merged.recipes.length) merged.recipes.push({ n: 1, text: (merged.overview || '').slice(0, 200) });
     merged.topCategory = '食养';
     merged.subCategory = '食疗药膳';
-    merged.subCategory2 = merged.sym || '';
+    merged.subCategory2 = '';  // V710s: 不强塞，留空
     // 分类也用完整原文
     try {
         var _clsResp = await fetch('/api/admin/classify-article', {
@@ -63044,7 +63044,7 @@ async function _csStructureLong(raw) {
         var _clj = await _clsResp.json();
         if (_clj && _clj.ok && _clj.result) {
             if (_clj.result.subCategory) merged.subCategory = _clj.result.subCategory;
-            merged.subCategory2 = merged.sym || _clj.result.title || '';
+            if (_clj.result.subCategory2) merged.subCategory2 = _clj.result.subCategory2;  // V710s: AI识别出才填
         }
     } catch (_ce) {}
     return merged;
@@ -63208,7 +63208,7 @@ async function _csSaveUpload() {
     var tags = ['食方', sym, topCat, subCat].filter(Boolean).slice(0, 6);
     var item = {
         id: id, sym: sym, title: title, content: body, source: '扫描录入',
-        topCategory: topCat, subCategory: subCat, subCategory2: sub2Cat || sym,
+        topCategory: topCat, subCategory: subCat, subCategory2: sub2Cat || '',
         tags: tags,
     };
     var btn = document.getElementById('csPrevSaveBtn');
