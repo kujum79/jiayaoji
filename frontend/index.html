@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-扫描食方三档分类';
+        var APP_VER = 'V710s-20261128-并排分类+OCR改进';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -63054,28 +63054,51 @@ function _csOpenPreview(d) {
     var ov = document.createElement('div');
     ov.id = 'csPrevOv';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:99998;display:flex;align-items:center;justify-content:center;padding:16px;';
-    var topCats = ['食养','食材','食谱','营养','饮食文化'];
-    var topSel = topCats.map(function(x){ return '<option value="'+x+'"'+(d.topCategory===x?' selected':'')+'>'+x+'</option>'; }).join('');
+    // V710s: 从已有 dietKnowledge 收集已用的 subCategory，供 select 参考
+    var existingSubs = {};
+    try {
+        (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
+            var sc = k && (k.subCategory || k.category);
+            if (sc) existingSubs[sc] = true;
+        });
+    } catch (e) {}
+    var subOpts = Object.keys(existingSubs).sort();
+    var subSuggestsHtml = subOpts.length ? ' <span style="font-size:10px;color:#9CA3AF;">已有：' + subOpts.slice(0, 4).join('/') + (subOpts.length>4?'…':'') + '</span>' : '';
+    // 细分类 suggestions
+    var existingSub2s = {};
+    try {
+        (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
+            var sc2 = k && (k.subCategory2 || k.subCategorySub || '');
+            if (sc2) existingSub2s[sc2] = true;
+        });
+    } catch (e) {}
+    var sub2Opts = Object.keys(existingSub2s).sort();
     ov.innerHTML = '<div style="background:#fff;border-radius:16px;width:100%;max-width:390px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">'
         + '<div style="padding:14px 16px 10px;border-bottom:1px solid #F3F4F6;display:flex;align-items:center;">'
         + '<div style="font-size:15px;font-weight:700;color:#9A3412;">📜 文章预览与校对</div>'
         + '<button onclick="document.getElementById(\'csPrevOv\').remove()" style="margin-left:auto;border:none;background:none;font-size:20px;color:#9CA3AF;cursor:pointer;">×</button></div>'
         + '<div style="padding:12px 16px;overflow-y:auto;flex:1;">'
         + '<div style="font-size:12px;color:#9CA3AF;margin-bottom:10px;">请校对可编辑</div>'
-        // V710s: 主/子/细 三档分类
-        + '<div style="font-size:13px;font-weight:700;color:#4B5563;margin-bottom:4px;">主分类</div>'
-        + '<select id="csPrevTop" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:14px;color:#111827;margin-bottom:8px;">' + topSel + '</select>'
-        + '<div style="font-size:13px;font-weight:700;color:#4B5563;margin-bottom:4px;">子分类'
-        + '<span id="csPrevSubAi" style="font-size:10px;color:#10B981;font-weight:400;margin-left:4px;display:' + (d.subCategory?'inline':'none') + ';">🤖 AI建议</span></div>'
-        + '<input id="csPrevSub" value="' + escapeAttr(d.subCategory || '') + '" placeholder="如：食疗药膳、节气养生..." style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:14px;color:#111827;margin-bottom:8px;" />'
-        + '<div style="font-size:13px;font-weight:700;color:#4B5563;margin-bottom:4px;">细分类'
-        + '<span id="csPrevSub2Ai" style="font-size:10px;color:#10B981;font-weight:400;margin-left:4px;display:' + (d.subCategory2?'inline':'none') + ';">🤖 AI建议</span></div>'
-        + '<input id="csPrevSub2" value="' + escapeAttr(d.subCategory2 || '') + '" placeholder="如：冬瓜皮篇、感冒初起..." style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:14px;color:#111827;margin-bottom:10px;" />'
-        // 症状名（保留）
-        + '<div style="font-size:13px;font-weight:700;color:#4B5563;margin-bottom:4px;">症状名 / 标题关键词</div>'
-        + '<input id="csPrevSym" value="' + escapeAttr(d.sym || '') + '" placeholder="如：便秘" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:14px;color:#111827;margin-bottom:10px;" />'
+        // V710s: 子分类 + 细分类 并排
+        + '<div style="display:flex;gap:8px;margin-bottom:8px;">'
+        + '<div style="flex:1;">'
+        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;display:flex;align-items:center;gap:4px;">子分类<span style="font-size:9px;font-weight:400;color:#10B981;' + (d.subCategory?'':'display:none') + ';">🤖</span></div>'
+        + '<input id="csPrevSub" value="' + escapeAttr(d.subCategory || '') + '" list="csPrevSubList" placeholder="如：内科食方" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:13px;color:#111827;" />'
+        + '<datalist id="csPrevSubList">' + subOpts.map(function(x){return '<option value="'+x+'">';}).join('') + '</datalist>'
+        + '</div>'
+        + '<div style="flex:1;">'
+        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;display:flex;align-items:center;gap:4px;">细分类<span style="font-size:9px;font-weight:400;color:#10B981;' + (d.subCategory2?'':'display:none') + ';">🤖</span></div>'
+        + '<input id="csPrevSub2" value="' + escapeAttr(d.subCategory2 || '') + '" list="csPrevSub2List" placeholder="可选" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:13px;color:#111827;" />'
+        + '<datalist id="csPrevSub2List">' + sub2Opts.map(function(x){return '<option value="'+x+'">';}).join('') + '</datalist>'
+        + '</div>'
+        + '</div>'
+        + '<div style="font-size:10px;color:#9CA3AF;margin-bottom:10px;">💡 可从已有分类选，也可输入新值'
+        + '<br>' + subSuggestsHtml + '</div>'
+        // 症状名
+        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;">标题关键词</div>'
+        + '<input id="csPrevSym" value="' + escapeAttr(d.sym || '') + '" placeholder="如：流脑高热" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:14px;color:#111827;margin-bottom:10px;" />'
         // 正文
-        + '<div style="font-size:13px;font-weight:700;color:#4B5563;margin-bottom:4px;">正文（【概述】【饮食原则】【食疗方】【按语】分节）</div>'
+        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;">正文（【概述】【饮食原则】【食疗方】【按语】分节）</div>'
         + '<textarea id="csPrevBody" style="width:100%;min-height:200px;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13px;line-height:1.7;color:#111827;font-family:inherit;">'
         + _csBuildBody(d).replace(/</g, '&lt;') + '</textarea>'
         + '</div>'
@@ -63088,16 +63111,21 @@ function _csOpenPreview(d) {
 async function _csSaveUpload() {
     var symEl = document.getElementById('csPrevSym');
     var bodyEl = document.getElementById('csPrevBody');
-    var topEl = document.getElementById('csPrevTop');
     var subEl = document.getElementById('csPrevSub');
     var sub2El = document.getElementById('csPrevSub2');
     if (!symEl || !bodyEl) return;
     var sym = symEl.value.trim();
     var body = bodyEl.value.trim();
-    var topCat = (topEl && topEl.value) || '食养';
     var subCat = (subEl && subEl.value.trim()) || '食疗药膳';
-    var sub2Cat = (sub2El && sub2El.value.trim()) || sym;
-    if (!sym) { showToast('请填写症状名'); return; }
+    var sub2Cat = (sub2El && sub2El.value.trim()) || '';
+    // V710s: topCategory 从当前树路径取（超管已点过了），不再让用户选
+    var topCat = '食养';
+    try {
+        var _treeSel = (typeof _syTreeSel !== 'undefined' ? _syTreeSel : '');
+        var _segs = _treeSel.split('|');
+        if (_segs.length >= 2 && _segs[1]) topCat = _segs[1];
+    } catch (e) {}
+    if (!sym) { showToast('请填写标题关键词'); return; }
     if (body.length < 40) { showToast('正文太短，请检查识别结果'); return; }
     var recipeCount = 0;
     var mIdx = body.indexOf('【食疗方】');
@@ -63106,11 +63134,11 @@ async function _csSaveUpload() {
     }
     var title = sym + ' · 食疗方精选（' + recipeCount + '则）';
     var id = 'cs' + Date.now().toString(36);
-    // V710s: 带完整分类 + tags
+    var tags = ['食方', sym, topCat, subCat].filter(Boolean).slice(0, 6);
     var item = {
         id: id, sym: sym, title: title, content: body, source: '扫描录入',
-        topCategory: topCat, subCategory: subCat, subCategory2: sub2Cat,
-        tags: ['食方', sym, topCat, subCat].filter(Boolean).slice(0, 5),
+        topCategory: topCat, subCategory: subCat, subCategory2: sub2Cat || sym,
+        tags: tags,
     };
     var btn = document.getElementById('csPrevSaveBtn');
     if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
