@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-扫描件上传全链路';
+        var APP_VER = 'V710s-20261128-食方整理宽松兜底';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -62941,15 +62941,27 @@ async function _csStructure(raw) {
         var reply = (result && result.choices && result.choices[0] && result.choices[0].message) ? String(result.choices[0].message.content || '') : '';
         reply = reply.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/i, '').trim();
         if (!reply || reply.length < 20) throw new Error('AI 整理返回内容过短');
+        // V710s: 宽松兜底 parse——尽量救回 AI 输出，不要轻易抛错让用户白等
         var d = _csExtractJson(reply);
-        if (!d || typeof d !== 'object' || !d.sym) {
-            // parse 失败或缺少关键字段
-            throw new Error('AI 输出格式异常，请重试');
+        if (!d || typeof d !== 'object') {
+            // JSON 完全 parse 不出来 → 兜底：把 AI 原文当 overview
+            console.warn('[csStructure] JSON parse 失败，兜底用全文作 overview');
+            d = { sym: '', overview: reply, principles: [], recipes: [], note: '' };
         }
+        // sym 为空/缺失 → 从 OCR 原文兜底提取症状关键词
+        if (!d.sym || !String(d.sym).trim()) {
+            console.warn('[csStructure] sym 缺失，尝试从原文兜底提取');
+            d.sym = _csGuessSym(raw) || '';
+        }
+        // recipes 缺失 → 兜底把 overview 当食方全文
         d.recipes = d.recipes || [];
         d.principles = d.principles || [];
-        if (d.recipes.length === 0 && !d.overview) {
-            throw new Error('AI 未能有效整理食疗内容（无方名也无概述）');
+        if (d.recipes.length === 0) {
+            d.recipes.push({ n: 1, text: (d.overview || '').slice(0, 200) });
+        }
+        // 还是啥都没有才真正报错
+        if (!d.sym && !d.overview && d.recipes.length === 0) {
+            throw new Error('AI 未能有效整理食疗内容，请重试');
         }
         _csOv(false);
         _csOpenPreview(d);
@@ -62957,6 +62969,18 @@ async function _csStructure(raw) {
         _csOv(false);
         showToast('整理失败：' + (e.message || 'AI 无响应'));
     }
+}
+// V710s: 兜底从 OCR 原文猜症状名（当 AI JSON 里 sym 缺失时）
+function _csGuessSym(raw) {
+    if (!raw) return '';
+    // 常见症状关键词（按优先级）
+    var topKeys = ['咳嗽', '感冒', '腹泻', '便秘', '失眠', '胃痛', '胃痛', '头痛', '头晕', '贫血', '水肿', '湿疹', '痘痘', '上火', '口臭', '失眠', '乏力', '气虚', '血虚', '阴虚', '阳虚', '湿热', '寒湿', '脾胃', '肝肾', '心火旺'];
+    for (var i = 0; i < topKeys.length; i++) {
+        if (raw.indexOf(topKeys[i]) >= 0) return topKeys[i];
+    }
+    // 兜底：取 OCR 前 4 个连续中文
+    var m = raw.match(/[\u4e00-\u9fa5]{2,6}/);
+    return m ? m[0] : '';
 }
 // V709j: 鲁棒 JSON 提取（解决 AI 输出含未转义引号/换行/trailing comma 等 parse 失败问题）
 function _csExtractJson(text) {
