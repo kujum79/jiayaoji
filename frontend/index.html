@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-审核0分bug';
+        var APP_VER = 'V710s-20261128-五维列表条';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -33192,19 +33192,21 @@ function _auditDimChipsHtml(dims) {
     var out = '';
     _AUDIT_DIM_DEFS.forEach(function(def){
         var d = map[def[0]];
-        if (!d) {
-            out += '<span style="display:inline-block;font-size:10px;color:#9CA3AF;background:#F9FAFB;border:1px solid #E5E7EB;border-radius:6px;padding:1px 5px;margin:0 4px 4px 0;white-space:nowrap;">'
-                + escapeHtml(def[0]) + ' <b>—</b>/' + def[1] + '</span>';
-            return;
-        }
-        var mx = (typeof d.max === 'number' && d.max > 0) ? d.max : def[1];
-        var sc = (typeof d.score === 'number') ? Math.round(d.score) : 0;
+        var mx = def[1];
+        var sc = 0;
+        if (d && typeof d.score === 'number') { sc = Math.round(d.score); if (typeof d.max === 'number' && d.max > 0) mx = d.max; }
         var pct = mx > 0 ? sc / mx : 0;
         var c = pct >= 0.8 ? '#16A34A' : (pct >= 0.6 ? '#D97706' : '#DC2626');
-        out += '<span style="display:inline-block;font-size:10px;color:' + c + ';background:#F9FAFB;border:1px solid #E5E7EB;border-radius:6px;padding:1px 5px;margin:0 4px 4px 0;white-space:nowrap;">'
-            + escapeHtml(def[0]) + ' <b>' + sc + '</b>/' + mx + '</span>';
+        var barBg = '#F3F4F6';
+        var barFill = pct >= 0.8 ? '#22C55E' : (pct >= 0.6 ? '#F59E0B' : '#EF4444');
+        out += '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #F3F4F6;">'
+            + '<div style="width:72px;flex-shrink:0;font-size:12px;color:#374151;font-weight:600;">' + escapeHtml(def[0]) + '</div>'
+            + '<div style="flex:1;height:6px;background:' + barBg + ';border-radius:3px;overflow:hidden;">'
+            + '<div style="height:100%;width:' + Math.round(pct * 100) + '%;background:' + barFill + ';border-radius:3px;"></div></div>'
+            + '<div style="width:44px;flex-shrink:0;text-align:right;font-size:12px;color:' + c + ';font-weight:700;">'
+            + (d ? sc + '/' + mx : '—/' + mx) + '</div></div>';
     });
-    return out ? '<div style="margin-top:4px;">' + out + '</div>' : '';
+    return out ? '<div style="margin-top:6px;padding:4px 0;">' + out + '</div>' : '';
 }
 function _auditLowestDim(dims) {
     if (!Array.isArray(dims) || !dims.length) return null;
