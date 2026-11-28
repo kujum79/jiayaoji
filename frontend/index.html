@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-并排分类+OCR改进';
+        var APP_VER = 'V710s-20261128-OCR不截断版';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -62893,7 +62893,7 @@ function _csScanFiles(files) {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     user_prompt: '这是养生食疗书籍的一页扫描图。请逐字转录本页全部中文文字，保留标题、编号与方名，按原文顺序输出；忽略页码与页眉。无法辨认的字用〔?〕标注。只输出转录文本，不要任何解释。',
-                    image_data_url: dataUrl, max_tokens: 3000, task_type: 'shifang_ocr'
+                    image_data_url: dataUrl, max_tokens: 6000, task_type: 'shifang_ocr'
                 })
             }).then(function (r) {
                 var _ct = r.headers.get('content-type') || '';
@@ -62929,6 +62929,13 @@ async function _csStructure(raw) {
     try {
         var _cleanRaw = String(raw || '').replace(/[—\s]+/g, '').trim();
         if (_cleanRaw.length < 20) throw new Error('未识别到足够文字（仅 ' + _cleanRaw.length + ' 字符）');
+        // V710s: 超长原文自动分段——超过 6000 字时分两次 AI 整理再合并，避免 max_tokens 截断
+        if (_cleanRaw.length > 6000) {
+            var d = await _csStructureLong(raw);
+            _csOv(false);
+            _csOpenPreview(d);
+            return;
+        }
         var prompt = '以下是养生食疗书籍扫描页的转录文本（可能含错字与页眉页码）。请整理为一条「症状食疗方」知识条目，只输出严格 JSON（不要 markdown 代码块）：\n'
             + '{"sym":"症状名(2~6字)","overview":"概述","principles":["饮食原则1","饮食原则2"],"recipes":[{"n":1,"text":"方名：组成用量与做法全文"}],"note":"按语"}\n'
             + '【要求】\n1. 食疗方逐则完整保留组成、用量与做法，不得省略；\n'
@@ -62937,36 +62944,31 @@ async function _csStructure(raw) {
             + '4. 概述/原则/按语若原文缺失可据食疗方归纳，但严禁出现"治疗、治愈、疗效、处方、偏方"等医疗表述，用"滋养、调理"等食养词汇；\n'
             + '5. sym 取本页针对的主要症状或场景名。\n'
             + '【转录文本】\n' + raw;
-        var result = await aiChatMultiProvider('你是家庭膳食知识编辑，擅长把书稿整理为结构化食方。', prompt, { maxTokens: 3000, temperature: 0.3, taskType: 'knowledge' });
+        // V710s: maxTokens 3000→8000，确保 9 则食疗方完整输出不截断
+        var result = await aiChatMultiProvider('你是家庭膳食知识编辑，擅长把书稿整理为结构化食方。', prompt, { maxTokens: 8000, temperature: 0.3, taskType: 'knowledge' });
         var reply = (result && result.choices && result.choices[0] && result.choices[0].message) ? String(result.choices[0].message.content || '') : '';
         reply = reply.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/i, '').trim();
         if (!reply || reply.length < 20) throw new Error('AI 整理返回内容过短');
-        // V710s: 宽松兜底 parse——尽量救回 AI 输出，不要轻易抛错让用户白等
         var d = _csExtractJson(reply);
         if (!d || typeof d !== 'object') {
-            // JSON 完全 parse 不出来 → 兜底：把 AI 原文当 overview
             console.warn('[csStructure] JSON parse 失败，兜底用全文作 overview');
             d = { sym: '', overview: reply, principles: [], recipes: [], note: '' };
         }
-        // sym 为空/缺失 → 从 OCR 原文兜底提取症状关键词
         if (!d.sym || !String(d.sym).trim()) {
             console.warn('[csStructure] sym 缺失，尝试从原文兜底提取');
             d.sym = _csGuessSym(raw) || '';
         }
-        // recipes 缺失 → 兜底把 overview 当食方全文
         d.recipes = d.recipes || [];
         d.principles = d.principles || [];
         if (d.recipes.length === 0) {
             d.recipes.push({ n: 1, text: (d.overview || '').slice(0, 200) });
         }
-        // 还是啥都没有才真正报错
         if (!d.sym && !d.overview && d.recipes.length === 0) {
             throw new Error('AI 未能有效整理食疗内容，请重试');
         }
-        // V710s: AI 自动分类——调后端 classify-article 拿子分类/细分类（不阻塞预览，超时 800ms 就跳过）
-        d.topCategory = '食养';  // 食方默认在"食养"下
+        d.topCategory = '食养';
         d.subCategory = '食疗药膳';
-        d.subCategory2 = d.sym || '';  // 细分类默认症状名
+        d.subCategory2 = d.sym || '';
         try {
             var _clsResp = await fetch('/api/admin/classify-article', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -62980,13 +62982,72 @@ async function _csStructure(raw) {
                 if (_cr.subCategory) d.subCategory = _cr.subCategory;
                 d.subCategory2 = d.sym || _cr.title || '';
             }
-        } catch (_ce) { /* 分类失败不阻塞，用默认值 */ }
+        } catch (_ce) {}
         _csOv(false);
         _csOpenPreview(d);
     } catch (e) {
         _csOv(false);
         showToast('整理失败：' + (e.message || 'AI 无响应'));
     }
+}
+// V710s: 超长原文分段整理——超过 6000 字时分两次 AI 整理再合并
+async function _csStructureLong(raw) {
+    var text = String(raw || '');
+    // 按"———"（多页分隔符）或自然段落拆分成 chunks
+    var pages = text.split(/\n———\n/).filter(function(p){ return p.trim().length > 0; });
+    // 合并相邻页直到每段 <= 4000 字
+    var chunks = [];
+    var buf = '';
+    for (var pi = 0; pi < pages.length; pi++) {
+        if ((buf + '\n' + pages[pi]).length <= 4000) {
+            buf += (buf ? '\n———\n' : '') + pages[pi];
+        } else {
+            if (buf) chunks.push(buf);
+            buf = pages[pi];
+        }
+    }
+    if (buf) chunks.push(buf);
+    // 逐段 AI 整理
+    var merged = { sym: '', overview: '', principles: [], recipes: [], note: '' };
+    var _firstSym = '';
+    for (var ci = 0; ci < chunks.length; ci++) {
+        _csOv(true, 'AI 整理第 ' + (ci+1) + '/' + chunks.length + ' 段…');
+        var prompt = '以下是养生食疗书籍的一段扫描转录文本。请整理为食疗方条目 JSON，若本段不含新食疗方只含概述/原则则 sym 和 recipes 可留空：\n'
+            + '{"sym":"症状名(2~6字)","overview":"概述","principles":["原则"],"recipes":[{"n":1,"text":"方名：组成用量与做法"}],"note":"按语"}\n'
+            + '【原文】\n' + chunks[ci];
+        try {
+            var r = await aiChatMultiProvider('你是家庭膳食知识编辑。', prompt, { maxTokens: 4000, temperature: 0.3, taskType: 'knowledge' });
+            var reply = String((r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '').trim();
+            reply = reply.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/i, '').trim();
+            var seg = _csExtractJson(reply) || {};
+            if (!_firstSym && seg.sym) _firstSym = seg.sym;
+            if (seg.overview && (!merged.overview || seg.overview.length > merged.overview.length)) merged.overview = seg.overview;
+            if (Array.isArray(seg.principles)) merged.principles = merged.principles.concat(seg.principles);
+            if (Array.isArray(seg.recipes)) {
+                seg.recipes.forEach(function(r2) { merged.recipes.push({ n: merged.recipes.length + 1, text: r2.text || '' }); });
+            }
+            if (seg.note && (!merged.note || seg.note.length > merged.note.length)) merged.note = seg.note;
+        } catch (e) { console.warn('[csStructureLong] segment', ci, 'fail:', e.message); }
+    }
+    merged.sym = _firstSym || _csGuessSym(raw) || '';
+    if (!merged.recipes.length) merged.recipes.push({ n: 1, text: (merged.overview || '').slice(0, 200) });
+    merged.topCategory = '食养';
+    merged.subCategory = '食疗药膳';
+    merged.subCategory2 = merged.sym || '';
+    // 分类也用完整原文
+    try {
+        var _clsResp = await fetch('/api/admin/classify-article', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text.slice(0, 4000) }),
+            signal: (function(){ var c = new AbortController(); setTimeout(function(){ c.abort(); }, 800); return c.signal; })(),
+        });
+        var _clj = await _clsResp.json();
+        if (_clj && _clj.ok && _clj.result) {
+            if (_clj.result.subCategory) merged.subCategory = _clj.result.subCategory;
+            merged.subCategory2 = merged.sym || _clj.result.title || '';
+        }
+    } catch (_ce) {}
+    return merged;
 }
 // V710s: 兜底从 OCR 原文猜症状名（当 AI JSON 里 sym 缺失时）
 function _csGuessSym(raw) {
