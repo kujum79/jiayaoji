@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-OCR不截断版';
+        var APP_VER = 'V710s-20261128-校对弹窗精简';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -63115,51 +63115,52 @@ function _csOpenPreview(d) {
     var ov = document.createElement('div');
     ov.id = 'csPrevOv';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:99998;display:flex;align-items:center;justify-content:center;padding:16px;';
-    // V710s: 从已有 dietKnowledge 收集已用的 subCategory，供 select 参考
+    // V710s: 严格从公共文库 dietKnowledge 收集 subCategory / subCategory2，做成 select 下拉
     var existingSubs = {};
-    try {
-        (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
-            var sc = k && (k.subCategory || k.category);
-            if (sc) existingSubs[sc] = true;
-        });
-    } catch (e) {}
-    var subOpts = Object.keys(existingSubs).sort();
-    var subSuggestsHtml = subOpts.length ? ' <span style="font-size:10px;color:#9CA3AF;">已有：' + subOpts.slice(0, 4).join('/') + (subOpts.length>4?'…':'') + '</span>' : '';
-    // 细分类 suggestions
     var existingSub2s = {};
     try {
         (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
-            var sc2 = k && (k.subCategory2 || k.subCategorySub || '');
+            if (!k) return;
+            var sc = k.subCategory || k.category || '';
+            if (sc) existingSubs[sc] = true;
+            var sc2 = k.subCategory2 || k.subCategorySub || k.leafCategory || '';
             if (sc2) existingSub2s[sc2] = true;
         });
     } catch (e) {}
+    var subOpts = Object.keys(existingSubs).sort();
     var sub2Opts = Object.keys(existingSub2s).sort();
+    // select options：当前值排最前 + disabled divider + 已有值
+    var _curSub = d.subCategory || '食疗药膳';
+    var _curSub2 = d.subCategory2 || '';
+    var _subSel = '';
+    if (subOpts.indexOf(_curSub) < 0) _subSel += '<option value="' + escapeAttr(_curSub) + '" selected>' + escapeHtml(_curSub) + '</option>';
+    _subSel += subOpts.map(function (x) { return '<option value="' + escapeAttr(x) + '"' + (x === _curSub ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
+    var _sub2Sel = '<option value="">（无）</option>';
+    if (sub2Opts.indexOf(_curSub2) < 0 && _curSub2) _sub2Sel += '<option value="' + escapeAttr(_curSub2) + '" selected>' + escapeHtml(_curSub2) + '</option>';
+    _sub2Sel += sub2Opts.map(function (x) { return '<option value="' + escapeAttr(x) + '"' + (x === _curSub2 ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
     ov.innerHTML = '<div style="background:#fff;border-radius:16px;width:100%;max-width:390px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">'
         + '<div style="padding:14px 16px 10px;border-bottom:1px solid #F3F4F6;display:flex;align-items:center;">'
         + '<div style="font-size:15px;font-weight:700;color:#9A3412;">📜 文章预览与校对</div>'
         + '<button onclick="document.getElementById(\'csPrevOv\').remove()" style="margin-left:auto;border:none;background:none;font-size:20px;color:#9CA3AF;cursor:pointer;">×</button></div>'
         + '<div style="padding:12px 16px;overflow-y:auto;flex:1;">'
-        + '<div style="font-size:12px;color:#9CA3AF;margin-bottom:10px;">请校对可编辑</div>'
-        // V710s: 子分类 + 细分类 并排
-        + '<div style="display:flex;gap:8px;margin-bottom:8px;">'
+        // V710s: 子分类 + 细分类 并排 select（严格来自公共文库）
+        + '<div style="display:flex;gap:8px;margin-bottom:10px;">'
         + '<div style="flex:1;">'
-        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;display:flex;align-items:center;gap:4px;">子分类<span style="font-size:9px;font-weight:400;color:#10B981;' + (d.subCategory?'':'display:none') + ';">🤖</span></div>'
-        + '<input id="csPrevSub" value="' + escapeAttr(d.subCategory || '') + '" list="csPrevSubList" placeholder="如：内科食方" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:13px;color:#111827;" />'
-        + '<datalist id="csPrevSubList">' + subOpts.map(function(x){return '<option value="'+x+'">';}).join('') + '</datalist>'
+        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;">子分类</div>'
+        + '<select id="csPrevSub" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:13px;color:#111827;background:#fff;">' + _subSel + '</select>'
         + '</div>'
         + '<div style="flex:1;">'
-        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;display:flex;align-items:center;gap:4px;">细分类<span style="font-size:9px;font-weight:400;color:#10B981;' + (d.subCategory2?'':'display:none') + ';">🤖</span></div>'
-        + '<input id="csPrevSub2" value="' + escapeAttr(d.subCategory2 || '') + '" list="csPrevSub2List" placeholder="可选" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:13px;color:#111827;" />'
-        + '<datalist id="csPrevSub2List">' + sub2Opts.map(function(x){return '<option value="'+x+'">';}).join('') + '</datalist>'
+        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;">细分类</div>'
+        + '<select id="csPrevSub2" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:13px;color:#111827;background:#fff;">' + _sub2Sel + '</select>'
         + '</div>'
         + '</div>'
-        + '<div style="font-size:10px;color:#9CA3AF;margin-bottom:10px;">💡 可从已有分类选，也可输入新值'
-        + '<br>' + subSuggestsHtml + '</div>'
-        // 症状名
-        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;">标题关键词</div>'
-        + '<input id="csPrevSym" value="' + escapeAttr(d.sym || '') + '" placeholder="如：流脑高热" style="width:100%;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:14px;color:#111827;margin-bottom:10px;" />'
+        // 标题：label 和 input 同一行
+        + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">'
+        + '<div style="font-size:12px;font-weight:700;color:#4B5563;white-space:nowrap;">标题</div>'
+        + '<input id="csPrevSym" value="' + escapeAttr(d.sym || '') + '" placeholder="如：流脑高热" style="flex:1;border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;font-size:14px;color:#111827;" />'
+        + '</div>'
         // 正文
-        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;">正文（【概述】【饮食原则】【食疗方】【按语】分节）</div>'
+        + '<div style="font-size:12px;font-weight:700;color:#4B5563;margin-bottom:4px;">正文</div>'
         + '<textarea id="csPrevBody" style="width:100%;min-height:200px;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13px;line-height:1.7;color:#111827;font-family:inherit;">'
         + _csBuildBody(d).replace(/</g, '&lt;') + '</textarea>'
         + '</div>'
