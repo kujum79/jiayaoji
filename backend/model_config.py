@@ -536,12 +536,13 @@ def get_budget_status() -> Dict[str, Any]:
     return {"monthly": budget, "month": month, "used": round(used, 4), "ratio": round(ratio, 4), "status": status}
 
 
-# ========== V285: 服务商健康熔断 ==========
+# ========== V285 + V710s: 服务商健康熔断（公测加强版） ==========
 # 某服务商连续失败达到阈值后，短时间内直接跳过。旧逻辑里 agnes 免费档偶发 ReadTimeout 时，
 # 每次请求都要先等满 timeout 才降级，叠加多家服务商后单次请求可拖到 60s+（首页食养堂 1 分钟空白）。
+# V710s 公测加强：阈值降到 1、429 立即熔断 15s、熔断冷却 60s（原来 180s）——流量暴登时降级更快。
 _PROVIDER_HEALTH: Dict[str, Dict[str, float]] = {}
-PROVIDER_FAIL_THRESHOLD = 2      # 连续失败次数阈值
-PROVIDER_COOLDOWN_SEC = 180.0    # 熔断时长（秒）
+PROVIDER_FAIL_THRESHOLD = 1      # V710s: 连续失败 1 次就熔断（原来 2）
+PROVIDER_COOLDOWN_SEC = 60.0    # V710s: 熔断冷却 60 秒（原来 180s，更快恢复）
 
 
 def _provider_cooling(name: str) -> bool:
@@ -566,7 +567,8 @@ def _is_rate_limited(exc: Exception) -> bool:
 
 
 # 上游明确限流（429）后的短熔断时长：并发中的其他请求据此改走下一家，不再扎堆重试
-RATE_LIMIT_COOLDOWN_SEC = 30.0
+# V710s: 15 秒（原来 30s）——限流窗口一般 10-60s，15s 足够避开峰值又不耽误正常恢复
+RATE_LIMIT_COOLDOWN_SEC = 15.0
 
 
 def _cool_down(name: str, seconds: float) -> None:
@@ -764,6 +766,9 @@ async def call_ai(task_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 _mark_provider_fail(name)
                 continue
     msg = "All providers failed -> " + "；".join(errors)
+    # V710s: 前端友好降级——如果至少有一家是 429 限流，给个明确的"稍后恢复"提示
+    if any("429" in e or "rate" in e.lower() or "limit" in e.lower() for e in errors):
+        msg = "AI 服务商限流中，15 秒后自动恢复（重试即可）-> " + "；".join(errors[:3])
     if task_type == "video":
         msg = "视频暂不可用（" + msg + "）"
     raise Exception(msg)
