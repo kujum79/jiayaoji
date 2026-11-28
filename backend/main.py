@@ -3095,10 +3095,10 @@ async def admin_classify_article(req: LibClassifyRequest) -> JSONResponse:
     )
     user_prompt = f"以下是原始文字内容：\n\n---\n{text}\n---\n\n请按要求输出分类结果 JSON。"
     try:
-        raw = await route_text([
+        raw = await call_qwen([
             {"role": "system", "content": system},
             {"role": "user", "content": user_prompt},
-        ], max_tokens=1024, temperature=0.3, task_type="lib_classify")
+        ], json_mode=True, max_tokens=1024, task_type="lib_classify")
         # 从返回里抠 JSON
         import json as _json
         raw = raw.strip()
@@ -3134,10 +3134,10 @@ async def admin_rewrite_article(req: LibRewriteRequest) -> JSONResponse:
         "expanded": "基于原文的核心观点，适当展开补充相关解释和实例，让内容更丰富易读。但不要编造原文完全没有的信息。",
     }.get(req.style, "把原文改写成现代通顺的中文，保留原意。")
     try:
-        result = await route_text([
+        result = await call_qwen([
             {"role": "system", "content": f"你是家肴记知识库的资深编辑。{style_instr}\n\n直接输出改写后的正文，不要加前言/后语/标题（标题单独处理）。"},
             {"role": "user", "content": f"原文如下：\n\n---\n{text}\n---\n\n请输出改写后的内容。"},
-        ], max_tokens=3000, temperature=0.5, task_type="lib_rewrite")
+        ], max_tokens=3000, task_type="lib_rewrite")
         return JSONResponse({"ok": True, "text": result.strip()})
     except Exception as exc:
         return JSONResponse({"ok": False, "error": f"AI 改写失败：{str(exc)[:120]}"}, status_code=502)
