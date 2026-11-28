@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-校对弹窗精简';
+        var APP_VER = 'V710s-20261128-分类级联过滤';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -63115,13 +63115,22 @@ function _csOpenPreview(d) {
     var ov = document.createElement('div');
     ov.id = 'csPrevOv';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:99998;display:flex;align-items:center;justify-content:center;padding:16px;';
-    // V710s: 严格从公共文库 dietKnowledge 收集 subCategory / subCategory2，做成 select 下拉
+    // V710s: 严格从公共文库 dietKnowledge 收集，且只收集【当前主分类】下的
+    var _curTopCat = '食养';
+    try {
+        var _segs = (typeof _syTreeSel !== 'undefined' ? _syTreeSel : '').split('|');
+        if (_segs.length >= 2 && _segs[1]) _curTopCat = _segs[1];
+    } catch (e) {}
     var existingSubs = {};
     var existingSub2s = {};
     try {
         (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
             if (!k) return;
-            var sc = k.subCategory || k.category || '';
+            // 只收当前主分类下的；老条目没有 topCategory 的，默认归"食养"
+            var _kTop = k.topCategory || k.mainCategory || k.category || '';
+            if (!_kTop) _kTop = '食养';  // 兜底：没填的老条目默认食养
+            if (_kTop !== _curTopCat) return;
+            var sc = k.subCategory || '';
             if (sc) existingSubs[sc] = true;
             var sc2 = k.subCategory2 || k.subCategorySub || k.leafCategory || '';
             if (sc2) existingSub2s[sc2] = true;
@@ -63129,7 +63138,7 @@ function _csOpenPreview(d) {
     } catch (e) {}
     var subOpts = Object.keys(existingSubs).sort();
     var sub2Opts = Object.keys(existingSub2s).sort();
-    // select options：当前值排最前 + disabled divider + 已有值
+    // select options：当前值排最前（若不在已有列表里）
     var _curSub = d.subCategory || '食疗药膳';
     var _curSub2 = d.subCategory2 || '';
     var _subSel = '';
