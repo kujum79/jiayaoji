@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-公测全会员';
+        var APP_VER = 'V710s-20261128-菜品榜重排';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -40934,23 +40934,33 @@ function _renderRankDishes() {
     var html = '<div style="font-size:14px;color:#D97706;margin-bottom:10px;">🍲 本周最火菜 · 近 7 天</div>';
     dishes.forEach(function(d, idx) {
         var rank = idx + 1;
-        html += '<div style="background:white;border:1px solid #FED7AA;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 2px 4px rgba(249,115,22,0.06);">'
-            + '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">'
-            + '<div style="width:28px;height:28px;border-radius:50%;background:' + (rank <= 3 ? '#F97316' : '#FEF3C7') + ';color:' + (rank <= 3 ? 'white' : '#92400E') + ';font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;">#' + rank + '</div>'
-            + '<div style="flex:1;">'
-            + '<div style="font-size:15px;font-weight:700;color:#9A3412;">' + d.name + '</div>'
-            + '<div style="font-size:11px;color:#C2410C;">@' + d.authorName + ' · ' + d.city + '</div>'
+        var medalBg = rank === 1 ? '#F97316' : (rank === 2 ? '#FB923C' : (rank === 3 ? '#FDBA74' : '#FEF3C7'));
+        var medalFg = rank <= 3 ? 'white' : '#92400E';
+        var tagsHtml = (d.tags || []).slice(0, 3).map(function(t) {
+            return '<span style="display:inline-block;font-size:10px;color:#C2410C;background:#FFF7ED;border-radius:4px;padding:1px 6px;margin-right:4px;">#' + escapeHtml(t) + '</span>';
+        }).join('');
+        var listenBtn = ('speechSynthesis' in window && d.steps && d.steps.length > 0)
+            ? '<button title="朗读做法" onclick="_dishListenReadDirect(\'' + escapeAttr(d.name) + '\')" style="border:none;background:#FFF7ED;border-radius:6px;width:26px;height:26px;font-size:13px;color:#F97316;cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;">🔊</button>'
+            : '';
+        html += '<div style="background:white;border:1px solid #FED7AA;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 2px 4px rgba(249,115,22,0.06);">'
+            // 主行：排名 + 菜名(不竖排) + 热度·评分(最右)
+            + '<div style="display:flex;align-items:center;gap:10px;">'
+            + '<div style="width:30px;height:30px;border-radius:50%;background:' + medalBg + ';color:' + medalFg + ';font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">' + (rank <= 3 ? ['🥇','🥈','🥉'][rank-1] : ('#' + rank)) + '</div>'
+            + '<div style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px;font-weight:800;color:#9A3412;">' + escapeHtml(d.name) + '</div>'
+            + '<div style="flex-shrink:0;font-size:11px;color:#EA580C;font-weight:600;display:flex;align-items:center;gap:4px;">🔥' + d.replicas + '<span style="color:#F97316;">⭐' + d.rate + '</span></div>'
             + '</div>'
-            + ('speechSynthesis' in window && d.steps && d.steps.length > 0 ? '<button title="朗读" onclick="_dishListenReadDirect(\'' + escapeAttr(d.name) + '\')" style="border:none;background:#FFF7ED;border-radius:8px;width:32px;height:32px;font-size:15px;color:#F97316;cursor:pointer;flex-shrink:0;">🔊</button>' : '')
-            + '<div style="text-align:right;">'
-            + '<div style="font-size:12px;color:#EA580C;font-weight:600;">🔥 ' + d.replicas + '</div>'
-            + '<div style="font-size:10px;color:#9CA3AF;">复刻</div>'
-            + '<div style="font-size:11px;color:#F97316;margin-top:2px;">⭐ ' + d.rate + '</div>'
+            // 次行：@作者 · 城市 + 标签 + 🔊
+            + '<div style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:#9CA3AF;">'
+            + '<span style="color:#C2410C;">@' + escapeHtml(d.authorName) + '</span>'
+            + '<span>·</span><span>' + escapeHtml(d.city) + '</span>'
+            + '<span style="flex:1;"></span>'
+            + listenBtn
             + '</div>'
-            + '</div>'
-            + '<div style="font-size:11px;color:#9CA3AF;margin-bottom:8px;">' + (d.tags || []).map(function(t) { return '#' + t; }).join(' ') + '</div>'
-            + '<div style="display:flex;gap:8px;">'
-            + '<button onclick="_helpAdoptDish(\'' + d.id + '\')" style="flex:1;padding:8px;background:#F97316;color:white;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">✅ 加入我的食记</button>'
+            // 标签行
+            + '<div style="margin-top:4px;">' + tagsHtml + '</div>'
+            // 按钮行
+            + '<div style="display:flex;gap:8px;margin-top:10px;">'
+            + '<button onclick="_helpAdoptDish(\'' + d.id + '\')" style="flex:1;padding:8px;background:#F97316;color:white;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">✅ 加入食记</button>'
             + '<button onclick="_helpViewDish(\'' + d.id + '\')" style="flex:1;padding:8px;background:#FFF7ED;color:#C2410C;border:1px solid #FED7AA;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">👀 看做法</button>'
             + '</div>'
             + '</div>';
