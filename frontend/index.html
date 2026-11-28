@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-间距+背景';
+        var APP_VER = 'V710s-20261128-审核0分bug';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -33133,15 +33133,29 @@ function _saveAuditRecord(dateKey, meal, aiResult) {
             sugg.forEach(function(s){ if (s && suggestions.indexOf(s) === -1) suggestions.push(s); });
         });
         // 组装五维度（按固定顺序，缺失维度补 0 分——结构始终完整 5 项）
+        var allNullDims = true;
         var dimensions = DIM_ORDER.map(function(nm){
             var a = dimAgg[nm];
+            if (a && a.n) allNullDims = false;
             return {
                 name: nm, max: DIM_MAX[nm],
                 score: (a && a.n) ? Math.round(a.sum / a.n) : 0,
                 reasons: (a && a.reasons) ? a.reasons : []
             };
         });
-        var totalScore = dimensions.reduce(function(s, d){ return s + d.score; }, 0);
+        // V710s: totalScore 取最可信的：
+        // 1. 五维度有有效分（至少一个维度>0）→ totalScore=五维之和（0-100）
+        // 2. 五维度全空/全零但各菜有分 → totalScore=各菜平均分（单菜分 0-100，取均值代表整体）
+        // 3. 五维度全空且各菜也没分 → totalScore=null（显示 "—"）
+        var dimSum = dimensions.reduce(function(s, d){ return s + d.score; }, 0);
+        var totalScore;
+        if (dimSum > 0) {
+            totalScore = dimSum;
+        } else if (scoreN > 0) {
+            totalScore = Math.round(scoreSum / scoreN);  // 各菜平均分
+        } else {
+            totalScore = null;
+        }
         var rec = {
             dateKey: dateKey, meal: meal, time: Date.now(),
             source: (aiResult && aiResult.source) || 'ai',
@@ -33287,7 +33301,20 @@ function renderDiaryAuditReportBody() {
             + '</div>';
         return;
     }
-    var sc = (typeof rec.totalScore === 'number') ? rec.totalScore : ((typeof rec.score === 'number') ? rec.score : null);
+    // V710s: 渲染兜底——totalScore 是 0 但五维全 0 且 score 有值（老数据/AI超时），用 score（各菜平均分）
+    var dims = Array.isArray(rec.dimensions) ? rec.dimensions : null;
+    var sc = null;
+    var hasValidDims = dims && dims.some(function(d){ return d && typeof d.score === 'number' && d.score > 0; });
+    if (typeof rec.totalScore === 'number' && rec.totalScore > 0) {
+        sc = rec.totalScore;
+    } else if (hasValidDims) {
+        sc = rec.totalScore || null;
+    } else if (typeof rec.score === 'number' && rec.score > 0) {
+        // 五维无效，用各菜平均分（兜底）
+        sc = rec.score;
+    } else if (typeof rec.totalScore === 'number') {
+        sc = rec.totalScore;  // 真正的 0 分
+    }
     var scColor = sc === null ? '#6B7280' : (sc >= 80 ? '#16A34A' : (sc >= 60 ? '#D97706' : '#DC2626'));
     var scBg = sc === null ? '#F3F4F6' : (sc >= 80 ? '#F0FDF4' : (sc >= 60 ? '#FFFBEB' : '#FEF2F2'));
     // V119f: 历史数据兼容——旧版本可能写入字符串等非数组结构，强制归一为数组避免渲染抛错
