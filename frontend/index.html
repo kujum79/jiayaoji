@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-细分类可空';
+        var APP_VER = 'V710s-20261128-扫描件分类对齐';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -40261,13 +40261,19 @@ function _fhScanRender() {
         + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">🏷️ AI 分类建议</div>';
     if (s.classify) {
         var c = s.classify;
+        // V710s: 从 dietKnowledge 收集当前主分类下已有的子分类和细分类
+        var _curTop = c.topCategory || '食养';
+        var _fhCatOpts = _fhScanCollectCatOpts(_curTop);
+        var _fhSubSel = _fhCatOpts.sub.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === (c.subCategory||'食疗药膳') ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
+        var _fhSub2Sel = '<option value="">（无）</option>' + _fhCatOpts.sub2.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === (c.subCategory2||'') ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
         html += '<div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:10px;">'
             + '<div style="display:flex;gap:6px;margin-bottom:6px;">'
-            + '<select id="fhScanTopCat" onchange="_fhScanOnCat()" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">'
-            + ['食养','食材','食谱','营养','饮食文化'].map(function(x){return '<option value="'+x+'"'+(c.topCategory===x?' selected':'')+'>'+x+'</option>';}).join('')
+            + '<select id="fhScanTopCat" onchange="_fhScanOnTopCat()" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">'
+            + ['食养','食材','食谱','营养','饮食文化'].map(function(x){return '<option value="'+x+'"'+(_curTop===x?' selected':'')+'>'+x+'</option>';}).join('')
             + '</select>'
-            + '<input id="fhScanSubCat" value="' + escapeAttr(c.subCategory || '') + '" placeholder="子分类" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;">'
+            + '<select id="fhScanSubCat" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">' + _fhSubSel + '</select>'
             + '</div>'
+            + '<select id="fhScanSub2Cat" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;margin-bottom:6px;">' + _fhSub2Sel + '</select>'
             + '<input id="fhScanTitle" value="' + escapeAttr(c.title || '') + '" placeholder="标题" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:13px;font-weight:600;margin-bottom:4px;">'
             + '<input id="fhScanSum" value="' + escapeAttr(c.summary || '') + '" placeholder="摘要" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;margin-bottom:4px;">'
             + '<input id="fhScanTags" value="' + escapeAttr((c.tags||[]).join(',')) + '" placeholder="标签(逗号分隔)" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:11px;color:#6B7280;">';
@@ -40398,11 +40404,14 @@ function _fhScanSave() {
     var title = (document.getElementById('fhScanTitle') || {}).value || '';
     var topCat = (document.getElementById('fhScanTopCat') || {}).value || '';
     var subCat = (document.getElementById('fhScanSubCat') || {}).value || '';
+    var sub2Cat = (document.getElementById('fhScanSub2Cat') || {}).value || '';  // V710s: 细分类可选
     var summary = (document.getElementById('fhScanSum') || {}).value || '';
     var tagsStr = (document.getElementById('fhScanTags') || {}).value || '';
     if (!s.mergedText.trim()) { showToast && showToast('内容为空'); return; }
     if (!title.trim()) { showToast && showToast('请填标题'); return; }
-    if (!topCat) { showToast && showToast('请选顶级分类'); return; }
+    if (!topCat) { showToast && showToast('请选主分类'); return; }
+    // V710s: 如果选不到子分类下拉（空的），给个提示兜底
+    if (!subCat) { showToast && showToast('请选子分类'); return; }
     // 保存到食养堂待审（content_type='article'）
     var tips = [];
     var tags = tagsStr.split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
@@ -40412,6 +40421,7 @@ function _fhScanSave() {
         title: title.trim(),
         category: topCat,
         sub_category: subCat,
+        sub_category2: sub2Cat || '',  // V710s: 细分类可空
         summary: summary.trim(),
         content: s.mergedText.trim(),
         tips: tips,
@@ -40453,6 +40463,36 @@ function _fhScanPreview(idx) {
 }
 
 function _fhScanOnCat() { /* 触发重绘时下拉已绑定 onchange */ }
+// V710s: 从 dietKnowledge 收集指定主分类下已有的子分类和细分类（主分类 = dietKnowledge.category）
+function _fhScanCollectCatOpts(topCat) {
+    var subs = {};
+    var sub2s = {};
+    try {
+        (typeof dietKnowledge !== 'undefined' ? dietKnowledge : []).forEach(function (k) {
+            if (!k) return;
+            // dietKnowledge 用 category 存主分类，或兼容 topCategory/mainCategory
+            var kTop = k.category || k.topCategory || '';
+            // 老条目没 category 的，mainCategory='shiyang' 归 "食养"
+            if (!kTop && k.mainCategory === 'shiyang') kTop = '食养';
+            if (kTop !== topCat) return;
+            var sc = k.subCategory || '';
+            if (sc) subs[sc] = true;
+            var sc2 = k.subCategory2 || k.leafCategory || '';
+            if (sc2) sub2s[sc2] = true;
+        });
+    } catch (e) {}
+    return { sub: Object.keys(subs).sort(), sub2: Object.keys(sub2s).sort() };
+}
+// V710s: 主分类切换时刷新子分类/细分类下拉
+function _fhScanOnTopCat() {
+    var topEl = document.getElementById('fhScanTopCat');
+    var subEl = document.getElementById('fhScanSubCat');
+    var sub2El = document.getElementById('fhScanSub2Cat');
+    if (!topEl || !subEl || !sub2El) return;
+    var opts = _fhScanCollectCatOpts(topEl.value);
+    subEl.innerHTML = opts.sub.map(function(x){ return '<option value="' + escapeAttr(x) + '">' + escapeHtml(x) + '</option>'; }).join('');
+    sub2El.innerHTML = '<option value="">（无）</option>' + opts.sub2.map(function(x){ return '<option value="' + escapeAttr(x) + '">' + escapeHtml(x) + '</option>'; }).join('');
+}
 
 // ====== V41: 就餐人选择器 DOM 搬运（首页 ⇄ 食记页共用同一节点，两处数据/显示同步） ======
 // 搬到首页食记卡槽位（首页显示时调用）
