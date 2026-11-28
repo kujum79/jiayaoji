@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-四项微调';
+        var APP_VER = 'V710s-20261128-快没了阈值修复';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -19877,18 +19877,20 @@ function getFridgeLowStockItems(items) {
         } catch(e) {}
         if (qv === null || qv <= 0) return;
         // 快用完判断（启发式）：
+        // 注意：只有调味品/常备品才会走到这里（上层已过滤）
         let isLow = false;
         let reason = '';
         const unit = String(it.quantityUnit || '');
         // 按单位类型分别判断
         if (/ml|毫升|mL/i.test(unit)) { if (qv < 150) { isLow = true; reason = '剩余约' + qv + 'ml'; } }
         else if (/g|克|G/i.test(unit)) { if (qv < 100) { isLow = true; reason = '剩余约' + qv + 'g'; } }
-        else if (/个|包|瓶|罐|袋|盒/.test(unit) || !unit) {
-            if (qv <= 1) { isLow = true; reason = '只剩' + qv + (unit || '份'); }
-            else if (isCondiment && qv < 3) { isLow = true; reason = '约' + qv + (unit || '份'); }
+        else if (/个|包|瓶|罐|袋|盒|根|颗|只|段|片|份/.test(unit) || !unit) {
+            // 离散计数（个/根/颗/份）：≤2 才算快没（一顿吃光的量），调味品宽松到 <5
+            if (qv <= 2) { isLow = true; reason = '只剩' + qv + (unit || '份'); }
+            else if (isCondiment && qv < 5) { isLow = true; reason = '约' + qv + (unit || '份'); }
         }
         else if (/勺|匙/i.test(unit)) { if (qv < 10) { isLow = true; reason = '约' + qv + unit; } }
-        else { if (qv < 50) { isLow = true; reason = '约' + qv + unit; } }
+        else { /* 兜底：单位未识别（如斤/千克/两），保守不判快没——避免胡萝卜6根被误标 */ }
         if (isLow) results.push({ item: it, qtyValue: qv, unit: unit, reason: reason });
     });
     // 排序：isStaple 优先 + 数量最少优先
