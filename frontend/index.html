@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710s-20261128-快没了阈值修复';
+        var APP_VER = 'V710s-20261128-logo兜底+语音超时';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -30927,9 +30927,13 @@ function stopIatRecorder(opts) {
     if (total < 3200) { showVoiceTip('⏱️ 说话太短了，再点 🎤 多说几个字'); return; }
     showVoiceTip('🔍 识别中…');
     var cb = (opts && opts.onResult) || function () {};
-    fetch((window.__API_BASE || '/api') + '/asr', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm.buffer })
+    // V710s: 前端 fetch 加 15s timeout——后端 ASR 卡死不再让用户一直等
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timeout = controller ? setTimeout(function(){ try { controller.abort(); } catch(e){} }, 15000) : null;
+    fetch((window.__API_BASE || '/api') + '/asr', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm.buffer, signal: controller ? controller.signal : undefined })
         .then(function (res) { return res.json(); })
         .then(function (j) {
+            if (timeout) clearTimeout(timeout);
             if (j && j.ok && j.text) {
                 showVoiceTip('✅ 听到：' + j.text);
                 cb(j.text.replace(/\s+/g, ''), null);
@@ -30939,8 +30943,14 @@ function stopIatRecorder(opts) {
             }
         })
         .catch(function (e) {
-            showVoiceTip('❌ 语音服务连不上，请直接打字');
-            cb(null, '网络异常');
+            if (timeout) clearTimeout(timeout);
+            if (e && e.name === 'AbortError') {
+                showVoiceTip('⏱️ 识别超时了，请再说一次');
+                cb(null, '识别超时');
+            } else {
+                showVoiceTip('❌ 语音服务连不上，请直接打字');
+                cb(null, '网络异常');
+            }
         });
 }
 
@@ -82167,9 +82177,13 @@ function stopIatVoice() {
     var btn = _iatVoiceBtn(r.scope); if (btn) btn.textContent = '🎤';
     if (total < 3200) { showVoiceTip('⏱️ 说话太短了，再点 🎤 多说几个字'); return; }
     showVoiceTip('🔍 识别中…');
-    fetch(API_BASE + '/api/asr', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm.buffer })
+    // V710s: 前端 fetch 加 15s timeout——后端 ASR 卡死不再让用户一直等
+    var controller2 = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timeout2 = controller2 ? setTimeout(function(){ try { controller2.abort(); } catch(e){} }, 15000) : null;
+    fetch(API_BASE + '/api/asr', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm.buffer, signal: controller2 ? controller2.signal : undefined })
         .then(function (res) { return res.json(); })
         .then(function (j) {
+            if (timeout2) clearTimeout(timeout2);
             if (j && j.ok && j.text) {
                 showVoiceTip('✅ 听到：' + j.text);
                 if (c && c.input) c.input.value = j.text.replace(/\s+/g, '');
@@ -82179,8 +82193,13 @@ function stopIatVoice() {
                 try { if (c && c.input) c.input.focus(); } catch (e) {}
             }
         })
-        .catch(function () {
-            showVoiceTip('❌ 语音服务连不上，请直接在输入框打字');
+        .catch(function (e) {
+            if (timeout2) clearTimeout(timeout2);
+            if (e && e.name === 'AbortError') {
+                showVoiceTip('⏱️ 识别超时了，请再说一次');
+            } else {
+                showVoiceTip('❌ 语音服务连不上，请直接在输入框打字');
+            }
             try { if (c && c.input) c.input.focus(); } catch (e) {}
         });
 }
@@ -90998,19 +91017,9 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" preserveAspectRatio="xMidYMid meet">'+
   // 圆形纯白底, 方形粗纹边(stroke) 彻底去掉, 右上角装饰圆点也去掉
   '<circle cx="120" cy="120" r="118" fill="#FFFFFF" stroke="none"/>'+
-  // 文字用与 PNG 品牌色一致的橙 #F97316 渐变, 确保不贴圆边(字形最大~200px ↔ viewBox 240px, 天然左右各留 20px)
-  '<defs>'+
-    '<linearGradient id="jy" x1="0" y1="0" x2="0" y2="1">'+
-      '<stop offset="0%" stop-color="#FB923C"/>'+
-      '<stop offset="100%" stop-color="#EA580C"/>'+
-    '</linearGradient>'+
-  '</defs>'+
-  '<text x="50%" y="49%" dominant-baseline="middle" text-anchor="middle" '+
-        'font-family="&quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" '+
-        'font-weight="900" font-size="98" letter-spacing="-1" fill="url(#jy)">家肴</text>'+
-  '<text x="50%" y="83%" dominant-baseline="middle" text-anchor="middle" '+
-        'font-family="&quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, sans-serif" '+
-        'font-weight="700" font-size="20" letter-spacing="8" fill="#EA580C" fill-opacity="0.85">JIA YAO JI</text>'+
+  // V710s: SVG 兜底去掉中文 text（微信 WebView 渲染 SVG text 会变乱码方块），改用 emoji
+  '<text x="50%" y="56%" dominant-baseline="middle" text-anchor="middle" '+
+        'font-size="130">🍚</text>'+
 '</svg>';
   var URI = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SVG_XML);
   var REAL_SRC = 'images/logo_home.jpg?v=1';   // V652: 首页标志改用新方形标志图，兜底/自愈探测同步指向新图

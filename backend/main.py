@@ -302,7 +302,8 @@ def _xfyun_iat_url() -> str:
 @app.post("/api/asr")
 async def api_asr(request: Request) -> JSONResponse:
     """V695: 语音转文字。请求体=16kHz/16bit/单声道 PCM 原始字节；返回 {ok, text|error}
-    微信内置浏览器无法用浏览器语音（依赖 Google 服务），前端改录音送这里走讯飞。"""
+    微信内置浏览器无法用浏览器语音（依赖 Google 服务），前端改录音送这里走讯飞。
+    V710s: 加总超时 20s 防止 websockets.connect 卡死前端"""
     if not (XFYUN_APPID and XFYUN_API_KEY and XFYUN_API_SECRET):
         return JSONResponse({"ok": False, "error": "语音服务未配置"}, status_code=503)
     ip = request.client.host if request.client else "?"
@@ -319,7 +320,8 @@ async def api_asr(request: Request) -> JSONResponse:
         frame = 320  # 20ms/帧
         total = (len(pcm) + frame - 1) // frame
         text_parts: List[str] = []
-        async with websockets.connect(_xfyun_iat_url(), max_size=10 * 1024 * 1024) as ws:
+        # V710s: 总超时 20s（覆盖 connect + 发送 + 接收全流程）
+        async with asyncio.wait_for(websockets.connect(_xfyun_iat_url(), max_size=10 * 1024 * 1024, open_timeout=8, close_timeout=5), timeout=20) as ws:
             for i in range(total):
                 chunk = pcm[i * frame:(i + 1) * frame]
                 status = 0 if i == 0 else (2 if i == total - 1 else 1)
@@ -344,6 +346,8 @@ async def api_asr(request: Request) -> JSONResponse:
                         text_parts.append(cw.get("w", ""))
                 if data.get("status") == 2:
                     break
+    except asyncio.TimeoutError:
+        return JSONResponse({"ok": False, "error": "语音服务响应超时，请再说一次"}, status_code=504)
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"语音服务连接失败：{str(e)[:80]}"}, status_code=502)
     text = "".join(text_parts).strip()
