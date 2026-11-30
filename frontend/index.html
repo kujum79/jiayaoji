@@ -40182,6 +40182,13 @@ function _fhParseUploadText(text, filename) {
 
 // ====== V710s: 扫描件上传 → OCR → AI 分类 → 审核编辑 ======
 var _fhScanState = null;  // { items:[{img,text,idx}], mergedText, classify, rewriteMode }
+// V710u 新增扩展字段
+var _ARTICLE_TYPES = [
+    { id: 'disease',   name: '疾病食疗', desc: '针对特定疾病的食疗方案（结构化解析）' },
+    { id: 'food',      name: '食物食疗', desc: '某种食物的食疗功效与用法' },
+    { id: 'herbal',    name: '药膳',    desc: '补气/养血/滋阴等药膳方剂' },
+    { id: 'article',   name: '食疗文章', desc: '四季养生/体质调理等通用食疗文' },
+];
 
 function _fhMgrScan() {
     var f = document.getElementById('fhMgrScanFile');
@@ -40213,14 +40220,19 @@ function _fhMgrScanChosen(input) {
 function _fhScanOpenOverlay() {
     var ov = document.createElement('div');
     ov.id = 'fhScanOv';
-    ov.style.cssText = 'position:fixed;inset:0;z-index:10003;background:rgba(17,24,39,0.5);display:flex;justify-content:center;';
-    ov.innerHTML = '<div style="width:100%;max-width:430px;height:100%;background:white;display:flex;flex-direction:column;overflow:hidden;">'
-        + '<div style="flex-shrink:0;background:linear-gradient(135deg,#F97316,#EA580C);color:white;padding:10px 16px;display:flex;align-items:center;gap:8px;">'
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10003;background:rgba(17,24,39,0.55);display:flex;justify-content:center;align-items:stretch;';
+    // V710u: 响应式——桌面 720px，移动端 100%
+    var isDesktop = window.innerWidth >= 600;
+    var containerStyle = isDesktop
+        ? 'width:min(720px,95vw);height:min(92vh,900px);margin:4vh auto;background:white;display:flex;flex-direction:column;overflow:hidden;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,0.3);'
+        : 'width:100%;max-width:430px;height:100%;background:white;display:flex;flex-direction:column;overflow:hidden;';
+    ov.innerHTML = '<div style="' + containerStyle + '">'
+        + '<div style="flex-shrink:0;background:linear-gradient(135deg,#F97316,#EA580C);color:white;padding:12px 16px;display:flex;align-items:center;gap:8px;border-radius:' + (isDesktop ? '14px 14px 0 0' : '0') + ';">'
         + '<button type="button" onclick="_fhScanClose()" style="border:none;background:none;font-size:18px;color:white;cursor:pointer;padding:2px 6px;line-height:1;">✕</button>'
         + '<span style="font-size:15px;font-weight:700;flex:1;">📷 扫描件处理</span>'
         + '<span id="fhScanProgress" style="font-size:12px;opacity:0.9;">准备中…</span>'
         + '</div>'
-        + '<div id="fhScanBody" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px;"></div>'
+        + '<div id="fhScanBody" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px;"></div>'
         + '<div id="fhScanFooter" style="flex-shrink:0;background:white;border-top:1px solid #F3E9DC;padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;"></div>'
         + '</div>';
     document.body.appendChild(ov);
@@ -40237,6 +40249,20 @@ function _fhScanRender() {
     if (!body) return;
     var s = _fhScanState;
     var html = '';
+
+    // ⓪ V710u: 食方类型选择 + 复制纠错（置顶优先）
+    var curType = s.articleType || 'disease';
+    var typeOpts = (_ARTICLE_TYPES || []).map(function(t){
+        return '<option value="' + escapeAttr(t.id) + '"' + (t.id === curType ? ' selected' : '') + '>' + escapeHtml(t.name) + '</option>';
+    }).join('');
+    html += '<div style="background:linear-gradient(135deg,#FEF3C7,#FDE68A);border:1px solid #FCD34D;border-radius:12px;padding:10px 12px;margin-bottom:14px;">'
+        + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">'
+        + '<span style="font-size:13px;font-weight:700;color:#92400E;">📚 食方内容</span>'
+        + '<select id="fhScanArticleType" onchange="_fhScanOnTypeChange()" style="flex:1;border:1px solid #FCD34D;border-radius:6px;padding:6px 8px;font-size:13px;background:white;font-weight:600;">' + typeOpts + '</select>'
+        + '<button onclick="_fhScanCopyEdit()" style="flex-shrink:0;padding:6px 12px;background:#F97316;color:white;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">📋 复制纠错</button>'
+        + '</div>'
+        + '<div style="font-size:11px;color:#92400E;line-height:1.5;">' + escapeHtml(((_ARTICLE_TYPES||[]).filter(function(t){return t.id===curType})[0]||{}).desc || '') + '</div>'
+        + '</div>';
 
     // ① 图片网格（点击预览大图）
     html += '<div style="margin-bottom:14px;">'
@@ -40304,11 +40330,26 @@ function _fhScanRender() {
 
     body.innerHTML = html;
 
+    // ⑤ V710u: 疾病食疗结构化渲染（parseDiet 结果）
+    if (s.parseDiet && curType === 'disease') {
+        _fhScanRenderDietStruct(body, s.parseDiet);
+    }
+
     // Footer
     var footer = document.getElementById('fhScanFooter');
     var canSave = s.mergedText && s.classify;
-    footer.innerHTML = '<button onclick="_fhScanClassify()" style="flex:1;padding:10px;background:#FFF3E2;color:#9A3412;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;">🏷️ AI 帮我分类</button>'
-        + '<button onclick="_fhScanSave()" style="flex:1;padding:10px;background:' + (canSave ? '#F97316' : '#D1D5DB') + ';color:white;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:' + (canSave ? 'pointer' : 'not-allowed') + ';"' + (canSave ? '' : ' disabled') + '>✅ 保存到文库</button>';
+    var footerHtml = '';
+    if (curType === 'disease') {
+        // 疾病食疗：AI 分类 + AI 结构化解析（核心） + 保存
+        footerHtml = '<button onclick="_fhScanClassify()" style="flex:1;padding:10px;background:#FFF3E2;color:#9A3412;border:none;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;">🏷️ AI 分类</button>'
+            + '<button onclick="_fhScanParseDiet()" style="flex:1;padding:10px;background:#F97316;color:white;border:none;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;">🔍 AI 结构化</button>'
+            + '<button onclick="_fhScanSave()" style="flex:1;padding:10px;background:' + (canSave ? '#F97316' : '#D1D5DB') + ';color:white;border:none;border-radius:10px;font-size:12px;font-weight:600;cursor:' + (canSave ? 'pointer' : 'not-allowed') + ';"' + (canSave ? '' : ' disabled') + '>✅ 保存</button>';
+    } else {
+        // 其他类型：AI 分类 + 保存
+        footerHtml = '<button onclick="_fhScanClassify()" style="flex:1;padding:10px;background:#FFF3E2;color:#9A3412;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;">🏷️ AI 帮我分类</button>'
+            + '<button onclick="_fhScanSave()" style="flex:1;padding:10px;background:' + (canSave ? '#F97316' : '#D1D5DB') + ';color:white;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:' + (canSave ? 'pointer' : 'not-allowed') + ';"' + (canSave ? '' : ' disabled') + '>✅ 保存到文库</button>';
+    }
+    footer.innerHTML = footerHtml;
 }
 
 function _fhScanUpdateProgress(text) {
@@ -40432,6 +40473,8 @@ function _fhScanSave() {
         tips: tips,
         tags: tags,
         source: 'scan_upload',
+        article_type: s.articleType || '',  // V710u
+        structured_data: s.parseDiet ? JSON.stringify(s.parseDiet, null, 0) : '',  // V710u: 疾病食疗结构化 JSON
     };
     // 用现成的 food_hall API 存（如果不存在就走本地 pending 逻辑）
     showConfirmDialog('保存到食养堂待审？超管可在"AI待审"tab看到并发布。', async function () {
@@ -40465,6 +40508,210 @@ function _fhScanPreview(idx) {
     ov.onclick = function () { ov.remove(); };
     ov.innerHTML = '<img src="' + it.img + '" style="max-width:100%;max-height:100%;object-fit:contain;">';
     document.body.appendChild(ov);
+}
+
+// ====== V710u: 食方类型切换 ======
+function _fhScanOnTypeChange() {
+    if (!_fhScanState) return;
+    var el = document.getElementById('fhScanArticleType');
+    _fhScanState.articleType = (el && el.value) || 'disease';
+    _fhScanState.parseDiet = null;  // 类型变了，清除旧的结构化解析
+    _fhScanRender();
+}
+
+// ====== V710u: 复制纠错 ======
+async function _fhScanCopyEdit() {
+    if (!_fhScanState) return;
+    var text = _fhScanState.mergedText;
+    if (!text) { showToast && showToast('还没有识别到文字'); return; }
+    _fhScanUpdateProgress('AI 复制纠错中…');
+    try {
+        var resp = await fetch('/api/admin/copyedit', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text }),
+        });
+        var j = await resp.json();
+        if (j && j.ok) {
+            _fhScanState.mergedText = j.text;
+            showToast && showToast('✅ 纠错完成，已替换原文');
+            _fhScanUpdateProgress('纠错完成 ✅');
+        } else {
+            showToast && showToast((j && j.error) || '纠错失败');
+            _fhScanUpdateProgress('纠错失败');
+        }
+    } catch (e) {
+        showToast && showToast('网络错误');
+        _fhScanUpdateProgress('网络错误');
+    }
+    _fhScanRender();
+}
+
+// ====== V710u: 疾病食疗 AI 结构化解析 ======
+async function _fhScanParseDiet() {
+    if (!_fhScanState) return;
+    var text = _fhScanState.mergedText;
+    if (!text) { showToast && showToast('还没有文字'); return; }
+    _fhScanUpdateProgress('AI 结构化解析中…');
+    try {
+        var resp = await fetch('/api/admin/parse-diet', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text }),
+        });
+        var j = await resp.json();
+        if (j && j.ok) {
+            _fhScanState.parseDiet = j.result;
+            // 自动把 AI 建议的分类和标题填入 classify（如果还没手动分类）
+            if (!_fhScanState.classify) {
+                var d = j.result || {};
+                var cat = d.category || {};
+                _fhScanState.classify = {
+                    topCategory: cat.top || '食方',
+                    subCategory: cat.sub || '',
+                    subCategory2: cat.sub2 || '',
+                    title: d.disease ? (d.disease + ' 食疗方案') : '',
+                    summary: d.principles ? String(d.principles).slice(0, 80) : '',
+                    tags: ((d.tags || {}).disease || []).concat((d.tags || {}).symptom || []).slice(0, 5),
+                    needsRewrite: false,
+                };
+            }
+            showToast && showToast('✅ 结构化解析完成');
+            _fhScanUpdateProgress('解析完成');
+        } else {
+            showToast && showToast((j && j.error) || '解析失败');
+            _fhScanUpdateProgress('解析失败');
+        }
+    } catch (e) {
+        showToast && showToast('网络错误');
+        _fhScanUpdateProgress('网络错误');
+    }
+    _fhScanRender();
+}
+
+// ====== V710u: 疾病食疗结构化渲染（食方卡片 + 多维标签） ======
+function _fhScanRenderDietStruct(parent, data) {
+    if (!data) return;
+    var h = '';
+    // 疾病名称大标题
+    h += '<div style="margin-top:16px;background:linear-gradient(135deg,#F97316,#EA580C);border-radius:12px;padding:14px 16px;color:white;">'
+        + '<div style="font-size:22px;font-weight:800;">🦠 ' + escapeHtml(data.disease || '（未识别疾病）') + '</div>'
+        + '<div style="font-size:12px;opacity:0.9;margin-top:4px;">AI 结构化解析结果（可直接编辑下方各块）</div>'
+        + '</div>';
+
+    // 概述
+    h += _fhDietField('📖 疾病概述', data.overview, 'overview', '160px');
+    // 饮食原则
+    h += _fhDietField('🥗 饮食原则', data.principles, 'principles', '180px');
+    // 疾病提示
+    if (data.tips) h += _fhDietField('⚠️ 疾病提示', data.tips, 'tips', '120px');
+
+    // 多维标签区
+    var tags = data.tags || {};
+    h += '<div style="margin-top:14px;margin-bottom:14px;">'
+        + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:8px;">🏷️ 多维标签</div>'
+        + _fhDietTagRow('🦠 病名标签', (tags.disease || []), 'disease')
+        + _fhDietTagRow('😷 症状标签', (tags.symptom || []), 'symptom')
+        + _fhDietTagRow('🍽️ 饮食原则标签', (tags.principle || []), 'principle')
+        + '</div>';
+
+    // 食方卡片列表
+    var recipes = data.recipes || [];
+    h += '<div style="margin-top:4px;margin-bottom:10px;">'
+        + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">'
+        + '<div style="font-size:13px;font-weight:700;color:#1F2937;">🍲 食疗选方（' + recipes.length + ' 条）</div>'
+        + '<button onclick="_fhDietAddRecipe()" style="margin-left:auto;padding:4px 10px;background:#F97316;color:white;border:none;border-radius:6px;font-size:11px;cursor:pointer;">+ 新增食方</button>'
+        + '</div></div>';
+
+    recipes.forEach(function(r, i) {
+        h += _fhDietRecipeCard(r, i);
+    });
+
+    parent.insertAdjacentHTML('beforeend', h);
+}
+
+// V710u: 疾病食疗——单个字段块（可编辑 textarea）
+function _fhDietField(label, val, key, h) {
+    var v = val || '';
+    return '<div style="margin-bottom:12px;">'
+        + '<div style="font-size:12px;font-weight:600;color:#6B7280;margin-bottom:4px;">' + escapeHtml(label) + '</div>'
+        + '<textarea data-diet-key="' + key + '" onchange="_fhDietOnFieldChange(this)" style="width:100%;min-height:' + h + ';border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13px;line-height:1.6;color:#374151;box-sizing:border-box;resize:vertical;font-family:inherit;background:#F9FAFB;">' + escapeHtml(String(v)) + '</textarea>'
+        + '</div>';
+}
+
+// V710u: 标签行渲染
+function _fhDietTagRow(label, arr, key) {
+    var html = '<div style="margin-bottom:6px;">'
+        + '<span style="font-size:11px;color:#6B7280;margin-right:8px;">' + escapeHtml(label) + '</span>';
+    html += (arr || []).map(function(t){
+        return '<span style="display:inline-block;background:#FEF3C7;color:#92400E;font-size:11px;padding:2px 8px;border-radius:10px;margin-right:4px;margin-bottom:3px;">#' + escapeHtml(t) + '<span style="cursor:pointer;margin-left:3px;" onclick="_fhDietRemoveTag(\'' + key + '\',\'' + escapeAttr(t) + '\')">✕</span></span>';
+    }).join('');
+    html += '<input data-tag-key="' + key + '" placeholder="+ 回车添加" onkeydown="if(event.key===\'Enter\'){_fhDietAddTag(\'' + key + '\',this.value.trim());this.value=\'\';}" style="border:none;border-bottom:1px dashed #D1D5DB;background:transparent;font-size:11px;padding:1px 4px;width:100px;color:#6B7280;outline:none;">'
+        + '</div>';
+    return html;
+}
+
+// V710u: 食方卡片
+function _fhDietRecipeCard(r, idx) {
+    var r = r || {};
+    return '<div class="fh-diet-recipe" data-idx="' + idx + '" style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;padding:12px 14px;margin-bottom:10px;">'
+        + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">'
+        + '<span style="background:#F97316;color:white;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;">#' + (idx+1) + '</span>'
+        + '<input value="' + escapeAttr(r.name || '') + '" data-rk="name" placeholder="食方名称" onchange="_fhDietRecipeOnChange(this,' + idx + ')" style="flex:1;border:none;background:transparent;font-size:14px;font-weight:700;color:#9A3412;outline:none;">'
+        + '<button onclick="_fhDietRemoveRecipe(' + idx + ')" style="border:none;background:none;color:#D1D5DB;font-size:16px;cursor:pointer;">✕</button>'
+        + '</div>'
+        + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'
+        + '<div><div style="font-size:10px;color:#D97706;font-weight:600;margin-bottom:2px;">🥬 食材用量</div>'
+        + '<input value="' + escapeAttr(r.ingredients || '') + '" data-rk="ingredients" onchange="_fhDietRecipeOnChange(this,' + idx + ')" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px 8px;font-size:12px;color:#374151;box-sizing:border-box;background:white;">'
+        + '</div>'
+        + '<div><div style="font-size:10px;color:#D97706;font-weight:600;margin-bottom:2px;">🩺 适用症状</div>'
+        + '<input value="' + escapeAttr(r.symptoms || '') + '" data-rk="symptoms" onchange="_fhDietRecipeOnChange(this,' + idx + ')" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px 8px;font-size:12px;color:#374151;box-sizing:border-box;background:white;">'
+        + '</div>'
+        + '</div>'
+        + '<div style="margin-top:8px;"><div style="font-size:10px;color:#D97706;font-weight:600;margin-bottom:2px;">👨‍🍳 制作方法</div>'
+        + '<textarea data-rk="method" onchange="_fhDietRecipeOnChange(this,' + idx + ')" style="width:100%;min-height:60px;border:1px solid #FED7AA;border-radius:6px;padding:6px 8px;font-size:12px;color:#374151;box-sizing:border-box;resize:vertical;background:white;">' + escapeHtml(r.method || '') + '</textarea>'
+        + '</div>'
+        + '</div>';
+}
+
+// V710u: 字段改动同步到 state
+function _fhDietOnFieldChange(el) {
+    if (!_fhScanState || !_fhScanState.parseDiet) return;
+    var k = el.getAttribute('data-diet-key');
+    if (k) _fhScanState.parseDiet[k] = el.value;
+}
+function _fhDietRecipeOnChange(el, idx) {
+    if (!_fhScanState || !_fhScanState.parseDiet) return;
+    var k = el.getAttribute('data-rk');
+    if (_fhScanState.parseDiet.recipes && _fhScanState.parseDiet.recipes[idx]) {
+        _fhScanState.parseDiet.recipes[idx][k] = el.value;
+    }
+}
+function _fhDietAddRecipe() {
+    if (!_fhScanState || !_fhScanState.parseDiet) return;
+    _fhScanState.parseDiet.recipes = _fhScanState.parseDiet.recipes || [];
+    _fhScanState.parseDiet.recipes.push({ name:'', ingredients:'', method:'', symptoms:'' });
+    _fhScanRender();
+}
+function _fhDietRemoveRecipe(idx) {
+    if (!_fhScanState || !_fhScanState.parseDiet) return;
+    _fhScanState.parseDiet.recipes.splice(idx, 1);
+    _fhScanRender();
+}
+function _fhDietAddTag(k, v) {
+    if (!v || !_fhScanState || !_fhScanState.parseDiet) return;
+    _fhScanState.parseDiet.tags = _fhScanState.parseDiet.tags || {};
+    _fhScanState.parseDiet.tags[k] = _fhScanState.parseDiet.tags[k] || [];
+    if (_fhScanState.parseDiet.tags[k].indexOf(v) < 0) {
+        _fhScanState.parseDiet.tags[k].push(v);
+        _fhScanRender();
+    }
+}
+function _fhDietRemoveTag(k, v) {
+    if (!_fhScanState || !_fhScanState.parseDiet) return;
+    var arr = (_fhScanState.parseDiet.tags || {})[k];
+    if (arr) {
+        _fhScanState.parseDiet.tags[k] = arr.filter(function(x){ return x !== v; });
+        _fhScanRender();
+    }
 }
 
 function _fhScanOnCat() { /* 触发重绘时下拉已绑定 onchange */ }

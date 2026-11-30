@@ -3143,6 +3143,96 @@ async def admin_rewrite_article(req: LibRewriteRequest) -> JSONResponse:
         return JSONResponse({"ok": False, "error": f"AI 改写失败：{str(exc)[:120]}"}, status_code=502)
 
 
+# --- V710u: 扫描件专用：复制纠错 + 疾病食疗结构化解析 ---
+class LibCopyEditRequest(BaseModel):
+    text: str
+
+
+@app.post("/api/admin/copyedit", include_in_schema=False)
+async def admin_copyedit(req: LibCopyEditRequest) -> JSONResponse:
+    """V710u: 中医食疗 OCR 文本复制纠错——修正错别字/标点/剂量/药名。"""
+    text = (req.text or "").strip()
+    if not text:
+        return JSONResponse({"ok": False, "error": "没有文字"}, status_code=400)
+    if len(text) > 8000:
+        text = text[:8000] + "\n...(已截断)"
+    system = (
+        "你是一位经验丰富的中医古籍编辑。请帮我纠正以下中医食疗文本中的 OCR 识别错别字，"
+        "修正标点和段落，不要改变原意。\n"
+        "特别注意：\n"
+        "1. 务必对照上下文核对剂量（克数）是否正确\n"
+        "2. 核对药名：人参/党参/沙参、黄芪/黄连/黄芩、白术/白芍/苍术 等等容易混淆\n"
+        "3. 核对通假字和异体字：如'伤寒'≠'寒伤'、'桂枝汤'≠'桂支汤'\n"
+        "4. OCR 常见错误：己/已/巳、戊/戌、日/目/白\n"
+        "5. 保持原有段落结构，不要重写，只做纠错\n"
+        "直接输出纠错后的正文，不要加前言/后语/解释。"
+    )
+    try:
+        result = await call_qwen([
+            {"role": "system", "content": system},
+            {"role": "user", "content": f"以下是 OCR 识别的原文：\n\n---\n{text}\n---\n\n请输出纠错后的正文。"},
+        ], max_tokens=4000, task_type="lib_copyedit")
+        return JSONResponse({"ok": True, "text": result.strip()})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"纠错失败：{str(exc)[:120]}"}, status_code=502)
+
+
+class LibParseDietRequest(BaseModel):
+    text: str
+
+
+@app.post("/api/admin/parse-diet", include_in_schema=False)
+async def admin_parse_diet(req: LibParseDietRequest) -> JSONResponse:
+    """V710u: 疾病食疗专用 AI 解析——返回结构化 JSON（疾病名/概述/饮食原则/食方卡片/多维标签）。"""
+    text = (req.text or "").strip()
+    if not text:
+        return JSONResponse({"ok": False, "error": "没有文字"}, status_code=400)
+    if len(text) > 8000:
+        text = text[:8000] + "\n...(已截断)"
+    system = (
+        "你是一个中医食疗数据专家。请阅读一段关于疾病食疗的文本，提取并结构化以下信息：\n"
+        "1. disease（疾病名称，一句话，如：乙脑、流脑、小儿夏季热）\n"
+        "2. overview（疾病概述/病因病机，100-200字大白话）\n"
+        "3. principles（饮食原则，200-300字大白话改写，不要照搬原文）\n"
+        "4. tips（疾病饮食禁忌或特别提示，50-150字）\n"
+        "5. recipes（食疗选方数组，每个选方拆成独立条目）：\n"
+        "   每个 recipe 包含：\n"
+        "   - name（食方名称，如：石膏粥）\n"
+        "   - ingredients（食材用量，如：生石膏50g、粳米60g）\n"
+        "   - method（制作方法，2-4步大白话）\n"
+        "   - symptoms（适用症状，如：高热、口渴、烦躁、头痛）\n"
+        "6. category（建议分类，JSON 格式：{\"top\":\"食方\",\"sub\":\"内科食方\",\"sub2\":\"温病时疫\"}）\n"
+        "7. tags（多维标签）：\n"
+        "   - disease：病名标签数组，如 [\"乙脑\",\"流行性乙型脑炎\"]\n"
+        "   - symptom：症状标签数组，如 [\"高热\",\"惊厥\",\"头痛\",\"口干\"]\n"
+        "   - principle：饮食原则标签数组，如 [\"流质饮食\",\"清淡素食\",\"半流质\"]\n"
+        "   - recipe_symptoms：食方症状标签数组（所有 recipe 的 symptoms 合并去重）\n\n"
+        "要求：\n"
+        "- 务必用大白话改写，不要照搬原文的文言文或晦涩表述\n"
+        "- recipes 尽量完整提取，每个独立食方一条\n"
+        "- 标签要具体、常用、方便搜索\n"
+        "- 输出严格的 JSON，不要 markdown"
+    )
+    try:
+        raw = await call_qwen([
+            {"role": "system", "content": system},
+            {"role": "user", "content": f"以下是疾病食疗原文：\n\n---\n{text}\n---\n\n请输出结构化 JSON。"},
+        ], json_mode=True, max_tokens=6000, task_type="lib_parse_diet")
+        import json as _json
+        raw = raw.strip()
+        if raw.startswith("```"):
+            raw = re.sub(r"^```(?:json)?", "", raw).strip()
+            raw = re.sub(r"```$", "", raw).strip()
+        m = re.search(r"\{[\s\S]*\}", raw)
+        if m:
+            data = _json.loads(m.group())
+        else:
+            data = _json.loads(raw)
+        return JSONResponse({"ok": True, "result": data})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"解析失败：{str(exc)[:120]}"}, status_code=502)
+
+
 # --- V710s: 扫描件文章存储 ---
 def _fh_scan_db():
     import sqlite3
@@ -3158,11 +3248,22 @@ def _fh_scan_db():
         content TEXT DEFAULT '',
         tips TEXT DEFAULT '[]',
         tags TEXT DEFAULT '[]',
+        structured_data TEXT DEFAULT '',
+        article_type TEXT DEFAULT '',
         review_status TEXT DEFAULT 'pending',
         source TEXT DEFAULT 'scan_upload',
         created_at TEXT DEFAULT '',
         updated_at TEXT DEFAULT ''
     )""")
+    # V710u: 兼容旧表加新字段
+    try:
+        conn.execute("ALTER TABLE food_hall_scan_uploads ADD COLUMN structured_data TEXT DEFAULT ''")
+    except Exception:
+        pass
+    try:
+        conn.execute("ALTER TABLE food_hall_scan_uploads ADD COLUMN article_type TEXT DEFAULT ''")
+    except Exception:
+        pass
     return conn
 
 
@@ -3172,10 +3273,13 @@ class LibSaveRequest(BaseModel):
     title: str
     category: str = ""
     sub_category: str = ""
+    sub_category2: str = ""
     summary: str = ""
     content: str
     tips: List[str] = []
     tags: List[str] = []
+    structured_data: str = ""  # V710u: 疾病食疗等结构化 JSON
+    article_type: str = ""     # V710u: 食物食疗/药膳/食疗文章/疾病食疗
 
 
 @app.post("/api/admin/save-article", include_in_schema=False)
@@ -3192,10 +3296,12 @@ async def admin_save_article(req: LibSaveRequest) -> JSONResponse:
     try:
         with _fh_scan_db() as conn:
             conn.execute(
-                "INSERT INTO food_hall_scan_uploads (id, publish_date, category, sub_category, title, summary, content, tips, tags, review_status, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO food_hall_scan_uploads (id, publish_date, category, sub_category, title, summary, content, tips, tags, structured_data, article_type, review_status, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (aid, pid, req.category, req.sub_category, req.title.strip(), req.summary.strip(), req.content.strip(),
                  _json.dumps(req.tips or [], ensure_ascii=False),
                  _json.dumps(req.tags or [], ensure_ascii=False),
+                 req.structured_data or '',
+                 req.article_type or '',
                  'pending', 'scan_upload', now, now),
             )
         return JSONResponse({"ok": True, "id": aid})
