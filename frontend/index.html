@@ -40416,51 +40416,83 @@ function _fhScanSave() {
     var title = (document.getElementById('fhScanTitleInput') || {}).value || s.articleTitle || '';
     var topCat = (document.getElementById('fhScanTopCat') || {}).value || '';
     var subCat = (document.getElementById('fhScanSubCat') || {}).value || '';
-    var sub2Cat = (document.getElementById('fhScanSub2Cat') || {}).value || '';  // V710s: 细分类可选
+    var sub2Cat = (document.getElementById('fhScanSub2Cat') || {}).value || '';
     var summary = (document.getElementById('fhScanSum') || {}).value || '';
     var tagsStr = (document.getElementById('fhScanTags') || {}).value || '';
     if (!s.mergedText.trim()) { showToast && showToast('内容为空'); return; }
     if (!title.trim()) { showToast && showToast('请填标题'); return; }
     if (!topCat) { showToast && showToast('请选主分类'); return; }
-    // V710s: 如果选不到子分类下拉（空的），给个提示兜底
     if (!subCat) { showToast && showToast('请选子分类'); return; }
-    // 保存到食养堂待审（content_type='article'）
-    var tips = [];
-    var tags = tagsStr.split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
-    var payload = {
-        publish_date: new Date().toISOString().slice(0, 10),
-        content_type: 'article',
-        title: title.trim(),
-        category: topCat,
-        sub_category: subCat,
-        sub_category2: sub2Cat || '',  // V710s: 细分类可空
-        summary: summary.trim(),
-        content: s.mergedText.trim(),
-        tips: tips,
-        tags: tags,
-        source: 'scan_upload',
-        article_type: s.articleType || '',  // V710u
-        structured_data: s.parseDiet ? JSON.stringify(s.parseDiet, null, 0) : '',  // V710u: 疾病食疗结构化 JSON
-    };
-    // 用现成的 food_hall API 存（如果不存在就走本地 pending 逻辑）
-    showConfirmDialog('保存到食养堂待审？超管可在"AI待审"tab看到并发布。', async function () {
-        try {
-            var resp = await fetch('/api/admin/save-article', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
+
+    // V710u-fix6: 直接保存到文库相应子/细分类（saveDietKnowledge），不走食养堂待审
+    showConfirmDialog('保存到「' + topCat + ' / ' + subCat + (sub2Cat ? ' / ' + sub2Cat : '') + '」？', function () {
+        try { touchSuperAdmin && touchSuperAdmin(); } catch(e) {}
+        var _ctx = getCurrentUserContext();
+        var tags = tagsStr.split(/[,，#]/).map(function (x) { return x.trim(); }).filter(Boolean);
+
+        // 结构化 JSON 作为附件存（疾病食疗才有）
+        var atts = [];
+        if (s.parseDiet) {
+            atts.push({
+                name: '结构化解析.json',
+                data: JSON.stringify(s.parseDiet, null, 2),
+                createdAt: Date.now()
             });
-            var j = await resp.json();
-            if (j && j.ok) {
-                showToast && showToast('✅ 已保存到待审');
-                _fhScanClose();
-                _fhMgrLoadAiPending(true);
-            } else {
-                // 兜底：直接调本地食养管理编辑
-                showToast && showToast((j && j.error) || '保存失败');
-            }
-        } catch (e) {
-            showToast && showToast('网络错误');
         }
+
+        // 从 DEFAULT_CATEGORY_TREE 反查 id（diet_knowledge 存 id）
+        function _findCatId(tree, names) {
+            var cur = tree, found = [];
+            for (var i = 0; i < names.length; i++) {
+                var nm = names[i];
+                if (!nm) continue;
+                var hit = null;
+                for (var j = 0; cur && j < cur.length; j++) {
+                    if (cur[j].name === nm) { hit = cur[j]; break; }
+                }
+                if (!hit) break;
+                found.push(hit.id || hit.name);
+                cur = hit.children || hit.subCategories || [];
+            }
+            return found;
+        }
+        var catIds = _findCatId(DEFAULT_CATEGORY_TREE, [topCat, subCat, sub2Cat]);
+
+        var newItem = {
+            id: nextKnowledgeId++,
+            type: 'article',
+            title: title.trim(),
+            source: '扫描上传',
+            content: s.mergedText.trim(),
+            summary: summary.trim(),
+            attachments: atts,
+            categoryId: catIds[0] || topCat,
+            subCategoryId: catIds[1] || subCat,
+            leafCategoryId: catIds[2] || sub2Cat,
+            mainCategory: topCat,
+            subCategory: subCat,
+            leafCategory: sub2Cat,
+            createdAt: Date.now(),
+            sourceType: 'manual',
+            tags: tags,
+            sceneTags: [],
+            auditStatus: '',
+            visibility: 'family',
+            scope: 'family',
+            layer: 'public',
+            createdBy: _ctx.id || 'unknown',
+            shareScope: 'none',
+            articleType: s.articleType || '',  // disease/food/herbal/article
+        };
+
+        dietKnowledge.unshift(newItem);
+        saveDietKnowledge();  // 持久化到前端 localStorage 结构
+        logAdminAction('扫描件入库', title.trim());
+
+        showToast && showToast('✅ 已入库到「' + subCat + '」');
+        _fhScanClose();
+        // 刷新文库视图
+        if (typeof _saLibRender === 'function') _saLibRender();
     });
 }
 
