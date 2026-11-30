@@ -40227,7 +40227,7 @@ function _fhScanRender() {
     var s = _fhScanState;
     var curType = s.articleType || 'disease';
 
-    // ====== 顶栏第一行：6 个下拉选择框 ======
+    // ====== 顶栏单行：4 个下拉 + 4 个按钮同排（省空间） ======
     var typeOpts = (_ARTICLE_TYPES || []).map(function(t){
         return '<option value="' + escapeAttr(t.id) + '"' + (t.id === curType ? ' selected' : '') + '>' + escapeHtml(t.name) + '</option>';
     }).join('');
@@ -40244,44 +40244,66 @@ function _fhScanRender() {
     var _sub2Sel = '<option value="">（无）</option>' + _sub2List.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === curSub2 ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
 
     var topbarHtml = ''
-        + '<div style="display:flex;gap:10px;margin-bottom:10px;">'
-        + '<div style="flex:1;min-width:0;"><div style="font-size:11px;color:#6B7280;margin-bottom:3px;font-weight:600;">📚 食方内容</div>'
-        + '<select id="fhScanArticleType" onchange="_fhScanOnTypeChange()" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:5px 8px;font-size:12px;background:white;font-weight:600;">' + typeOpts + '</select></div>'
-        + '<div style="flex:1;min-width:0;"><div style="font-size:11px;color:#6B7280;margin-bottom:3px;font-weight:600;">🗂️ 主分类</div>'
-        + '<select id="fhScanTopCat" onchange="_fhScanOnTopCat()" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:5px 8px;font-size:12px;background:white;">' + _topSel + '</select></div>'
-        + '<div style="flex:1;min-width:0;"><div style="font-size:11px;color:#6B7280;margin-bottom:3px;font-weight:600;">📁 子分类</div>'
-        + '<select id="fhScanSubCat" onchange="_fhScanOnSubCat()" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:5px 8px;font-size:12px;background:white;">' + _subSel + '</select></div>'
-        + '<div style="flex:1;min-width:0;"><div style="font-size:11px;color:#6B7280;margin-bottom:3px;font-weight:600;">🏷️ 细分类</div>'
-        + '<select id="fhScanSub2Cat" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:5px 8px;font-size:12px;background:white;">' + _sub2Sel + '</select></div>'
+        + '<div style="display:flex;gap:8px;align-items:flex-end;">'
+        + '<div style="flex:1;min-width:0;"><div style="font-size:10px;color:#6B7280;margin-bottom:2px;font-weight:600;">📚 食方内容</div>'
+        + '<select id="fhScanArticleType" onchange="_fhScanOnTypeChange()" style="width:100%;border:1px solid #E5E7EB;border-radius:5px;padding:5px 6px;font-size:12px;background:white;font-weight:600;">' + typeOpts + '</select></div>'
+        + '<div style="flex:1;min-width:0;"><div style="font-size:10px;color:#6B7280;margin-bottom:2px;font-weight:600;">🗂️ 主分类</div>'
+        + '<select id="fhScanTopCat" onchange="_fhScanOnTopCat()" style="width:100%;border:1px solid #E5E7EB;border-radius:5px;padding:5px 6px;font-size:12px;background:white;">' + _topSel + '</select></div>'
+        + '<div style="flex:1;min-width:0;"><div style="font-size:10px;color:#6B7280;margin-bottom:2px;font-weight:600;">📁 子分类</div>'
+        + '<select id="fhScanSubCat" onchange="_fhScanOnSubCat()" style="width:100%;border:1px solid #E5E7EB;border-radius:5px;padding:5px 6px;font-size:12px;background:white;">' + _subSel + '</select></div>'
+        + '<div style="flex:1;min-width:0;"><div style="font-size:10px;color:#6B7280;margin-bottom:2px;font-weight:600;">🏷️ 细分类</div>'
+        + '<select id="fhScanSub2Cat" style="width:100%;border:1px solid #E5E7EB;border-radius:5px;padding:5px 6px;font-size:12px;background:white;">' + _sub2Sel + '</select></div>'
+        // 4 个操作按钮紧贴细分类右边
+        + '<div style="display:flex;gap:6px;flex-shrink:0;">'
+        + '<button onclick="_fhScanCopyEdit()" style="padding:5px 12px;background:#FEF3C7;border:1px solid #FCD34D;border-radius:5px;font-size:11px;font-weight:600;color:#92400E;cursor:pointer;white-space:nowrap;">📋 纠错</button>'
+        + '<button onclick="_fhScanRewrite(\'condensed\')" style="padding:5px 12px;background:#DBEAFE;border:1px solid #93C5FD;border-radius:5px;font-size:11px;font-weight:600;color:#1E40AF;cursor:pointer;white-space:nowrap;">✂️ 精简</button>'
+        + '<button onclick="_fhScanParseDiet()" style="padding:5px 12px;background:#F3E8FF;border:1px solid #C4B5FD;border-radius:5px;font-size:11px;font-weight:600;color:#6B21A8;cursor:pointer;white-space:nowrap;">🔍 结构化</button>'
+        + '<button onclick="_fhScanSave()" style="padding:5px 14px;background:#F97316;color:white;border:none;border-radius:5px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">💾 保存</button>'
         + '</div>'
-        // ====== 顶栏第二行：4 个操作按钮 ======
-        + '<div style="display:flex;gap:8px;align-items:center;">'
-        + '<button onclick="_fhScanCopyEdit()" style="padding:6px 16px;background:#FEF3C7;border:1px solid #FCD34D;border-radius:6px;font-size:12px;font-weight:600;color:#92400E;cursor:pointer;">📋 纠错</button>'
-        + '<button onclick="_fhScanRewrite(\'condensed\')" style="padding:6px 16px;background:#DBEAFE;border:1px solid #93C5FD;border-radius:6px;font-size:12px;font-weight:600;color:#1E40AF;cursor:pointer;">✂️ 精简</button>'
-        + '<button onclick="_fhScanParseDiet()" style="padding:6px 16px;background:#F3E8FF;border:1px solid #C4B5FD;border-radius:6px;font-size:12px;font-weight:600;color:#6B21A8;cursor:pointer;">🔍 结构化</button>'
-        + '<div style="flex:1;"></div>'
-        + '<button onclick="_fhScanSave()" style="padding:6px 24px;background:#F97316;color:white;border:none;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer;">💾 保存</button>'
         + '</div>';
     topbar.innerHTML = topbarHtml;
 
     // ====== 左中右三栏 ======
     var bodyHtml = '';
 
-    // 左栏：原文
+    // 左栏：原文（纠错后 textarea 下方显示 diff 详情）
+    var diffPanel = '';
+    if (s.editDiff && s.editDiff.length > 0) {
+        var diffItems = s.editDiff.slice(0, 20).map(function(d, i) {
+            var tagLabel = d.tag === 'replace' ? '🔄 替换' : (d.tag === 'delete' ? '🗑️ 删除' : '➕ 新增');
+            var oldPart = d.old ? '<span style="color:#DC2626;background:#FEE2E2;text-decoration:line-through;padding:0 3px;border-radius:3px;">' + escapeHtml(d.old.slice(0,30)) + '</span>' : '';
+            var arrow = (d.tag === 'replace') ? '<span style="margin:0 4px;color:#9CA3AF;">→</span>' : '';
+            var newPart = d.new ? '<span style="color:#16A34A;background:#DCFCE7;padding:0 3px;border-radius:3px;font-weight:600;">' + escapeHtml(d.new.slice(0,30)) + '</span>' : '';
+            return '<div style="font-size:10px;padding:3px 6px;border-bottom:1px solid #E5E7EB;display:flex;gap:6px;align-items:center;">'
+                + '<span style="color:#6B7280;flex-shrink:0;width:40px;">' + tagLabel + '</span>'
+                + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + oldPart + arrow + newPart + '</span>'
+                + '</div>';
+        }).join('');
+        diffPanel = '<div style="border-top:2px solid #FCD34D;background:#FFFBEB;">'
+            + '<div onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==\'none\'?\'block\':\'none\'" style="padding:5px 10px;font-size:11px;font-weight:700;color:#92400E;cursor:pointer;display:flex;justify-content:space-between;">'
+            + '<span>🔧 纠错详情 · ' + s.editDiff.length + ' 处修改（点击展开）</span>'
+            + '<span>▼</span></div>'
+            + '<div style="display:none;max-height:120px;overflow-y:auto;">' + diffItems + '</div>'
+            + '</div>';
+    }
+
     bodyHtml += '<div style="flex:1;display:flex;flex-direction:column;border-right:1px solid #E5E7EB;background:#FAFAFA;">'
-        + '<div style="flex-shrink:0;padding:8px 12px;background:#F3F4F6;border-bottom:1px solid #E5E7EB;font-size:12px;font-weight:700;color:#6B7280;">📄 原文</div>'
+        + '<div style="flex-shrink:0;padding:8px 12px;background:#F3F4F6;border-bottom:1px solid #E5E7EB;font-size:12px;font-weight:700;color:#6B7280;">📄 原文'
+        + (s.editDiffCount ? '<span style="background:#FEF3C7;color:#92400E;padding:1px 6px;border-radius:4px;font-size:10px;margin-left:6px;">🔧 ' + s.editDiffCount + ' 处已纠错</span>' : '')
+        + '</div>'
         + '<div style="flex-shrink:0;padding:6px 10px;border-bottom:1px solid #E5E7EB;">'
         + '<input id="fhScanOrigTitle" oninput="_fhScanOnOrigTitle(this.value)" value="' + escapeAttr(s.articleTitle || '') + '" placeholder="原文标题" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:6px 8px;font-size:13px;font-weight:600;background:white;">'
         + '</div>'
         + '<textarea id="fhScanOrigText" oninput="_fhScanOnOrigText(this.value)" placeholder="导入文件或图片后显示原文..." style="flex:1;border:none;padding:10px;font-size:13px;line-height:1.7;color:#374151;background:#FAFAFA;resize:none;font-family:inherit;outline:none;overflow-y:auto;">' + escapeHtml(s.mergedText) + '</textarea>'
+        + diffPanel
         + '<div style="flex-shrink:0;padding:4px 10px;background:#F3F4F6;border-top:1px solid #E5E7EB;font-size:10px;color:#9CA3AF;">'
         + (s.mergedText ? s.mergedText.length : 0) + ' 字 · ' + (s.items || []).length + ' 源文件'
         + '</div>'
         + '</div>';
 
-    // 中栏：精简后（默认与原文相同，精简后覆盖）
-    var refinedText = (s.refinedText !== undefined && s.refinedText !== null) ? s.refinedText : s.mergedText;
-    var refinedTitle = s.refinedTitle || s.articleTitle || '';
+    // 中栏：精简后（初始为空，点「✂️ 精简」按钮才填入内容）
+    var refinedText = (s.refinedText !== undefined && s.refinedText !== null && s.refinedText !== '') ? s.refinedText : '';
+    var refinedTitle = s.refinedTitle || '';
     bodyHtml += '<div style="flex:1;display:flex;flex-direction:column;border-right:1px solid #E5E7EB;background:#FFFBEB;">'
         + '<div style="flex-shrink:0;padding:8px 12px;background:#FEF3C7;border-bottom:1px solid #FCD34D;font-size:12px;font-weight:700;color:#92400E;">✍️ 精简改写后</div>'
         + '<div style="flex-shrink:0;padding:6px 10px;border-bottom:1px solid #FCD34D;">'
@@ -40302,12 +40324,7 @@ function _fhScanRender() {
     if (s.parseDiet && curType === 'disease') {
         // 已有结构化数据 → 渲染可编辑卡片
         bodyHtml += '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">🦠 ' + escapeHtml(s.parseDiet.disease || '') + '</div>';
-        // 多维标签
-        var tags = s.parseDiet.tags || {};
-        bodyHtml += '<div style="font-size:11px;margin-bottom:8px;">'
-            + '<span style="color:#9CA3AF;">病名:</span> ' + (tags.disease || []).map(function(t){return '<span style="background:#E0E7FF;color:#3730A3;padding:1px 6px;border-radius:4px;margin-right:3px;">#' + escapeHtml(t) + '</span>';}).join(' ')
-            + '</div>';
-        // 字段摘要
+        // 字段摘要（病名标签独立显示在疾病名下方）
         bodyHtml += '<div style="font-size:11px;color:#6B7280;line-height:1.8;">';
         if (s.parseDiet.overview) bodyHtml += '📋 <b>概述:</b> ' + escapeHtml(s.parseDiet.overview.slice(0, 120)) + '...<br>';
         if (s.parseDiet.principles) bodyHtml += '🥣 <b>饮食原则:</b> ' + escapeHtml(s.parseDiet.principles.slice(0, 120)) + '...<br>';
@@ -40323,6 +40340,22 @@ function _fhScanRender() {
                 + '<div style="color:#6B7280;line-height:1.6;"><b>适用:</b> ' + escapeHtml(r.symptoms || '') + '</div>'
                 + '</div>';
         });
+        // V710u-fix7: 多维标签区移到右栏底部（所有 4 类标签）
+        var tags = s.parseDiet.tags || {};
+        function _tagRow(label, list, bg, fg) {
+            if (!list || !list.length) return '';
+            return '<div style="font-size:10px;margin-top:8px;padding:6px 8px;background:white;border-radius:5px;border:1px solid #E5E7EB;">'
+                + '<span style="color:#6B7280;font-weight:600;margin-right:6px;">' + label + ':</span>'
+                + list.map(function(t){ return '<span style="background:' + bg + ';color:' + fg + ';padding:1px 6px;border-radius:4px;margin-right:3px;font-size:10px;">#' + escapeHtml(t) + '</span>'; }).join(' ')
+                + '</div>';
+        }
+        bodyHtml += '<div style="margin-top:14px;border-top:1px dashed #E5E7EB;padding-top:10px;">';
+        bodyHtml += '<div style="font-size:11px;font-weight:700;color:#1F2937;margin-bottom:6px;">🏷️ 多维标签</div>';
+        bodyHtml += _tagRow('病名', tags.disease, '#E0E7FF', '#3730A3');
+        bodyHtml += _tagRow('症状', tags.symptom, '#FEE2E2', '#B91C1C');
+        bodyHtml += _tagRow('饮食原则', tags.principle, '#DBEAFE', '#1E40AF');
+        bodyHtml += _tagRow('食方症状', tags.recipe_symptoms, '#FCE7F3', '#BE185D');
+        bodyHtml += '</div>';
     } else {
         bodyHtml += '<div style="text-align:center;padding:40px 10px;color:#9CA3AF;font-size:12px;">'
             + '<div style="font-size:32px;margin-bottom:10px;">🔍</div>'
@@ -40554,8 +40587,8 @@ function _fhScanOnTypeChange() {
 async function _fhScanCopyEdit() {
     if (!_fhScanState) return;
     var text = _fhScanState.mergedText;
-    if (!text) { showToast && showToast('还没有识别到文字'); return; }
-    _fhScanUpdateProgress('AI 复制纠错中…');
+    if (!text) { showToast && showToast('还没有文字'); return; }
+    _fhScanUpdateProgress('AI 纠错中…');
     try {
         var resp = await fetch('/api/admin/copyedit', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -40564,8 +40597,12 @@ async function _fhScanCopyEdit() {
         var j = await resp.json();
         if (j && j.ok) {
             _fhScanState.mergedText = j.text;
-            showToast && showToast('✅ 纠错完成，已替换原文');
-            _fhScanUpdateProgress('纠错完成 ✅');
+            // V710u-fix7: 存 diff，render 时高亮修改处
+            _fhScanState.editDiff = j.diff || [];
+            _fhScanState.editDiffOrig = j.original || text;
+            _fhScanState.editDiffCount = j.change_count || 0;
+            showToast && showToast('✅ 纠错完成 · ' + (_fhScanState.editDiffCount || 0) + ' 处修改');
+            _fhScanUpdateProgress('纠错完成，已高亮 ' + (_fhScanState.editDiffCount || 0) + ' 处 ✅');
         } else {
             showToast && showToast((j && j.error) || '纠错失败');
             _fhScanUpdateProgress('纠错失败');

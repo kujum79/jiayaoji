@@ -3218,7 +3218,31 @@ async def admin_copyedit(req: LibCopyEditRequest) -> JSONResponse:
             {"role": "system", "content": system},
             {"role": "user", "content": f"以下是 OCR 识别的原文：\n\n---\n{text}\n---\n\n请输出纠错后的正文。"},
         ], max_tokens=4000, task_type="lib_copyedit")
-        return JSONResponse({"ok": True, "text": result.strip()})
+        corrected = result.strip()
+        # V710u-fix7: 用 difflib 计算修改点，返回 diff 列表给前端做高亮
+        import difflib as _difflib
+        changes = []
+        sm = _difflib.SequenceMatcher(None, text, corrected)
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag == 'equal':
+                continue
+            old_snip = text[max(0,i1-10):min(len(text),i2+10)]
+            new_snip = corrected[max(0,j1-10):min(len(corrected),j2+10)]
+            changes.append({
+                "tag": tag,  # replace / delete / insert
+                "old": text[i1:i2],
+                "new": corrected[j1:j2],
+                "old_context": old_snip,
+                "new_context": new_snip,
+                "old_pos": i1,
+            })
+        return JSONResponse({
+            "ok": True,
+            "text": corrected,
+            "original": text,
+            "diff": changes,
+            "change_count": len(changes),
+        })
     except Exception as exc:
         return JSONResponse({"ok": False, "error": f"纠错失败：{str(exc)[:120]}"}, status_code=502)
 
