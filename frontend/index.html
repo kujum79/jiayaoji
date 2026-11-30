@@ -40198,20 +40198,18 @@ function _fhMgrScanChosen(input) { _fhScanFileChosen(input); }
 function _fhScanOpenOverlay() {
     var ov = document.createElement('div');
     ov.id = 'fhScanOv';
-    ov.style.cssText = 'position:fixed;inset:0;z-index:10003;background:rgba(17,24,39,0.55);display:flex;justify-content:center;align-items:stretch;';
-    // V710u: 响应式——桌面 720px，移动端 100%
-    var isDesktop = window.innerWidth >= 600;
-    var containerStyle = isDesktop
-        ? 'width:min(720px,95vw);height:min(92vh,900px);margin:4vh auto;background:white;display:flex;flex-direction:column;overflow:hidden;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,0.3);'
-        : 'width:100%;max-width:430px;height:100%;background:white;display:flex;flex-direction:column;overflow:hidden;';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10003;background:rgba(17,24,39,0.55);display:flex;justify-content:center;align-items:center;';
+    // V710u-r1: 电脑端大弹窗，超管操作，可缩放
+    var containerStyle = 'width:min(1400px,96vw);height:min(920px,92vh);background:white;display:flex;flex-direction:column;overflow:hidden;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,0.3);';
     ov.innerHTML = '<div style="' + containerStyle + '">'
-        + '<div style="flex-shrink:0;background:linear-gradient(135deg,#F97316,#EA580C);color:white;padding:12px 16px;display:flex;align-items:center;gap:8px;border-radius:' + (isDesktop ? '14px 14px 0 0' : '0') + ';">'
+        + '<div style="flex-shrink:0;background:linear-gradient(135deg,#F97316,#EA580C);color:white;padding:10px 16px;display:flex;align-items:center;gap:8px;border-radius:14px 14px 0 0;">'
         + '<button type="button" onclick="_fhScanClose()" style="border:none;background:none;font-size:18px;color:white;cursor:pointer;padding:2px 6px;line-height:1;">✕</button>'
-        + '<span style="font-size:15px;font-weight:700;flex:1;">🥣 食养解析</span>'
+        + '<span style="font-size:15px;font-weight:700;flex:1;">🥣 食养解析 · 电脑版</span>'
         + '<span id="fhScanProgress" style="font-size:12px;opacity:0.9;">准备中…</span>'
         + '</div>'
-        + '<div id="fhScanBody" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px;"></div>'
-        + '<div id="fhScanFooter" style="flex-shrink:0;background:white;border-top:1px solid #F3E9DC;padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;"></div>'
+        // V710u-r1: 顶栏两行 —— 6 个下拉选择框 + 4 个操作按钮
+        + '<div id="fhScanTopbar" style="flex-shrink:0;background:#FAF9F7;border-bottom:1px solid #E5E7EB;padding:10px 14px;"></div>'
+        + '<div id="fhScanBody" style="flex:1;display:flex;overflow:hidden;"></div>'
         + '</div>';
     document.body.appendChild(ov);
     _fhScanRender();
@@ -40223,96 +40221,124 @@ function _fhScanClose() {
 }
 function _fhScanRender() {
     if (!_fhScanState) return;
+    var topbar = document.getElementById('fhScanTopbar');
     var body = document.getElementById('fhScanBody');
     if (!body) return;
     var s = _fhScanState;
-    var html = '';
-
-    // ⓪ 食方类型选择 + 复制纠错（置顶优先）
     var curType = s.articleType || 'disease';
+
+    // ====== 顶栏第一行：6 个下拉选择框 ======
     var typeOpts = (_ARTICLE_TYPES || []).map(function(t){
         return '<option value="' + escapeAttr(t.id) + '"' + (t.id === curType ? ' selected' : '') + '>' + escapeHtml(t.name) + '</option>';
     }).join('');
-    html += '<div style="background:linear-gradient(135deg,#FEF3C7,#FDE68A);border:1px solid #FCD34D;border-radius:12px;padding:10px 12px;margin-bottom:14px;">'
-        + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">'
-        + '<span style="font-size:13px;font-weight:700;color:#92400E;">📚 食方内容</span>'
-        + '<select id="fhScanArticleType" onchange="_fhScanOnTypeChange()" style="flex:1;border:1px solid #FCD34D;border-radius:6px;padding:6px 8px;font-size:13px;background:white;font-weight:600;">' + typeOpts + '</select>'
-        + '<button onclick="_fhScanCopyEdit()" style="flex-shrink:0;padding:6px 12px;background:#F97316;color:white;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">📋 复制纠错</button>'
+    var curTop = (s.classify && s.classify.topCategory) || '食方';
+    var curSub = (s.classify && s.classify.subCategory) || '';
+    var curSub2 = (s.classify && s.classify.subCategory2) || '';
+    var _fhCatOpts = _fhScanCollectCatOpts(curTop);
+    var _topSel = (DEFAULT_CATEGORY_TREE || []).map(function(n){
+        if (!n || !n.name) return '';
+        return '<option value="' + escapeAttr(n.name) + '"' + (n.name === curTop ? ' selected' : '') + '>' + escapeHtml(n.name) + '</option>';
+    }).join('');
+    var _subSel = _fhCatOpts.sub.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === curSub ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('') || '<option value="">（请选主分类）</option>';
+    var _sub2List = _fhCatOpts.dynamicSub2(curSub);
+    var _sub2Sel = '<option value="">（无）</option>' + _sub2List.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === curSub2 ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
+
+    var topbarHtml = ''
+        + '<div style="display:flex;gap:10px;margin-bottom:10px;">'
+        + '<div style="flex:1;min-width:0;"><div style="font-size:11px;color:#6B7280;margin-bottom:3px;font-weight:600;">📚 食方内容</div>'
+        + '<select id="fhScanArticleType" onchange="_fhScanOnTypeChange()" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:5px 8px;font-size:12px;background:white;font-weight:600;">' + typeOpts + '</select></div>'
+        + '<div style="flex:1;min-width:0;"><div style="font-size:11px;color:#6B7280;margin-bottom:3px;font-weight:600;">🗂️ 主分类</div>'
+        + '<select id="fhScanTopCat" onchange="_fhScanOnTopCat()" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:5px 8px;font-size:12px;background:white;">' + _topSel + '</select></div>'
+        + '<div style="flex:1;min-width:0;"><div style="font-size:11px;color:#6B7280;margin-bottom:3px;font-weight:600;">📁 子分类</div>'
+        + '<select id="fhScanSubCat" onchange="_fhScanOnSubCat()" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:5px 8px;font-size:12px;background:white;">' + _subSel + '</select></div>'
+        + '<div style="flex:1;min-width:0;"><div style="font-size:11px;color:#6B7280;margin-bottom:3px;font-weight:600;">🏷️ 细分类</div>'
+        + '<select id="fhScanSub2Cat" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:5px 8px;font-size:12px;background:white;">' + _sub2Sel + '</select></div>'
         + '</div>'
-        + '<div style="font-size:11px;color:#92400E;line-height:1.5;">' + escapeHtml(((_ARTICLE_TYPES||[]).filter(function(t){return t.id===curType})[0]||{}).desc || '') + '</div>'
+        // ====== 顶栏第二行：4 个操作按钮 ======
+        + '<div style="display:flex;gap:8px;align-items:center;">'
+        + '<button onclick="_fhScanCopyEdit()" style="padding:6px 16px;background:#FEF3C7;border:1px solid #FCD34D;border-radius:6px;font-size:12px;font-weight:600;color:#92400E;cursor:pointer;">📋 纠错</button>'
+        + '<button onclick="_fhScanRewrite(\'condensed\')" style="padding:6px 16px;background:#DBEAFE;border:1px solid #93C5FD;border-radius:6px;font-size:12px;font-weight:600;color:#1E40AF;cursor:pointer;">✂️ 精简</button>'
+        + '<button onclick="_fhScanParseDiet()" style="padding:6px 16px;background:#F3E8FF;border:1px solid #C4B5FD;border-radius:6px;font-size:12px;font-weight:600;color:#6B21A8;cursor:pointer;">🔍 结构化</button>'
+        + '<div style="flex:1;"></div>'
+        + '<button onclick="_fhScanSave()" style="padding:6px 24px;background:#F97316;color:white;border:none;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer;">💾 保存</button>'
+        + '</div>';
+    topbar.innerHTML = topbarHtml;
+
+    // ====== 左中右三栏 ======
+    var bodyHtml = '';
+
+    // 左栏：原文
+    bodyHtml += '<div style="flex:1;display:flex;flex-direction:column;border-right:1px solid #E5E7EB;background:#FAFAFA;">'
+        + '<div style="flex-shrink:0;padding:8px 12px;background:#F3F4F6;border-bottom:1px solid #E5E7EB;font-size:12px;font-weight:700;color:#6B7280;">📄 原文</div>'
+        + '<div style="flex-shrink:0;padding:6px 10px;border-bottom:1px solid #E5E7EB;">'
+        + '<input id="fhScanOrigTitle" oninput="_fhScanOnOrigTitle(this.value)" value="' + escapeAttr(s.articleTitle || '') + '" placeholder="原文标题" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:6px 8px;font-size:13px;font-weight:600;background:white;">'
+        + '</div>'
+        + '<textarea id="fhScanOrigText" oninput="_fhScanOnOrigText(this.value)" placeholder="导入文件或图片后显示原文..." style="flex:1;border:none;padding:10px;font-size:13px;line-height:1.7;color:#374151;background:#FAFAFA;resize:none;font-family:inherit;outline:none;overflow-y:auto;">' + escapeHtml(s.mergedText) + '</textarea>'
+        + '<div style="flex-shrink:0;padding:4px 10px;background:#F3F4F6;border-top:1px solid #E5E7EB;font-size:10px;color:#9CA3AF;">'
+        + (s.mergedText ? s.mergedText.length : 0) + ' 字 · ' + (s.items || []).length + ' 源文件'
+        + '</div>'
         + '</div>';
 
-    // ① 文章标题 + 文章内容（可直接编辑 —— 原 OCR 原文区升级）
-    html += '<div style="margin-bottom:14px;">'
-        + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">📌 文章标题</div>'
-        + '<input id="fhScanTitleInput" value="' + escapeAttr(s.articleTitle || (s.classify && s.classify.title ? s.classify.title : '')) + '" oninput="_fhScanOnTitleEdit(this.value)" placeholder="请输入文章标题" style="width:100%;border:1px solid #E5E7EB;border-radius:10px;padding:10px;font-size:15px;font-weight:700;color:#1F2937;box-sizing:border-box;margin-bottom:10px;">'
-        + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">📝 文章内容'
-        + '<span style="font-size:10px;color:#9CA3AF;font-weight:400;margin-left:6px;">（可直接手动编辑）</span>'
+    // 中栏：精简后（默认与原文相同，精简后覆盖）
+    var refinedText = (s.refinedText !== undefined && s.refinedText !== null) ? s.refinedText : s.mergedText;
+    var refinedTitle = s.refinedTitle || s.articleTitle || '';
+    bodyHtml += '<div style="flex:1;display:flex;flex-direction:column;border-right:1px solid #E5E7EB;background:#FFFBEB;">'
+        + '<div style="flex-shrink:0;padding:8px 12px;background:#FEF3C7;border-bottom:1px solid #FCD34D;font-size:12px;font-weight:700;color:#92400E;">✍️ 精简改写后</div>'
+        + '<div style="flex-shrink:0;padding:6px 10px;border-bottom:1px solid #FCD34D;">'
+        + '<input id="fhScanRefinedTitle" oninput="_fhScanOnRefinedTitle(this.value)" value="' + escapeAttr(refinedTitle) + '" placeholder="文章标题（保存时用这个）" style="width:100%;border:1px solid #FCD34D;border-radius:6px;padding:6px 8px;font-size:13px;font-weight:700;background:white;">'
         + '</div>'
-        + '<textarea id="fhScanText" oninput="_fhScanOnTextEdit()" style="width:100%;min-height:220px;border:1px solid #E5E7EB;border-radius:10px;padding:12px;font-size:13px;line-height:1.7;color:#374151;box-sizing:border-box;resize:vertical;font-family:inherit;background:#FEFEFE;">' + escapeHtml(s.mergedText) + '</textarea>'
-        + '<div style="font-size:10px;color:#9CA3AF;margin-top:4px;display:flex;justify-content:space-between;"><span>' + (s.mergedText ? s.mergedText.length : 0) + ' 字</span>'
-        + '<span>' + (s.items || []).filter(function(x){return x.img;}).length + ' 张图片 · ' + (s.items || []).filter(function(x){return x.isText;}).length + ' 个文件</span>'
-        + '</div></div>';
-
-    // ② AI 改写（现代语体 + 精简浓缩 —— 去掉展开详述）
-    html += '<div style="margin-bottom:14px;">'
-        + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">✍️ AI 改写（可选）</div>'
-        + '<div style="display:flex;gap:6px;">'
-        + '<button onclick="_fhScanRewrite(\'modern\')" style="flex:1;padding:8px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;font-size:12px;color:#C2410C;cursor:pointer;">📖 现代语体</button>'
-        + '<button onclick="_fhScanRewrite(\'condensed\')" style="flex:1;padding:8px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;font-size:12px;color:#C2410C;cursor:pointer;">📋 精简浓缩</button>'
-        + '</div>'
-        + '<div style="font-size:10px;color:#9CA3AF;margin-top:4px;">💡 原文通顺可跳过改写，直接去分类/结构化</div>'
+        + '<textarea id="fhScanRefinedText" oninput="_fhScanOnRefinedText(this.value)" placeholder="点顶栏「✂️ 精简」AI生成，或手动编辑..." style="flex:1;border:none;padding:10px;font-size:13px;line-height:1.7;color:#78350F;background:#FFFBEB;resize:none;font-family:inherit;outline:none;overflow-y:auto;">' + escapeHtml(refinedText) + '</textarea>'
+        + '<div style="flex-shrink:0;padding:4px 10px;background:#FEF3C7;border-top:1px solid #FCD34D;font-size:10px;color:#92400E;">'
+        + (refinedText ? refinedText.length : 0) + ' 字</div>'
         + '</div>';
 
-    // ③ AI 分类建议（保留分类下拉，去掉里面的 title 输入框）
-    html += '<div style="margin-bottom:14px;">'
-        + '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">🏷️ AI 分类建议</div>';
-    if (s.classify) {
-        var c = s.classify;
-        var _curTop = c.topCategory || '食方';
-        var _fhCatOpts = _fhScanCollectCatOpts(_curTop);
-        var _curSub = c.subCategory || (_fhCatOpts.sub[0] || '');
-        var _fhSubSel = _fhCatOpts.sub.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === _curSub ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
-        var _fhSub2List = _fhCatOpts.dynamicSub2(_curSub);
-        var _fhSub2Sel = '<option value="">（无）</option>' + _fhSub2List.map(function(x){ return '<option value="' + escapeAttr(x) + '"' + (x === (c.subCategory2||'') ? ' selected' : '') + '>' + escapeHtml(x) + '</option>'; }).join('');
-        var _fhTopSel = (DEFAULT_CATEGORY_TREE || []).map(function(n){
-            if (!n || !n.name) return '';
-            return '<option value="' + escapeAttr(n.name) + '"' + (n.name === _curTop ? ' selected' : '') + '>' + escapeHtml(n.name) + '</option>';
-        }).join('');
-        html += '<div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:10px;">'
-            + '<div style="display:flex;gap:6px;margin-bottom:6px;">'
-            + '<select id="fhScanTopCat" onchange="_fhScanOnTopCat()" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">' + _fhTopSel + '</select>'
-            + '<select id="fhScanSubCat" onchange="_fhScanOnSubCat()" style="flex:1;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">' + _fhSubSel + '</select>'
-            + '</div>'
-            + '<select id="fhScanSub2Cat" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;background:white;">' + _fhSub2Sel + '</select>'
-            + '<input id="fhScanSum" value="' + escapeAttr(c.summary || '') + '" placeholder="摘要（可选）" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:12px;margin-top:6px;">'
-            + '<input id="fhScanTags" value="' + escapeAttr((c.tags||[]).join(',')) + '" placeholder="标签(逗号分隔)" style="width:100%;border:1px solid #FED7AA;border-radius:6px;padding:6px;font-size:11px;color:#6B7280;margin-top:4px;">';
-        html += '</div>';
-    } else {
-        html += '<div style="background:#F9FAFB;border:1px dashed #E5E7EB;border-radius:10px;padding:14px;text-align:center;font-size:12px;color:#9CA3AF;">⏳ 点下方「🏷️ AI 分类」自动推荐，或手动选择分类</div>';
-    }
-    html += '</div>';
+    // 右栏：AI 结构化（疾病食疗专用）
+    bodyHtml += '<div style="flex:1.1;display:flex;flex-direction:column;background:#FAFAFA;">'
+        + '<div style="flex-shrink:0;padding:8px 12px;background:#F3E8FF;border-bottom:1px solid #C4B5FD;font-size:12px;font-weight:700;color:#6B21A8;">🔍 AI 结构化'
+        + '<span style="font-size:10px;color:#9CA3AF;font-weight:400;margin-left:6px;">（疾病食疗专用）</span>'
+        + '</div>'
+        + '<div id="fhScanStructArea" style="flex:1;overflow-y:auto;padding:10px;">';
 
-    body.innerHTML = html;
-
-    // ④ 疾病食疗结构化渲染（parseDiet 结果）
     if (s.parseDiet && curType === 'disease') {
-        _fhScanRenderDietStruct(body, s.parseDiet);
+        // 已有结构化数据 → 渲染可编辑卡片
+        bodyHtml += '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">🦠 ' + escapeHtml(s.parseDiet.disease || '') + '</div>';
+        // 多维标签
+        var tags = s.parseDiet.tags || {};
+        bodyHtml += '<div style="font-size:11px;margin-bottom:8px;">'
+            + '<span style="color:#9CA3AF;">病名:</span> ' + (tags.disease || []).map(function(t){return '<span style="background:#E0E7FF;color:#3730A3;padding:1px 6px;border-radius:4px;margin-right:3px;">#' + escapeHtml(t) + '</span>';}).join(' ')
+            + '</div>';
+        // 字段摘要
+        bodyHtml += '<div style="font-size:11px;color:#6B7280;line-height:1.8;">';
+        if (s.parseDiet.overview) bodyHtml += '📋 <b>概述:</b> ' + escapeHtml(s.parseDiet.overview.slice(0, 120)) + '...<br>';
+        if (s.parseDiet.principles) bodyHtml += '🥣 <b>饮食原则:</b> ' + escapeHtml(s.parseDiet.principles.slice(0, 120)) + '...<br>';
+        bodyHtml += '</div>';
+        // 食疗方卡片列表
+        var recipes = s.parseDiet.recipes || [];
+        bodyHtml += '<div style="margin-top:10px;font-size:12px;font-weight:700;color:#1F2937;">🍲 食疗选方 (' + recipes.length + ' 个)</div>';
+        recipes.forEach(function(r, i) {
+            bodyHtml += '<div style="background:white;border:1px solid #E5E7EB;border-radius:8px;padding:8px;margin-top:6px;font-size:11px;">'
+                + '<div style="font-weight:700;color:#C2410C;margin-bottom:4px;">' + (i+1) + '. ' + escapeHtml(r.name || '') + '</div>'
+                + '<div style="color:#6B7280;line-height:1.6;"><b>食材:</b> ' + escapeHtml(r.ingredients || '') + '</div>'
+                + '<div style="color:#6B7280;line-height:1.6;"><b>做法:</b> ' + escapeHtml(r.method || '') + '</div>'
+                + '<div style="color:#6B7280;line-height:1.6;"><b>适用:</b> ' + escapeHtml(r.symptoms || '') + '</div>'
+                + '</div>';
+        });
+    } else {
+        bodyHtml += '<div style="text-align:center;padding:40px 10px;color:#9CA3AF;font-size:12px;">'
+            + '<div style="font-size:32px;margin-bottom:10px;">🔍</div>'
+            + (curType === 'disease'
+                ? '点顶栏「🔍 结构化」AI 自动解析疾病食疗内容<br><span style="font-size:10px;">提取: 疾病名/概述/饮食原则/食疗选方/多维标签</span>'
+                : '非"疾病食疗"类型，跳过结构化');
+        bodyHtml += '</div>';
     }
 
-    // Footer
-    var footer = document.getElementById('fhScanFooter');
-    var canSave = s.mergedText && s.classify;
-    var footerHtml = '';
-    if (curType === 'disease') {
-        footerHtml = '<button onclick="_fhScanClassify()" style="flex:1;padding:10px;background:#FFF3E2;color:#9A3412;border:none;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;">🏷️ AI 分类</button>'
-            + '<button onclick="_fhScanParseDiet()" style="flex:1;padding:10px;background:#F97316;color:white;border:none;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;">🔍 AI 结构化</button>'
-            + '<button onclick="_fhScanSave()" style="flex:1;padding:10px;background:' + (canSave ? '#F97316' : '#D1D5DB') + ';color:white;border:none;border-radius:10px;font-size:12px;font-weight:600;cursor:' + (canSave ? 'pointer' : 'not-allowed') + ';"' + (canSave ? '' : ' disabled') + '>✅ 保存</button>';
-    } else {
-        footerHtml = '<button onclick="_fhScanClassify()" style="flex:1;padding:10px;background:#FFF3E2;color:#9A3412;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;">🏷️ AI 帮我分类</button>'
-            + '<button onclick="_fhScanSave()" style="flex:1;padding:10px;background:' + (canSave ? '#F97316' : '#D1D5DB') + ';color:white;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:' + (canSave ? 'pointer' : 'not-allowed') + ';"' + (canSave ? '' : ' disabled') + '>✅ 保存到文库</button>';
-    }
-    footer.innerHTML = footerHtml;
+    bodyHtml += '</div>'
+        + '<div style="flex-shrink:0;padding:4px 10px;background:#F3E8FF;border-top:1px solid #C4B5FD;font-size:10px;color:#6B21A8;">'
+        + (s.parseDiet ? '结构化已生成 · ' + (s.parseDiet.recipes || []).length + ' 个食疗方' : '等待结构化...')
+        + '</div>'
+        + '</div>';
+
+    body.innerHTML = bodyHtml;
 }
 
 function _fhScanUpdateProgress(text) {
@@ -40351,13 +40377,14 @@ async function _fhScanRunOcr() {
     _fhScanRender();
 }
 
-function _fhScanOnTextEdit() {
-    var el = document.getElementById('fhScanText');
-    if (el && _fhScanState) _fhScanState.mergedText = el.value;
-}
-function _fhScanOnTitleEdit(v) {
-    if (_fhScanState) _fhScanState.articleTitle = v || '';
-}
+// V710u-r1: 三栏双轨 —— 原文栏改 mergedText，精简栏改 refinedText/RefinedTitle
+function _fhScanOnOrigTitle(v) { if (_fhScanState) _fhScanState.articleTitle = v || ''; }
+function _fhScanOnOrigText(v) { if (_fhScanState) _fhScanState.mergedText = v || ''; }
+function _fhScanOnRefinedTitle(v) { if (_fhScanState) _fhScanState.refinedTitle = v || ''; }
+function _fhScanOnRefinedText(v) { if (_fhScanState) _fhScanState.refinedText = v || ''; }
+// 旧函数别名（兼容其他调用）
+function _fhScanOnTextEdit() { var el = document.getElementById('fhScanOrigText'); if (el && _fhScanState) _fhScanState.mergedText = el.value; }
+function _fhScanOnTitleEdit(v) { if (_fhScanState) _fhScanState.articleTitle = v || ''; }
 
 async function _fhScanClassify() {
     if (!_fhScanState) return;
@@ -40413,7 +40440,13 @@ function _fhScanSave() {
     if (!_fhScanState) return;
     var s = _fhScanState;
     var c = s.classify;
-    var title = (document.getElementById('fhScanTitleInput') || {}).value || s.articleTitle || '';
+    var title = (document.getElementById('fhScanRefinedTitle') || {}).value
+        || (s.refinedTitle || '')
+        || s.articleTitle
+        || '';
+    var content = (document.getElementById('fhScanRefinedText') || {}).value
+        || s.refinedText
+        || s.mergedText;
     var topCat = (document.getElementById('fhScanTopCat') || {}).value || '';
     var subCat = (document.getElementById('fhScanSubCat') || {}).value || '';
     var sub2Cat = (document.getElementById('fhScanSub2Cat') || {}).value || '';
