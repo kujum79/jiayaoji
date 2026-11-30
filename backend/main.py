@@ -3211,7 +3211,8 @@ async def admin_parse_diet(req: LibParseDietRequest) -> JSONResponse:
         "- 务必用大白话改写，不要照搬原文的文言文或晦涩表述\n"
         "- recipes 尽量完整提取，每个独立食方一条\n"
         "- 标签要具体、常用、方便搜索\n"
-        "- 输出严格的 JSON，不要 markdown"
+        "- 输出严格的 JSON，不要 markdown\n"
+        "- 重要：JSON 字符串值内部不要使用英文双引号\"，如需引用请用中文引号「」"
     )
     try:
         raw = await call_qwen([
@@ -3223,11 +3224,46 @@ async def admin_parse_diet(req: LibParseDietRequest) -> JSONResponse:
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?", "", raw).strip()
             raw = re.sub(r"```$", "", raw).strip()
+        # 提取最大 {} 块（避免尾部有多余文本）
         m = re.search(r"\{[\s\S]*\}", raw)
-        if m:
-            data = _json.loads(m.group())
-        else:
-            data = _json.loads(raw)
+        json_str = m.group() if m else raw
+
+        # V710u-fix: 修复 AI 常见问题——字符串值内未转义的英文双引号
+        # 策略：逐字符扫描，在 JSON 字符串值内部遇到未转义的 " 时替换为中文引号
+        def _fix_json_quotes(s: str) -> str:
+            out = []
+            i = 0
+            in_str = False
+            while i < len(s):
+                ch = s[i]
+                if ch == '"' and (i == 0 or s[i - 1] != '\\'):
+                    if not in_str:
+                        # 字符串开始
+                        in_str = True
+                        out.append(ch)
+                    else:
+                        # 可能是字符串结束，也可能是值内未转义的引号
+                        # 看下一个非空白字符是不是 : , } ]
+                        j = i + 1
+                        while j < len(s) and s[j] in ' \t\r\n':
+                            j += 1
+                        if j < len(s) and s[j] in ':,}]':
+                            in_str = False
+                            out.append(ch)
+                        else:
+                            # 值内引号，转义
+                            out.append('\\"')
+                else:
+                    out.append(ch)
+                i += 1
+            return ''.join(out)
+
+        try:
+            data = _json.loads(json_str)
+        except Exception:
+            # 尝试修复一次
+            fixed = _fix_json_quotes(json_str)
+            data = _json.loads(fixed)
         return JSONResponse({"ok": True, "result": data})
     except Exception as exc:
         import logging as _logging
