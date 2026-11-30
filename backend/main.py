@@ -3230,6 +3230,8 @@ async def admin_parse_diet(req: LibParseDietRequest) -> JSONResponse:
             data = _json.loads(raw)
         return JSONResponse({"ok": True, "result": data})
     except Exception as exc:
+        import logging as _logging
+        _logging.getLogger("jiayaoji.parse_diet").error("parse_diet 异常: %s | raw[:500]=%s", exc, locals().get("raw", "")[:500])
         return JSONResponse({"ok": False, "error": f"解析失败：{str(exc)[:120]}"}, status_code=502)
 
 
