@@ -3,14 +3,13 @@
 (function () {
     'use strict';
 
-    // ---- 1. 横幅卡渲染：DOMContentLoaded 后检查 localStorage 标记，显示横幅 ----
+    // ---- 1. 横幅卡渲染：V710t 强制显示（去掉 localStorage 隐藏标记，避免用户关了找不到） ----
     function _renderHomeVideoCard() {
         try {
             var card = document.getElementById('homeVideoCard');
             if (!card) return; // 容器不存在（旧版 HTML）就跳过
-            var hidden = false;
-            try { hidden = (localStorage.getItem('homeVideoCardHidden') === '1'); } catch (e) {}
-            if (hidden) { card.style.display = 'none'; return; }
+            // V710t: 强制显示，清除之前遗留的隐藏标记
+            try { localStorage.removeItem('homeVideoCardHidden'); } catch(e){}
             card.style.display = '';
             var v = document.getElementById('homeVideoEl');
             if (v && typeof v.play === 'function') { try { v.play().catch(function(){}); } catch(e){} }
