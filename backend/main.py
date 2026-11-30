@@ -3143,7 +3143,46 @@ async def admin_rewrite_article(req: LibRewriteRequest) -> JSONResponse:
         return JSONResponse({"ok": False, "error": f"AI 改写失败：{str(exc)[:120]}"}, status_code=502)
 
 
-# --- V710u: 扫描件专用：复制纠错 + 疾病食疗结构化解析 ---
+# --- V710u: 扫描件专用：文件直读 + OCR 纠错 + 疾病食疗结构化 ---
+@app.post("/api/admin/parse-file", include_in_schema=False)
+async def admin_parse_file(file: UploadFile = File(...)) -> JSONResponse:
+    """V710u-fix4: 直接上传 Word/Markdown/TXT 文件 → 提取标题+正文，跳过 OCR。"""
+    fname = (file.filename or "").lower()
+    suffix = fname.rsplit(".", 1)[-1] if "." in fname else ""
+    raw = await file.read()
+    title = (file.filename or "未命名").rsplit(".", 1)[0] if file.filename else "未命名"
+    content = ""
+    try:
+        if suffix in ("md", "markdown", "txt"):
+            content = raw.decode("utf-8", errors="ignore")
+            # .md 首行 # 作为标题
+            lines = content.split("\n")
+            for ln in lines:
+                s = ln.strip()
+                if s.startswith("#"):
+                    title = s.lstrip("#").strip() or title
+                    break
+        elif suffix == "docx":
+            try:
+                from docx import Document
+            except ImportError:
+                return JSONResponse({"ok": False, "error": "服务器未安装 python-docx"}, status_code=501)
+            import io
+            doc = Document(io.BytesIO(raw))
+            paras = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+            # 取首段非空短文本作为标题
+            if paras:
+                title = paras[0][:60] or title
+                content = "\n\n".join(paras[1:] if len(paras) > 1 else paras)
+            else:
+                content = ""
+        else:
+            return JSONResponse({"ok": False, "error": f"不支持的文件类型: .{suffix}"}, status_code=400)
+        return JSONResponse({"ok": True, "title": title, "content": content, "filename": file.filename})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"文件解析失败：{str(exc)[:120]}"}, status_code=500)
+
+
 class LibCopyEditRequest(BaseModel):
     text: str
 
