@@ -58752,21 +58752,28 @@ function _saAdminHeaderHtml() {
     return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 8px;">'
         + '<button onclick="window._kbUploadCtx=\'public\';openAddKnowledgeModal();" style="' + _btn + 'background:#F97316;">上传文章</button>'
         + '<button onclick="openAiBulkKnowledgeModal()" style="' + _btn + 'background:linear-gradient(135deg,#8B5CF6 0%,#EC4899 55%,#F97316 100%);box-shadow:0 3px 10px rgba(139,92,246,0.35);">AI 批量生成</button>'
-        + '<button onclick="_saScanTrigger()" style="' + _btn + 'background:linear-gradient(135deg,#059669 0%,#10B981 100%);box-shadow:0 3px 10px rgba(16,185,129,0.35);">📷 扫描件上传</button>'
         + '<button onclick="_kbAuditModalOpen()" style="' + _btn + 'background:#3B82F6;">审核分享文章' + _badge + '</button>'
-        + '<input type="file" id="saScanFile" accept="image/*,.md,.markdown,.txt,.docx" multiple style="display:none" onchange="_saScanChosen(this)">'
         + '</div>';
 }
 // V631: 底部「📋 操作日志」小号文字链接（libtab 各 Tab 视图根节点末尾统一注入）
 function _saAdminFooterHtml() {
     return '<a href="javascript:void(0);" onclick="openSaAuditLogModal()" style="font-size:12px;color:#64748B;text-decoration:underline;cursor:pointer;">📋 操作日志</a>';
 }
-// V710u-fix4: 知识库面板「📷 扫描件上传」入口——支持图片(OCR)+md/txt(直读)+docx(后端解析)
-function _saScanTrigger() {
-    var f = document.getElementById('saScanFile');
-    if (f) { f.value = ''; f.click(); } else { showToast && showToast('扫描组件未就绪，请刷新页面'); }
+// V710u-fix5: 上传文件下拉里的扫描件入口（单张 n=1 / 多张 n=0）——统一走食养解析弹窗
+function _saScanPick(single) {
+    var input = document.getElementById('_saScanPickInput');
+    if (!input) {
+        input = document.createElement('input');
+        input.type = 'file'; input.id = '_saScanPickInput';
+        input.accept = 'image/*,.md,.markdown,.txt,.docx';
+        input.style.display = 'none';
+        input.addEventListener('change', function () { _fhScanFileChosen(this); });
+        document.body.appendChild(input);
+    }
+    input.multiple = !single;  // 单张 false，多张 true
+    input.value = '';
+    input.click();
 }
-function _saScanChosen(input) { _fhScanFileChosen(input); }
 
 // V710u-fix4: 统一分流入口——图片走 OCR，文本/Word 直读
 function _fhScanFileChosen(input) {
@@ -60078,8 +60085,8 @@ function openKbUploadMenu(btn) {
     var catLabel = names.length ? names.join(' / ') : '全部公共条目';
     var items = [
         { icon: '📄', label: '上传 Markdown / TXT 文章', desc: '拖入或选文件，自动解析入库', call: "window._kbUploadCtx='public';openAddKnowledgeModal();" },
-        { icon: '🖼️', label: '上传扫描件（单张）', desc: '图片 → OCR 识别 → 手工编辑正文', call: "_kbUploadScanModal();" },
-        { icon: '📷', label: '上传多张扫描件', desc: '一次选多张图片，每张独立识别入库', call: "openShifangScanUpload();" },
+        { icon: '🖼️', label: '上传扫描件（单张）', desc: '图片/Word/Markdown → AI 解析 → 食养弹窗编辑', call: "_saScanPick(1);" },
+        { icon: '📷', label: '上传多张扫描件', desc: '多张图片批量上传 → 食养解析弹窗', call: "_saScanPick(0);" },
         { icon: '📋', label: '批量导入 JSON', desc: '药膳食方 / 食谱专用 JSON 格式导入', call: "openFangBatchImport();" }
     ];
     var html = '<div id="kbUploadMenu" style="position:fixed;top:' + (rect.bottom + 4) + 'px;left:' + rect.left + 'px;background:white;border:1px solid #E5E7EB;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,0.15);padding:6px;min-width:280px;z-index:100020;">'
