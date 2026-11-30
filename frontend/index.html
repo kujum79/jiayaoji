@@ -58786,12 +58786,43 @@ function _saAdminHeaderHtml() {
     return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 8px;">'
         + '<button onclick="window._kbUploadCtx=\'public\';openAddKnowledgeModal();" style="' + _btn + 'background:#F97316;">上传文章</button>'
         + '<button onclick="openAiBulkKnowledgeModal()" style="' + _btn + 'background:linear-gradient(135deg,#8B5CF6 0%,#EC4899 55%,#F97316 100%);box-shadow:0 3px 10px rgba(139,92,246,0.35);">AI 批量生成</button>'
+        + '<button onclick="_saScanTrigger()" style="' + _btn + 'background:linear-gradient(135deg,#059669 0%,#10B981 100%);box-shadow:0 3px 10px rgba(16,185,129,0.35);">📷 扫描件上传</button>'
         + '<button onclick="_kbAuditModalOpen()" style="' + _btn + 'background:#3B82F6;">审核分享文章' + _badge + '</button>'
+        + '<input type="file" id="saScanFile" accept="image/*" multiple style="display:none" onchange="_saScanChosen(this)">'
         + '</div>';
 }
 // V631: 底部「📋 操作日志」小号文字链接（libtab 各 Tab 视图根节点末尾统一注入）
 function _saAdminFooterHtml() {
     return '<a href="javascript:void(0);" onclick="openSaAuditLogModal()" style="font-size:12px;color:#64748B;text-decoration:underline;cursor:pointer;">📋 操作日志</a>';
+}
+// V710u: 知识库面板「📷 扫描件上传」入口——复用食养堂已写好的 OCR + 复制纠错 + 结构化解析全套逻辑
+function _saScanTrigger() {
+    var f = document.getElementById('saScanFile');
+    if (f) { f.value = ''; f.click(); } else { showToast && showToast('扫描组件未就绪，请刷新页面'); }
+}
+function _saScanChosen(input) {
+    var files = input && input.files;
+    if (!files || !files.length) return;
+    // 复用 _fhScanState / _fhScanOpenOverlay / _fhScanRunOcr
+    if (typeof _fhMgrScanChosen === 'function') { _fhMgrScanChosen(input); return; }
+    // 兜底：若食养堂那套尚未加载，初始化 state 再打开 overlay
+    _fhScanState = _fhScanState || { items: [], mergedText: '', classify: null, rewriteMode: 'modern' };
+    var pending = files.length;
+    for (var i = 0; i < files.length; i++) {
+        (function (file, idx) {
+            var r = new FileReader();
+            r.onload = function () {
+                _fhScanState.items.push({ img: r.result, text: '', err: '', idx: idx });
+                pending--;
+                if (pending === 0) {
+                    _fhScanState.items.sort(function (a, b) { return a.idx - b.idx; });
+                    _fhScanOpenOverlay();
+                    _fhScanRunOcr();
+                }
+            };
+            r.readAsDataURL(file);
+        })(files[i], i);
+    }
 }
 // V630: 待审分享池条目（sharedPool 中 auditStatus==='pending'）
 function _saPendingPool() {
