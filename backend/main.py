@@ -3155,13 +3155,20 @@ async def admin_parse_file(file: UploadFile = File(...)) -> JSONResponse:
     try:
         if suffix in ("md", "markdown", "txt"):
             content = raw.decode("utf-8", errors="ignore")
-            # .md 首行 # 作为标题
+            # .md 首行 # 作为标题，同时从正文里移除
             lines = content.split("\n")
+            _body_lines = []
+            _title_found = False
             for ln in lines:
-                s = ln.strip()
-                if s.startswith("#"):
-                    title = s.lstrip("#").strip() or title
-                    break
+                if not _title_found:
+                    s = ln.strip()
+                    if s.startswith("#"):
+                        _title_found = True
+                        title = s.lstrip("#").strip() or title
+                        continue  # 跳过标题行
+                    if s: break  # 第一行非注释非空 → 正文保留全部
+                _body_lines.append(ln)
+            content = "\n".join(_body_lines).strip()
         elif suffix == "docx":
             try:
                 from docx import Document
