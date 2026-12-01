@@ -3505,6 +3505,82 @@ async def admin_save_article(req: LibSaveRequest) -> JSONResponse:
                  req.article_type or '',
                  'pending', 'scan_upload', now, now),
             )
+            conn.commit()
+
+            # V710u-fix21: 同步 upsert 到 diet_knowledge（公共层）
+            try:
+                import time as _t2
+                _dk_conn2 = _fh_db()
+                _t2_now = int(_t2.time())
+                # 先查 diet_knowledge 里有没有同 title 的条目
+                _nk_title = (req.title or '').replace('\t', '').strip()
+                _existing_dk = _dk_conn2.execute(
+                    "SELECT id, content FROM diet_knowledge WHERE id LIKE 'scan_%' OR content LIKE ?",
+                    (f'%{_nk_title}%',)
+                ).fetchall()
+                # 更精确匹配：遍历找 title 完全一致的
+                _target_id = None
+                _target_content = None
+                for _r in _existing_dk:
+                    try:
+                        _item = _json.loads(_r[1])
+                        _t = (_item.get('title') or '').replace('\t', '').strip()
+                        if _t == _nk_title:
+                            _target_id = _r[0]
+                            _target_content = _item
+                            break
+                    except:
+                        continue
+                # 构造 dietKnowledge 条目
+                _dk_item = {
+                    "id": _target_id or f"scan_{aid}",
+                    "type": "article",
+                    "title": req.title.strip(),
+                    "source": "扫描上传",
+                    "content": req.content.strip(),
+                    "summary": req.summary.strip(),
+                    "categoryId": req.category or "",
+                    "subCategoryId": req.sub_category or "",
+                    "leafCategoryId": req.sub_category2 or "",
+                    "mainCategory": req.category or "",
+                    "subCategory": req.sub_category or "",
+                    "leafCategory": req.sub_category2 or "",
+                    "tags": req.tags or [],
+                    "articleType": req.article_type or "",
+                    "tips": req.tips or [],
+                    "layer": "public",
+                    "scope": "family",
+                    "visibility": "family",
+                    "createdBy": "admin",
+                    "auditStatus": "pending",
+                    "shareScope": "none",
+                    "createdAt": _t2_now * 1000,
+                    "updatedAt": _t2_now * 1000,
+                }
+                if req.structured_data:
+                    try:
+                        _sd = _json.loads(req.structured_data)
+                        _dk_item["attachments"] = [{
+                            "name": "结构化解析.json",
+                            "data": _json.dumps(_sd, ensure_ascii=False, indent=2),
+                            "createdAt": _t2_now * 1000
+                        }]
+                    except:
+                        pass
+                if _target_id:
+                    _dk_conn2.execute(
+                        "UPDATE diet_knowledge SET content=?, updated_at=? WHERE id=?",
+                        (_json.dumps(_dk_item, ensure_ascii=False), _t2_now, _target_id)
+                    )
+                else:
+                    _dk_conn2.execute(
+                        "INSERT INTO diet_knowledge (id, content, updated_at) VALUES (?,?,?)",
+                        (_dk_item["id"], _json.dumps(_dk_item, ensure_ascii=False), _t2_now)
+                    )
+                _dk_conn2.commit()
+            except Exception as _e2:
+                print(f"[save-article] diet_knowledge sync error: {_e2}")
+
         return JSONResponse({"ok": True, "id": aid})
     except Exception as exc:
         return JSONResponse({"ok": False, "error": f"保存失败：{str(exc)[:80]}"}, status_code=500)

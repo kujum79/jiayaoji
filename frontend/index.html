@@ -16953,17 +16953,37 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
             var _doScanMerge = function() {
                 var _scanCache = JSON.parse(lsGet('dietKnowledge_scans') || '[]');
                 if (_scanCache.length > 0) {
-                    var _scanDeduped = 0;
+                    var _scanAdded = 0, _scanLeafOverwritten = 0;
                     _scanCache.forEach(function(scanItem) {
                         var _nk = String(scanItem.mainCategory || '') + '|' + String(scanItem.subCategory || '') + '|'
                             + String((scanItem.title || '').replace(/[\t\u00A0\s]+/g, '').trim());
-                        var _dup = merged.some(function(m) {
-                            return String(m.mainCategory || '') + '|' + String(m.subCategory || '') + '|'
-                                + String((m.title || '').replace(/[\t\u00A0\s]+/g, '').trim()) === _nk;
-                        });
-                        if (!_dup) merged.push(scanItem); else _scanDeduped++;
+                        // V710u-fix21: 不再简单跳过重复 —— 而是 leaf 覆盖合并
+                        var _found = null;
+                        for (var _mi = 0; _mi < merged.length; _mi++) {
+                            var _mk = String(merged[_mi].mainCategory || '') + '|' + String(merged[_mi].subCategory || '') + '|'
+                                + String((merged[_mi].title || '').replace(/[\t\u00A0\s]+/g, '').trim());
+                            if (_mk === _nk) { _found = merged[_mi]; break; }
+                        }
+                        if (!_found) {
+                            merged.push(scanItem);
+                            _scanAdded++;
+                        } else {
+                            // 公共层已有同标题条目 → 用扫描件的 leaf/结构化数据覆盖（如果扫描件有而公共层没有）
+                            var _hasScanLeaf = (scanItem.leafCategory || '').trim();
+                            var _hasPubLeaf = (_found.leafCategory || '').trim();
+                            if (_hasScanLeaf && !_hasPubLeaf) {
+                                _found.leafCategory = scanItem.leafCategory;
+                                _found.leafCategoryId = scanItem.leafCategoryId;
+                                _scanLeafOverwritten++;
+                                console.log('[ScanMerge-fix21] leaf覆盖:', (_found.title||'').replace(/[\t\s]+/g,''), '→', scanItem.leafCategory);
+                            }
+                            // 如果扫描件有 structured_data / attachments 而公共层没有，也补上
+                            if (scanItem.attachments && scanItem.attachments.length && (!_found.attachments || !_found.attachments.length)) {
+                                _found.attachments = scanItem.attachments;
+                            }
+                        }
                     });
-                    console.log(_tag, '扫描件合入:', _scanCache.length, '条 (去重', _scanDeduped, ')', '→ 总计', merged.length);
+                    console.log(_tag, '扫描件合入:', _scanCache.length, '条 (新增', _scanAdded, ' + leaf覆盖', _scanLeafOverwritten, ')', '→ 总计', merged.length);
                 }
                 lsSet('dietKnowledge', JSON.stringify(merged));
                 dietKnowledge = merged;
