@@ -8423,9 +8423,25 @@ function migrateToDietCalendar() {
     console.log('✅ 数据迁移完成：mealPlans + mealRecords → dietCalendar');
 }
 
+// 延迟执行迁移：等待公共层 merge 完成标记后再跑（防止 migrate 覆盖服务端合并的数据）
+function __runAfterSync(fn) {
+    try {
+        var _tries = 0;
+        var _run = function() {
+            _tries++;
+            if (localStorage.getItem('__dietKnowledge_synced') || _tries > 60) {
+                try { fn(); } catch(e) { console.warn('migrate skip:', e.message); }
+            } else {
+                setTimeout(_run, 250);
+            }
+        };
+        _run();
+    } catch(e) { try { fn(); } catch(e2) {} }
+}
+
 // 页面加载时执行迁移（每个都包 try-catch，防止单个迁移崩溃阻塞整个脚本块）
 // V192: 仅登录后迁移——游客态跑了迁移会把 dietCalendarMigrated 标记置位，导致真实家庭登录后反而跳过迁移
-try { if (getFamilyId()) migrateToDietCalendar(); } catch(e) { console.error('migrateToDietCalendar error:', e); }
+__runAfterSync(function() { if (getFamilyId()) migrateToDietCalendar(); });
 
 // ==================== 数据清洗：已保存计划中的纯米饭类菜品 ====================
 // 历史生成的计划里含"米饭/大米饭"等单调主食；新生成已从源头过滤（stripPlainRiceFromPlan + prompt），
@@ -8462,7 +8478,7 @@ function migrateStripPlainRice() {
     } catch(e) { console.warn('清洗米饭类菜品失败:', e); }
     lsSet('dietRiceStripped_v1', 'true');
 }
-try { migrateStripPlainRice(); } catch(e) { console.error('migrateStripPlainRice error:', e); }
+__runAfterSync(function() { migrateStripPlainRice(); });
 
 // ==================== 数据迁移：营养食疗子分类改名 ====================
 // 常见疾病营养 → 慢病调理；乳母营养 → 产后调理（同步到 tags/fineCategory/leafCategory/title）
@@ -8495,7 +8511,7 @@ function migrateDietTherapyCategories() {
     } catch (e) { console.warn('migrateDietTherapyCategories err', e); }
     lsSet('dietTherapyCategoryRenamed', 'true');
 }
-try { migrateDietTherapyCategories(); } catch(e) { console.error('migrateDietTherapyCategories error:', e); }
+__runAfterSync(function() { migrateDietTherapyCategories(); });
 
 // 一次性迁移：给已有 dietKnowledge 条目补 nutrition/suitableFor 字段（从种子数据 DEFAULT_DIET_KNOWLEDGE 中按 id 匹配）
 function migrateNutritionToKnowledge() {
@@ -8573,7 +8589,7 @@ function migrateKnowledgeLayer() {
     } catch (e) { console.warn('migrateKnowledgeLayer err', e); }
     lsSet('knowledgeLayerMigrated_v2', 'true');
 }
-try { migrateKnowledgeLayer(); } catch(e) { console.error('migrateKnowledgeLayer error:', e); }
+__runAfterSync(function() { migrateKnowledgeLayer(); });
 
 // 一次性迁移：三层（public/family/personal）简化为两层（public/family）
 // 规则：
@@ -8613,7 +8629,7 @@ function migrateKnowledgeSimplified() {
     } catch (e) { console.warn('migrateKnowledgeSimplified err', e); }
     lsSet('knowledgeSimplifiedMigrated', 'true'); // 只执行一次标记
 }
-try { migrateKnowledgeSimplified(); } catch(e) { console.error('migrateKnowledgeSimplified error:', e); }
+__runAfterSync(function() { migrateKnowledgeSimplified(); });
 // migrateKnowledgeCategoryIds 定义在数据层（L29364 附近），在其定义后调用，避免跨 script 块函数未定义
 
 // 初始化 shareSettings / usageRecords
@@ -8631,7 +8647,7 @@ try { initKnowledgePermissionStores(); } catch(e) { console.error('initKnowledge
 const SUPER_ADMIN_PASS = 'jiayaoji_admin_2026';
 
 // familyCore 迁移（members 角色 / isCurrentUser 补齐）——启动时跑一次
-try { migrateFamilyRoles(); } catch(e) { console.error('migrateFamilyRoles error:', e); }
+__runAfterSync(function() { migrateFamilyRoles(); });
 // V344: 旧版全局 familyHomeAddress 在家庭前缀隔离（V336）后没有随迁，登录态下补写回当前家庭（D7-06）
 // 必须在 claimGlobalDataForFamily 之前执行：后者每次启动都会删除全局副本（"移动"语义），
 // 放在其后会因全局键已被清空而读不到任何历史地址
@@ -8647,7 +8663,7 @@ function migrateLegacyGlobalAddress() {
         console.log('[迁移] 旧版家庭住址已回写当前家庭：' + fid);
     } catch (e) { console.error('migrateLegacyGlobalAddress error:', e); }
 }
-try { migrateLegacyGlobalAddress(); } catch(e) {}
+__runAfterSync(function() { migrateLegacyGlobalAddress(); });
 // V135: 启动时清理全局残留数据（认领改"移动"的存量修复，防多家庭串号；游客模式 fid=null 自动跳过）
 try { claimGlobalDataForFamily(); } catch(e) { console.error('claimGlobalDataForFamily error:', e); }
 // 初始化 superAdmin 键
@@ -17063,7 +17079,7 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
 })();
 
 // V705: 季节食养整体从食方移到食谱（种子已搬，文章跟着搬）
-(function __migrateShijiToRecipe() {
+__runAfterSync(function() {
     try {
         if (localStorage.getItem('__v705_shiji_moved')) return;
         var dk = JSON.parse(lsGet('dietKnowledge') || '[]');
@@ -17090,12 +17106,12 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
         }
         localStorage.setItem('__v705_shiji_moved', '1');
     } catch(e) { console.warn('__migrateShijiToRecipe error:', e); }
-})();
+});
 // V709h: 种子 mainCategory/subCategory 旧→新全量迁移
 // 根因：DEFAULT_DIET_KNOWLEDGE 种子用的是旧版 mainCategory id（food-therapy/solar），
 // 但新 DEFAULT_CATEGORY_TREE 用的是 shiyang（没有 food-therapy、没有 solar 主分类），
 // 导致新用户/微信沙箱里种子条目 mainCategory 对不上分类树 → 所有条目被过滤为 0 条！
-(function __migrateSeedCategoriesV709h() {
+__runAfterSync(function() {
     try {
         if (localStorage.getItem('__v709h_seed_cats_migrated')) return;
         var dk = JSON.parse(lsGet('dietKnowledge') || '[]');
@@ -17155,9 +17171,9 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
         }
         localStorage.setItem('__v709h_seed_cats_migrated', '1');
     } catch(e) { console.warn('__migrateSeedCategoriesV709h error:', e); }
-})();
+});
 // V704: 食方文章三级同步 + mainCategory 修正（V703 只改 category，漏了 subCategory/leafCategory/mainCategory）
-(function __migrateShiyangArticlesV2() {
+__runAfterSync(function() {
     try {
         if (localStorage.getItem('__v704_shiyang_synced')) return;
         var dk = JSON.parse(lsGet('dietKnowledge') || '[]');
@@ -17187,9 +17203,9 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
         }
         localStorage.setItem('__v704_shiyang_synced', '1');
     } catch(e) { console.warn('__migrateShiyangArticlesV2 error:', e); }
-})();
+});
 // V703: 食方文章自动重挂细分类（一次性迁移；树归一全由 _mergeDefaultSubCategories 负责）
-(function __migrateShiyangArticles() {
+__runAfterSync(function() {
     try {
         if (localStorage.getItem('__v703_shiyang_migrated')) return; // 文章分类已迁过
         var dk = JSON.parse(lsGet('dietKnowledge') || '[]');
@@ -17245,12 +17261,12 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
         }
         localStorage.setItem('__v703_shiyang_migrated', '1');
     } catch(e) { console.warn('__migrateShiyangArticles error:', e); }
-})();
+});
 
 // 迁移：给已有 dietKnowledge 条目补 nutrition/suitableFor（必须在 dietKnowledge 初始化后执行）
-migrateNutritionToKnowledge();
+__runAfterSync(function() { migrateNutritionToKnowledge(); });
 // 迁移：食材条目数据结构 V1（aliases/knowledge/funFact/nutrition/pairings/imagePrompt，只执行一次）
-_migrateIngredientKnowledgeV1();
+__runAfterSync(function() { _migrateIngredientKnowledgeV1(); });
 // 迁移可能修改了 localStorage，重载内存变量
 dietKnowledge = JSON.parse(lsGet('dietKnowledge')) || dietKnowledge;
 let nextKnowledgeId = dietKnowledge.length > 0 ? Math.max(...dietKnowledge.map(k => k.id)) + 1 : 1;
@@ -57583,7 +57599,7 @@ function migrateKnowledgeCategoryIds() {
         console.log('[分类迁移] categoryId/subCategoryId/leafCategoryId 已补齐，处理条目：' + changed);
     } catch(e) { console.warn('分类迁移失败（不阻塞）', e); }
 }
-try { migrateKnowledgeCategoryIds(); } catch(e) { console.error('migrateKnowledgeCategoryIds error:', e); }
+__runAfterSync(function() { migrateKnowledgeCategoryIds(); });
 
 // V138: 首页"营养配餐助手"方案迁移进饮食文库·食养·特殊人群配餐（按 kbRef 查重，可重复执行）
 function migrateNutritionPlansToKb() {
@@ -57632,7 +57648,7 @@ function migrateNutritionPlansToKb() {
         }
     } catch(e) { console.warn('营养配餐迁移失败（不阻塞）', e); }
 }
-try { migrateNutritionPlansToKb(); } catch(e) { console.error('migrateNutritionPlansToKb error:', e); }
+__runAfterSync(function() { migrateNutritionPlansToKb(); });
 
 // V138: 已存分类树中食养的"人群营养"子分类替换为"特殊人群配餐"（六人群 children，幂等无标记）
 function migrateShiyangTreeV138() {
@@ -57666,7 +57682,7 @@ function migrateShiyangTreeV138() {
         if (hit) { lsSet('knowledgeCategories', JSON.stringify(kc)); console.log('[食养树迁移] 特殊人群配餐子分类已就位'); }
     } catch(e) { console.warn('食养树迁移失败（不阻塞）', e); }
 }
-try { migrateShiyangTreeV138(); } catch(e) { console.error('migrateShiyangTreeV138 error:', e); }
+__runAfterSync(function() { migrateShiyangTreeV138(); });
 
 // V298: 食养分类树补入「当季食材 / 烹饪技巧 / 饮食文化」三个缺失子分类（只增不减，不动旧数据）
 function migrateShiyangTreeV298() {
@@ -57697,7 +57713,7 @@ function migrateShiyangTreeV298() {
     } catch (e) { console.warn('V298 食养分类树补入失败（不阻塞）', e); }
     lsSet('migrated_shiyang_v298', 'true');
 }
-try { migrateShiyangTreeV298(); } catch(e) { console.error('migrateShiyangTreeV298 error:', e); }
+__runAfterSync(function() { migrateShiyangTreeV298(); });
 
 // 管理操作审计日志（目录增删改 / 条目增删改均记录）
 function logAdminAction(action, detail) {
@@ -84590,8 +84606,8 @@ if (!lsGet('foodArticlesSeed_v19')) {
     lsSet('foodArticlesSeed_v19', '1');
 }
 // V21 食养合并：旧 节气/茶饮/营养/食疗/对症 一次性迁移至「食养」（migrated_shiyang_v3 标记，只执行一次）
-try { migrateShiyangData(); } catch (e) { console.error('migrateShiyangData error:', e); }
-try { migrateXiaojiaThree(); } catch (e) { console.error('migrateXiaojiaThree error:', e); }
+__runAfterSync(function() { migrateShiyangData(); });
+__runAfterSync(function() { migrateXiaojiaThree(); });
 // V189: 修复启动流程在游客态污染全局键的 bug（lsGet 在 fid 缺失时读全局键，
 // 启动代码又把 DEFAULT_FAMILY 写回全局键，后续登录家庭时回退链读到这份污染数据，
 // 覆盖掉真实的 fid_familyData）
@@ -84938,24 +84954,24 @@ try { updateInputButtons('home'); } catch(e) { console.error('updateInputButtons
 try { updateInputButtons('main'); } catch(e) { console.error('updateInputButtons main error:', e); }
 
 // 迁移：为已有计划数据补全缺失的食材信息
-try { migrateDishMetaIngredients(); } catch(e) { console.error('migrateDishMetaIngredients error:', e); }
+__runAfterSync(function() { migrateDishMetaIngredients(); });
 
 // 迁移：清理知识库来源的菜品名（去除问号和"怎么做"等后缀）
-try { migrateDishNamesFromKnowledge(); } catch(e) { console.error('migrateDishNamesFromKnowledge error:', e); }
+__runAfterSync(function() { migrateDishNamesFromKnowledge(); });
 
 // 迁移：为所有计划菜补 steps + heat + cookTime（V353，P1-3）
-try { migrateDishCookProfiles(); } catch(e) { console.error('migrateDishCookProfiles error:', e); }
+__runAfterSync(function() { migrateDishCookProfiles(); });
 
 // 迁移：dishMeta 的 reason/userComment 语义归一（V361，P1-11）
-try { migrateDishReasonSemantics(); } catch(e) { console.error('migrateDishReasonSemantics error:', e); }
-try { migrateMealPlanComposition(); } catch(e) { console.error('migrateMealPlanComposition error:', e); }
-try { migrateFoodHallCategories(); } catch(e) { console.error('migrateFoodHallCategories error:', e); }
+__runAfterSync(function() { migrateDishReasonSemantics(); });
+__runAfterSync(function() { migrateMealPlanComposition(); });
+__runAfterSync(function() { migrateFoodHallCategories(); });
 
 // 迁移：全局 mealRecords 按家庭归属拆回家庭前缀键（V344，修复 V336 隔离后的历史数据孤儿化）
-try { migrateGlobalMealRecords(); } catch(e) { console.error('migrateGlobalMealRecords error:', e); }
+__runAfterSync(function() { migrateGlobalMealRecords(); });
 
 // 迁移：食材显示数量与数值字段对齐（V344，修复扣减后显示反增）
-try { migrateFridgeQuantityDisplay(); } catch(e) { console.error('migrateFridgeQuantityDisplay error:', e); }
+__runAfterSync(function() { migrateFridgeQuantityDisplay(); });
 
 // ==================== 餐厅添加/编辑功能 ====================
 var restaurantEditId = null;
@@ -92464,7 +92480,7 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
 
 // ====== V289: 旧账号数据迁移（邮箱/家庭密码 → 手机号登录） ======
 // 一次性执行：清空旧登录态 + 预置四家测试账号的手机号（手机号唯一，按 familyId 绑定原家庭）
-(function migrateLegacyAccountsV289() {
+__runAfterSync(function() {
     try {
         var FLAG = '_migrationV289';
         if (localStorage.getItem(FLAG)) return;
@@ -92504,7 +92520,7 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
         localStorage.setItem(FLAG, String(Date.now()));
         console.log('[V289 迁移] 已完成：预置 4 个手机号账号，旧登录态已清空');
     } catch (e) { console.warn('[V289 迁移] 失败', e); }
-})();
+});
 
 // ====== V296: 超管账号自愈（迁移已跑过 / 记录被重建时同样生效） ======
 (function ensurePresetSuperAccount() {
