@@ -40445,10 +40445,9 @@ async function _fhScanClassify() {
 
 async function _fhScanRewrite(style) {
     if (!_fhScanState) return;
-    var text = _fhScanState.mergedText;
+    var text = _fhScanState.mergedText;  // 始终从原文取（保持左栏不变）
     if (!text) { showToast && showToast('还没有文字可以改写'); return; }
     _fhScanUpdateProgress('AI 改写中…');
-    _fhScanUpdateProgress = _fhScanUpdateProgress;
     try {
         var resp = await fetch('/api/admin/rewrite-article', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -40456,9 +40455,13 @@ async function _fhScanRewrite(style) {
         });
         var j = await resp.json();
         if (j && j.ok) {
-            _fhScanState.mergedText = j.text;
-            _fhScanUpdateProgress('改写完成 ✅ 原文已替换为改写版');
-            showToast && showToast('改写完成，已替换原文');
+            // V710u-fix10: 改写结果只放进中栏，不覆盖左栏原文！
+            _fhScanState.refinedText = j.text;
+            if (!_fhScanState.refinedTitle && _fhScanState.articleTitle) {
+                _fhScanState.refinedTitle = _fhScanState.articleTitle;
+            }
+            _fhScanUpdateProgress('改写完成 ✅ 已放入中间栏（左栏原文未动）');
+            showToast && showToast('改写完成，中间栏显示改写版');
         } else {
             showToast && showToast((j && j.error) || '改写失败');
         }
