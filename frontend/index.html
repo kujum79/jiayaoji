@@ -16922,25 +16922,61 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
             });
             var _deduped = _beforeDedup - merged.length;
             if (_deduped > 0) console.log(_tag, '启动去重：', _deduped, '条重复（失眠等循环保存导致）');
-            // V710u-fix20c: 合入扫描件独立缓存（从 localStorage 键 dietKnowledge_scans 读）
-            // 扫描件独立存，避免每次公共层 merge 覆盖
-            var _scanCache = JSON.parse(lsGet('dietKnowledge_scans') || '[]');
-            if (_scanCache.length > 0) {
-                var _scanDeduped = 0;
-                var _scanBefore = merged.length;
-                _scanCache.forEach(function(scanItem) {
-                    var _nk = String(scanItem.mainCategory || '') + '|' + String(scanItem.subCategory || '') + '|'
-                        + String((scanItem.title || '').replace(/[\t\u00A0\s]+/g, '').trim());
-                    var _dup = merged.some(function(m) {
-                        return String(m.mainCategory || '') + '|' + String(m.subCategory || '') + '|'
-                            + String((m.title || '').replace(/[\t\u00A0\s]+/g, '').trim()) === _nk;
+            // V710u-fix20c: 合入扫描件独立缓存
+            var _doScanMerge = function() {
+                var _scanCache = JSON.parse(lsGet('dietKnowledge_scans') || '[]');
+                if (_scanCache.length > 0) {
+                    var _scanDeduped = 0;
+                    _scanCache.forEach(function(scanItem) {
+                        var _nk = String(scanItem.mainCategory || '') + '|' + String(scanItem.subCategory || '') + '|'
+                            + String((scanItem.title || '').replace(/[\t\u00A0\s]+/g, '').trim());
+                        var _dup = merged.some(function(m) {
+                            return String(m.mainCategory || '') + '|' + String(m.subCategory || '') + '|'
+                                + String((m.title || '').replace(/[\t\u00A0\s]+/g, '').trim()) === _nk;
+                        });
+                        if (!_dup) merged.push(scanItem); else _scanDeduped++;
                     });
-                    if (!_dup) merged.push(scanItem); else _scanDeduped++;
-                });
-                console.log(_tag, '扫描件合入:', _scanCache.length, '条 (去重', _scanDeduped, ')', '→ 总计', merged.length);
+                    console.log(_tag, '扫描件合入:', _scanCache.length, '条 (去重', _scanDeduped, ')', '→ 总计', merged.length);
+                }
+                lsSet('dietKnowledge', JSON.stringify(merged));
+                dietKnowledge = merged;
+                console.log(_tag, '合并完成（含扫描件）→ 总计', merged.length);
+            };
+            var _existingScans = JSON.parse(lsGet('dietKnowledge_scans') || '[]');
+            if (_existingScans.length === 0) {
+                // 独立键空 → 自己发 fetch 拉 scan-list（保证拿到）
+                fetch('/api/admin/scan-list?status=all', { method: 'GET', headers: { 'Cache-Control': 'no-store' } })
+                    .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                    .then(function(data) {
+                        if (data && data.ok && Array.isArray(data.articles)) {
+                            var scans = data.articles;
+                            var scanItems = scans.map(function(s) {
+                                var pd = null; try { pd = s.structured_data ? JSON.parse(s.structured_data) : null; } catch(e) {}
+                                return {
+                                    id: 'scan_' + (s.id || Math.random().toString(36).slice(2)),
+                                    type: 'article', title: s.title, source: '扫描上传',
+                                    content: s.content || '', summary: s.summary || '',
+                                    attachments: pd ? [{ name: '结构化解析.json', data: JSON.stringify(pd, null, 2), createdAt: Date.now() }] : [],
+                                    categoryId: s.category || '', subCategoryId: s.sub_category || '',
+                                    leafCategoryId: s.sub_category2 || '',
+                                    mainCategory: s.category || '', subCategory: s.sub_category || '',
+                                    leafCategory: s.sub_category2 || '',
+                                    createdAt: new Date(s.created_at || Date.now()).getTime(),
+                                    sourceType: 'manual', tags: Array.isArray(s.tags) ? s.tags : [],
+                                    articleType: s.article_type || '',
+                                    layer: 'public', scope: 'family', visibility: 'family',
+                                    createdBy: 'admin', auditStatus: s.review_status || '', shareScope: 'none',
+                                };
+                            });
+                            lsSet('dietKnowledge_scans', JSON.stringify(scanItems));
+                            console.log('[DietSync] 拉取扫描件:', scanItems.length, '条');
+                        }
+                        _doScanMerge();
+                    })
+                    .catch(function() { _doScanMerge(); });
+            } else {
+                _doScanMerge();
             }
-            lsSet('dietKnowledge', JSON.stringify(merged));
-            dietKnowledge = merged;
             console.log(_tag, '合并完成：服务器', _serverWins, '+ 本地独有', _localOnly, '→ 总计', merged.length);
             if (_localOnly > 0 && typeof isSuperAdmin === 'function' && isSuperAdmin()) {
                 var newOnes = local.filter(function(k) { return k && k.layer === 'public' && !serverIds.has(String(k.id)); });
