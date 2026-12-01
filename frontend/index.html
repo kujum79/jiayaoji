@@ -40292,6 +40292,12 @@ function _fhScanRender() {
     var curSub = (s.classify && s.classify.subCategory) || '';
     var curSub2 = (s.classify && s.classify.subCategory2) || '';
     var _fhCatOpts = _fhScanCollectCatOpts(curTop);
+    // V710u-fix16: curSub 空时自动取第一个子分类（否则 dynamicSub2('') 返回空）
+    if (!curSub && _fhCatOpts.sub.length > 0) curSub = _fhCatOpts.sub[0];
+    if (curSub && _fhCatOpts.sub.indexOf(curSub) < 0 && _fhCatOpts.sub.length > 0) {
+        // 当前 curSub 不在新的 subList 里（比如主分类刚切换），也自动取第一个
+        curSub = _fhCatOpts.sub[0];
+    }
     var _topSel = (DEFAULT_CATEGORY_TREE || []).map(function(n){
         if (!n || !n.name) return '';
         return '<option value="' + escapeAttr(n.name) + '"' + (n.name === curTop ? ' selected' : '') + '>' + escapeHtml(n.name) + '</option>';
