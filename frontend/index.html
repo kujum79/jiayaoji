@@ -12904,6 +12904,17 @@ function lsGet(key) {
     return null;
 }
 function lsSet(key, val) {
+    // V710u-fix20e: dietKnowledge 最近 10 秒刚同步过 → 跳过（防止 migrate IIFE 覆盖公共层 merge 结果）
+    if (key === 'dietKnowledge') {
+        try {
+            var _syncedAt = parseInt(localStorage.getItem('__dietKnowledge_synced') || '0', 10);
+            if (_syncedAt && Date.now() - _syncedAt < 10000) {
+                // 10 秒内，跳过
+                console.log('[lsSet 守卫] dietKnowledge 刚同步过 (' + Math.round((Date.now() - _syncedAt)/1000) + 's)，跳过写入');
+                return;
+            }
+        } catch(e) {}
+    }
     // V195: 演示模式只读——业务数据一律不写（数据只来自云端快照），非业务键（种植/设置等）可正常落，与游客态一致
     if (window.__demoMode && _isBackupKey(key)) return;
     // V192: 游客态禁止把家庭业务键写进全局 localStorage（V189/V190/V191 三次游客态写键回归的最终收口）。
@@ -16940,6 +16951,8 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
                 }
                 lsSet('dietKnowledge', JSON.stringify(merged));
                 dietKnowledge = merged;
+                // V710u-fix20e: 设标记——最近 5 秒内禁止任何 migrate IIFE 覆盖 dietKnowledge
+                try { localStorage.setItem('__dietKnowledge_synced', Date.now().toString()); } catch(e) {}
                 console.log(_tag, '合并完成（含扫描件）→ 总计', merged.length);
             };
             var _existingScans = JSON.parse(lsGet('dietKnowledge_scans') || '[]');
