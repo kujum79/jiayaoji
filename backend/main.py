@@ -3242,6 +3242,7 @@ async def admin_parse_file(file: UploadFile = File(...)) -> JSONResponse:
                     return JSONResponse({"ok": False, "error": "服务器未安装 pypdf"}, status_code=501)
             import io
             reader = PdfReader(io.BytesIO(raw))
+            _pdf_pages = len(reader.pages)
             pages_text = []
             for page in reader.pages:
                 try:
@@ -3249,6 +3250,17 @@ async def admin_parse_file(file: UploadFile = File(...)) -> JSONResponse:
                 except Exception:
                     pages_text.append("")
             content = "\n\n".join(pages_text).strip()
+            # V710u-fix17: 日志打印 PDF 解析结果（方便诊断扫描版/文本版）
+            print(f"[parse-file] PDF {file.filename}: pages={_pdf_pages}, extracted_chars={len(content)}, first100={content[:100]!r}", flush=True)
+            if len(content) < 20:
+                # 扫描版 PDF（图片型），走 pypdf 提取不到文字 → 提示用户用图片 OCR 或 OCRmyPDF
+                return JSONResponse({
+                    "ok": False,
+                    "error": f"PDF 是扫描版（图片型），pypdf 提取不到文字。请把 PDF 转成图片后上传（支持 OCR 识别），或使用文本型 PDF。",
+                    "filename": file.filename,
+                    "pdf_pages": _pdf_pages,
+                    "is_scanned": True,
+                }, status_code=200)
             # 尝试从第一页前两行找标题
             first_page_text = (pages_text[0] if pages_text else "").split("\n")
             for ln in first_page_text[:5]:
