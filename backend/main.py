@@ -3227,12 +3227,35 @@ async def admin_parse_file(file: UploadFile = File(...)) -> JSONResponse:
             import io
             doc = Document(io.BytesIO(raw))
             paras = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
-            # 取首段非空短文本作为标题
             if paras:
                 title = paras[0][:60] or title
                 content = "\n\n".join(paras[1:] if len(paras) > 1 else paras)
             else:
                 content = ""
+        elif suffix == "pdf":
+            try:
+                from pypdf import PdfReader
+            except ImportError:
+                try:
+                    from PyPDF2 import PdfReader
+                except ImportError:
+                    return JSONResponse({"ok": False, "error": "服务器未安装 pypdf"}, status_code=501)
+            import io
+            reader = PdfReader(io.BytesIO(raw))
+            pages_text = []
+            for page in reader.pages:
+                try:
+                    pages_text.append(page.extract_text() or "")
+                except Exception:
+                    pages_text.append("")
+            content = "\n\n".join(pages_text).strip()
+            # 尝试从第一页前两行找标题
+            first_page_text = (pages_text[0] if pages_text else "").split("\n")
+            for ln in first_page_text[:5]:
+                s = ln.strip()
+                if s and 2 <= len(s) <= 60:
+                    title = s
+                    break
         else:
             return JSONResponse({"ok": False, "error": f"不支持的文件类型: .{suffix}"}, status_code=400)
         return JSONResponse({"ok": True, "title": title, "content": content, "filename": file.filename})

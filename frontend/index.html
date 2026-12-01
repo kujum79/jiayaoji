@@ -39451,7 +39451,7 @@ function _openFoodHallMgr() {
         + '<button type="button" onclick="_fhMgrUpload()" style="flex:1;border:none;background:#FFF3E2;color:#9A3412;font-size:13px;font-weight:600;border-radius:10px;padding:10px 6px;cursor:pointer;">📤 上传文件</button>'
         + '<button type="button" onclick="_fhMgrScan()" style="flex:1;border:none;background:#F97316;color:white;font-size:13px;font-weight:600;border-radius:10px;padding:10px 6px;cursor:pointer;">📷 扫描件</button>'
         + '<input type="file" id="fhMgrFile" accept=".md,.txt" style="display:none" onchange="_fhMgrFileChosen(this)">'
-        + '<input type="file" id="fhMgrScanFile" accept="image/*,.md,.markdown,.txt,.docx" multiple style="display:none" onchange="_fhMgrScanChosen(this)">'
+        + '<input type="file" id="fhMgrScanFile" accept="image/*,.md,.markdown,.txt,.docx,.pdf" multiple style="display:none" onchange="_fhMgrScanChosen(this)">'
         + '</div></div>';
     document.body.appendChild(ov);
     _fhMgrRender();
@@ -58884,7 +58884,9 @@ function _fhScanFileChosen(input) {
     var pending = files.length;
     var isImage = function(f) { return /^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name); };
     var isText = function(f) { return /\.(md|markdown|txt)$/i.test(f.name); };
-    var isDocx = function(f) { return /\.docx$/i.test(f.name); };
+    var isDocx = function(f) { return /\.docx?$/i.test(f.name); };
+    var isPdf = function(f) { return /\.pdf$/i.test(f.name); };
+    var needsBackend = function(f) { return isDocx(f) || isPdf(f); };
 
     for (var i = 0; i < files.length; i++) {
         (function (file, idx) {
@@ -58925,8 +58927,8 @@ function _fhScanFileChosen(input) {
                     }
                 };
                 r2.readAsText(file, 'utf-8');
-            } else if (isDocx(file)) {
-                // docx → 调后端 /api/admin/parse-file
+            } else if (needsBackend(file)) {
+                // docx/pdf → 调后端 /api/admin/parse-file
                 var fd = new FormData();
                 fd.append('file', file);
                 fetch('/api/admin/parse-file', { method: 'POST', body: fd })
