@@ -16922,6 +16922,23 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
             });
             var _deduped = _beforeDedup - merged.length;
             if (_deduped > 0) console.log(_tag, '启动去重：', _deduped, '条重复（失眠等循环保存导致）');
+            // V710u-fix20c: 合入扫描件独立缓存（从 localStorage 键 dietKnowledge_scans 读）
+            // 扫描件独立存，避免每次公共层 merge 覆盖
+            var _scanCache = JSON.parse(lsGet('dietKnowledge_scans') || '[]');
+            if (_scanCache.length > 0) {
+                var _scanDeduped = 0;
+                var _scanBefore = merged.length;
+                _scanCache.forEach(function(scanItem) {
+                    var _nk = String(scanItem.mainCategory || '') + '|' + String(scanItem.subCategory || '') + '|'
+                        + String((scanItem.title || '').replace(/[\t\u00A0\s]+/g, '').trim());
+                    var _dup = merged.some(function(m) {
+                        return String(m.mainCategory || '') + '|' + String(m.subCategory || '') + '|'
+                            + String((m.title || '').replace(/[\t\u00A0\s]+/g, '').trim()) === _nk;
+                    });
+                    if (!_dup) merged.push(scanItem); else _scanDeduped++;
+                });
+                console.log(_tag, '扫描件合入:', _scanCache.length, '条 (去重', _scanDeduped, ')', '→ 总计', merged.length);
+            }
             lsSet('dietKnowledge', JSON.stringify(merged));
             dietKnowledge = merged;
             console.log(_tag, '合并完成：服务器', _serverWins, '+ 本地独有', _localOnly, '→ 总计', merged.length);
@@ -16964,30 +16981,32 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
                         return String(k.mainCategory || '') + '|' + String(k.subCategory || '') + '|'
                             + String((k.title || '').replace(/[\t\u00A0\s]+/g, '').trim());
                     };
-                    var _keyMap = {};
-                    (dietKnowledge || []).forEach(function(k) { _keyMap[_normKey(k)] = k; });
+                    var _mergedScans = [];
+                    // V710u-fix20c: ScanMerge 只存独立键 dietKnowledge_scans
+                    // 公共层 merge 最后从独立键读 → 合进 merged → 一次性 lsSet（不会被覆盖）
+                    var _curScans = JSON.parse(lsGet('dietKnowledge_scans') || '[]');
+                    var _curMap = {};
+                    _curScans.forEach(function(k) { _curMap[_normKey(k)] = k; });
                     var _leafOverwritten = 0;
                     scanItems.forEach(function(s) {
-                        var _exist = _keyMap[_normKey(s)];
-                        if (_exist && s.leafCategory && _exist.leafCategory !== s.leafCategory) {
-                            _exist.leafCategory = s.leafCategory;
-                            _exist.leafCategoryId = s.leafCategoryId;
+                        var _nk = _normKey(s);
+                        var _exist = _curMap[_nk];
+                        if (_exist) {
+                            // 已存在 → 用服务器新 leafCategory 覆盖
+                            if (s.leafCategory && _exist.leafCategory !== s.leafCategory) {
+                                _exist.leafCategory = s.leafCategory;
+                                _exist.leafCategoryId = s.leafCategoryId;
+                                _leafOverwritten++;
+                                console.log('[ScanMerge] 覆盖 leafCategory:', s.title.replace(/[\t\s]+/g,''), '→', s.leafCategory);
+                            }
+                        } else {
+                            _curScans.push(s);
                             _leafOverwritten++;
-                            console.log('[ScanMerge] 覆盖 leafCategory:', s.title.replace(/[\t\s]+/g,''), '→', s.leafCategory);
+                            console.log('[ScanMerge] 新增扫描件:', s.title.replace(/[\t\s]+/g,''), '→ leaf=' + s.leafCategory);
                         }
                     });
-                    var existingKeys = new Set((dietKnowledge || []).map(_normKey));
-                    var newOnes = scanItems.filter(function(s) { return !existingKeys.has(_normKey(s)); });
-                    if (newOnes.length > 0) {
-                        dietKnowledge = newOnes.concat(dietKnowledge || []);
-                        console.log('[ScanMerge] 后端扫描件 merge 进来', newOnes.length, '条');
-                    }
-                    if (_leafOverwritten > 0 || newOnes.length > 0) {
-                        lsSet('dietKnowledge', JSON.stringify(dietKnowledge));
-                    }
-                    if (newOnes.length === 0 && _leafOverwritten === 0) {
-                        console.log('[ScanMerge] 无新增扫描件');
-                    }
+                    lsSet('dietKnowledge_scans', JSON.stringify(_curScans));
+                    console.log('[ScanMerge] 独立缓存存', _curScans.length, '条 (本次变更' + _leafOverwritten + ')');
                 })
                 .catch(function(e) { console.log('[ScanMerge] skip:', e.message); });
         })
