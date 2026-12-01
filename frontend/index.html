@@ -4103,6 +4103,56 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/images/pwa-192.png" />
 </head>
 <body>
+<!-- V710t: PWA 安装引导 —— 同步立即执行，不依赖任何事件/SW/DOM -->
+<script>
+(function(){
+    // === 同步创建引导卡片（不依赖任何事件） ===
+    var _v = 'v5-20261201';
+    // 每次新版本都清掉旧 dismiss 标记
+    try { localStorage.removeItem('_pwaGuideDismissed'); } catch(e){}
+    try { if (localStorage.getItem('_pwaInstalled_' + _v)) return; } catch(e){}
+
+    var _isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    var _isInApp = /MicroMessenger|WeiXin|QQ|Alipay/.test(navigator.userAgent);
+    var _mainTxt, _subTxt;
+    if (_isInApp) { _mainTxt = '📲 请在浏览器打开'; _subTxt = '右上角…→在浏览器打开后安装'; }
+    else if (_isIOS) { _mainTxt = '📲 添加到主屏幕'; _subTxt = '像原生App一样使用'; }
+    else { _mainTxt = '📲 点击安装到桌面'; _subTxt = '像原生App一样使用'; }
+
+    document.write('<div id="pwaGuideRoot" style="position:fixed;bottom:60px;left:0;right:0;z-index:2147483647;pointer-events:none;">'
+        + '<div style="pointer-events:auto;margin:0 auto;max-width:320px;width:calc(100% - 32px);background:#fff;border:1px solid #FED7AA;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:12px;display:flex;align-items:center;gap:10px;font-family:system-ui,-apple-system,sans-serif;">'
+        + '<img src="/images/pwa-192.png" style="width:42px;height:42px;border-radius:10px;flex-shrink:0;">'
+        + '<div style="flex:1;min-width:0;">'
+        + '<div style="font-size:13px;font-weight:700;color:#9A3412;">家肴记 ' + _mainTxt + '</div>'
+        + '<div style="font-size:11px;color:#78350F;margin-top:2px;">' + _subTxt + '</div>'
+        + '</div>'
+        + '<button onclick="event.stopPropagation();if(window.__pwaInstallNow)__pwaInstallNow();else alert(\'📲 在浏览器菜单选择「安装应用」或「添加到主屏幕」\');" style="flex-shrink:0;background:#EA580C;color:#fff;border:none;border-radius:999px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer;">安装</button>'
+        + '<button onclick="var r=document.getElementById(\'pwaGuideRoot\');if(r)r.remove();try{localStorage.setItem(\'_pwaGuideDismissed\',\'' + _v + '\')}catch(e){}" style="position:absolute;top:4px;right:8px;background:none;border:none;color:#9CA3AF;font-size:15px;cursor:pointer;">✕</button>'
+        + '</div></div>');
+    console.log('[PWA Guide v5] injected synchronously');
+
+    // 全局安装函数（底部 SW 脚本里 beforeinstallprompt 会把 prompt 存到 window.__pwaInstallPrompt）
+    window.__pwaInstallNow = function(){
+        if (window.__pwaInstallPrompt) {
+            window.__pwaInstallPrompt.prompt();
+            window.__pwaInstallPrompt.userChoice.then(function(c){
+                console.log('[PWA] choice:', c.outcome);
+                window.__pwaInstallPrompt = null;
+                if (c.outcome === 'accepted') {
+                    var r = document.getElementById('pwaGuideRoot'); if (r) r.remove();
+                    try { localStorage.setItem('_pwaInstalled_v5-20261201', '1'); } catch(e){}
+                }
+            });
+        } else if (_isIOS) {
+            alert('📲 安装步骤：\n\n1. 点 Safari 底部⎙分享\n2. 向上滑选「添加到主屏幕」\n3. 点「添加」');
+        } else if (_isInApp) {
+            alert('📲 请在浏览器中打开本页：\n\n点右上角…→「在浏览器中打开」\n\n然后再点安装按钮');
+        } else {
+            alert('📲 在浏览器菜单选「安装应用」或「添加到主屏幕」');
+        }
+    };
+})();
+</script>
 <!-- ====== V195: 演示模式水印（?demo=xxx 时显示，退出即清空演示数据） ====== -->
 <style>
 body.demo-mode #appRoot { align-self: flex-start; height: calc(100vh - 26px); margin-top: 26px; }
@@ -92680,148 +92730,38 @@ __runAfterSync(function() {
 <!-- V710q: 视频横幅卡 + 播放器 —— 独立脚本，与主业务隔离（即使此文件加载失败也不影响主 APP） -->
 <script src="js/video-banner.js?v=V710t" onerror="console.warn('[video-banner.js] failed to load — 视频功能跳过')"></script>
 
-<!-- V710t: PWA Service Worker + 安装引导（分离：引导不依赖 SW） -->
+<!-- V710t: PWA Service Worker 注册 + 安装事件监听 -->
 <script>
-// ========== Part A: 安装引导（任何浏览器都跑，不依赖 SW） ==========
 (function(){
-    var _installBtn = null;
-    var _installPrompt = null;
-    var _PWA_GUIDE_VER = '2026-12-01-v4';  // 每次改代码就升级
+    // 安装引导已在 <body> 顶部同步注入（v5-20261201），这里只做 SW 和事件
 
-    // 清理旧缓存标记（强制所有用户重新看到）
-    try {
-        localStorage.removeItem('_pwaGuideDismissed');
-        localStorage.removeItem('_pwaInstallDismissed');
-    } catch(e){}
-
-    // 任何环境都显示（除了已安装）
-    var _installed = false;
-    try { _installed = !!localStorage.getItem('_pwaInstalled_' + _PWA_GUIDE_VER); } catch(e){}
-    if (!_installed) {
-        // 不要等 load 事件，DOM ready 就开始倒计时
-        var _start = function(){ setTimeout(_showInstallBtn, 4500); };
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', _start);
-        } else {
-            _start();
-        }
-    }
-
-    function _isIOS(){ return /iPhone|iPad|iPod/.test(navigator.userAgent); }
-    function _isAndroid(){ return /Android/.test(navigator.userAgent); }
-    function _isInAppBrowser(){
-        var ua = navigator.userAgent;
-        return /MicroMessenger|WeiXin|QQ|Alipay|MiniProgram/.test(ua);
-    }
-
-    function _showInstallBtn(){
-        if (_installBtn) return;
-        var isIOS = _isIOS();
-        var isAndroid = _isAndroid();
-        var isInApp = _isInAppBrowser();
-
-        var mainText, subText;
-        if (isInApp) {
-            mainText = '📲 请在浏览器中打开';
-            subText = '点右上角…选择「在浏览器打开」后安装';
-        } else if (isIOS) {
-            mainText = '📲 添加到主屏幕';
-            subText = '像原生App一样使用家肴记';
-        } else if (isAndroid) {
-            mainText = '📲 点击安装到桌面';
-            subText = '像原生App一样使用家肴记';
-        } else {
-            mainText = '📲 安装到桌面';
-            subText = '离线也能使用家肴记';
-        }
-
-        _installBtn = document.createElement('div');
-        _installBtn.id = 'pwaInstallBtn';
-        // 内联完整 HTML，避免依赖任何外部样式
-        _installBtn.style.cssText = 'position:fixed;bottom:64px;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:320px;width:calc(100% - 32px);background:rgba(255,255,255,0.98);border:1px solid #FED7AA;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,0.18);padding:12px 14px;display:flex;align-items:center;gap:10px;font-family:system-ui,-apple-system,sans-serif;animation:pwaSlideUp .3s ease-out;';
-        _installBtn.innerHTML =
-            '<img src="/images/pwa-192.png?v=2" style="width:44px;height:44px;border-radius:10px;flex-shrink:0;display:block;">'
-            + '<div style="flex:1;min-width:0;">'
-            + '<div style="font-size:13px;font-weight:700;color:#9A3412;line-height:1.3;">家肴记 ' + mainText + '</div>'
-            + '<div style="font-size:11px;color:#78350F;margin-top:2px;line-height:1.3;">' + subText + '</div>'
-            + '</div>'
-            + '<button onclick="window.__pwaInstallNow()" style="flex-shrink:0;background:#EA580C;color:#fff;border:none;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">安装</button>'
-            + '<button onclick="event.stopPropagation();var b=document.getElementById(\'pwaInstallBtn\');if(b)b.remove();try{localStorage.setItem(\'_pwaGuideDismissed\',\'' + _PWA_GUIDE_VER + '\')}catch(e){}" style="position:absolute;top:4px;right:6px;background:none;border:none;color:#9CA3AF;font-size:14px;cursor:pointer;padding:2px;line-height:1;">✕</button>';
-
-        // 加动画 style（幂等）
-        if (!document.getElementById('pwaAnim')) {
-            var s = document.createElement('style');
-            s.id = 'pwaAnim';
-            s.textContent = '@keyframes pwaSlideUp{from{opacity:0;transform:translateX(-50%) translateY(20px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}';
-            document.head.appendChild(s);
-        }
-        document.body.appendChild(_installBtn);
-        console.log('[PWA Guide] card shown (ver=' + _PWA_GUIDE_VER + ')');
-    }
-
-    function _hideInstallBtn(){
-        if (_installBtn) { _installBtn.remove(); _installBtn = null; }
-    }
-
-    window.__pwaInstallNow = function(){
-        if (_installPrompt) {
-            _installPrompt.prompt();
-            _installPrompt.userChoice.then(function(choice){
-                console.log('[PWA] user choice:', choice.outcome);
-                _installPrompt = null;
-                if (choice.outcome === 'accepted') {
-                    _hideInstallBtn();
-                    try { localStorage.setItem('_pwaInstalled_' + _PWA_GUIDE_VER, '1'); } catch(e){}
-                }
-            });
-        } else if (_isIOS()) {
-            alert('📲 安装步骤：\n\n1. 点击 Safari 底部的⎙分享按钮\n2. 向上滑动找到「添加到主屏幕」\n3. 点「添加」即可在桌面使用家肴记');
-        } else if (_isInAppBrowser()) {
-            alert('📲 请先在浏览器中打开本页：\n\n点击右上角 … → 选择「在浏览器中打开」\n\n然后再点安装按钮');
-        } else {
-            alert('📲 在浏览器菜单里选择「安装应用」或「添加到主屏幕」即可');
-        }
-    };
-
-    // Chrome Android 触发系统安装事件（存起来给点按钮时用）
+    // Chrome Android 安装事件（存起来给顶部引导的安装按钮用）
     window.addEventListener('beforeinstallprompt', function(e){
         e.preventDefault();
-        _installPrompt = e;
+        window.__pwaInstallPrompt = e;
         console.log('[PWA] beforeinstallprompt fired');
     });
     window.addEventListener('appinstalled', function(){
         console.log('[PWA] App installed');
-        _hideInstallBtn();
-        try { localStorage.setItem('_pwaInstalled_' + _PWA_GUIDE_VER, '1'); } catch(e){}
+        try {
+            var r = document.getElementById('pwaGuideRoot'); if (r) r.remove();
+            localStorage.setItem('_pwaInstalled_v5-20261201', '1');
+        } catch(e){}
     });
-})();
 
-// ========== Part B: Service Worker（独立，不影响上面的引导） ==========
-(function(){
+    // SW 注册（清旧缓存 + 注册新版）
     if (!('serviceWorker' in navigator)) return;
     window.addEventListener('load', function(){
-        // 先卸载旧 SW（如果版本不同），清掉旧缓存
         navigator.serviceWorker.getRegistrations().then(function(regs){
-            regs.forEach(function(r){
-                if (r.scope && r.scope.includes(location.hostname)) {
-                    console.log('[PWA] Unregistering old SW:', r.scope);
-                    r.unregister();
-                }
-            });
+            regs.forEach(function(r){ r.unregister(); });
         });
-        // 清旧缓存
         if ('caches' in window) {
-            caches.keys().then(function(keys){
-                keys.forEach(function(k){
-                    if (k !== 'jiayaoji-v1') caches.delete(k);
-                });
-            });
+            caches.keys().then(function(keys){ keys.forEach(function(k){ caches.delete(k); }); });
         }
-        // 注册新版 SW
         setTimeout(function(){
             navigator.serviceWorker.register('/service-worker.js?v=' + Date.now(), { scope: '/' })
-                .then(function(reg){ console.log('[PWA] SW registered, scope:', reg.scope); })
-                .catch(function(err){ console.warn('[PWA] SW register failed:', err.message); });
+                .then(function(r){ console.log('[PWA] SW registered:', r.scope); })
+                .catch(function(e){ console.warn('[PWA] SW fail:', e.message); });
         }, 500);
     });
 })();
