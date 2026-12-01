@@ -4078,6 +4078,15 @@
         .md-body a { color: #EA580C; text-decoration: underline; }
     </style>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <!-- V710u-fix18: pdf.js — 扫描版 PDF 前端转图片再走 OCR -->
+    <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/build/pdf.min.js"></script>
+    <script>
+        if (window['pdfjsLib']) {
+            // 设置 worker（CDN 方式）
+            window['pdfjsLib'].GlobalWorkerOptions.workerSrc =
+                'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/build/pdf.worker.min.js';
+        }
+    </script>
     <script>
         /* V214: CDN 不可达（内网/WebView 拦截）时改用本地副本兜底，保证 Markdown 正常渲染 */
         if (!window.marked) {
@@ -59062,19 +59071,41 @@ function _fhScanFileChosen(input) {
                         if (j && j.ok) {
                             _fhScanState.mergedText += (_fhScanState.mergedText ? '\n\n' : '') + (j.content || '');
                             if (!_fhScanState.articleTitle) _fhScanState.articleTitle = j.title || '';
+                        } else if (j && j.is_scanned) {
+                            // V710u-fix18: 扫描版 PDF — pypdf 提取不到字 → 前端 pdf.js 转图片 → OCR
+                            _fhScanUpdateProgress('📄 扫描版 PDF 检测到，正在转图片...');
+                            _fhScanPdfToImages(file, idx, function(imgDataUrls, errMsg) {
+                                if (errMsg) {
+                                    showToast && showToast(errMsg);
+                                    pending--;
+                                    if (pending <= 0) { _fhScanOpenOverlay(); _fhScanRender(); }
+                                    return;
+                                }
+                                imgDataUrls.forEach(function(imgData, pi) {
+                                    _fhScanState.items.push({ img: imgData, text: '', err: '', idx: idx * 1000 + pi });
+                                });
+                                pending--;
+                                if (pending <= 0) {
+                                    _fhScanState.items.sort(function(a, b) { return a.idx - b.idx; });
+                                    _fhScanOpenOverlay();
+                                    _fhScanUpdateProgress('📄 PDF 已转 ' + imgDataUrls.length + ' 张图片，正在 OCR...');
+                                    _fhScanRunOcr();
+                                }
+                            });
+                            return;  // 提前 return，不走下面的 pending--
                         } else {
-                            showToast && showToast('Word 解析失败: ' + ((j && j.error) || ''));
+                            showToast && showToast('解析失败: ' + ((j && j.error) || ''));
                         }
                         pending--;
                         if (pending <= 0) {
                             _fhScanState.items.push({ img: '', text: '', err: '', idx: 0, fileName: file.name, isText: true });
                             _fhScanOpenOverlay();
-                            _fhScanUpdateProgress('✅ Word 导入完成');
+                            _fhScanUpdateProgress('✅ 文件导入完成');
                             _fhScanRender();
                         }
                     })
                     .catch(function() {
-                        showToast && showToast('网络错误，无法解析 Word');
+                        showToast && showToast('网络错误，无法解析文件');
                         pending--;
                     });
             } else {
@@ -59084,6 +59115,61 @@ function _fhScanFileChosen(input) {
         })(files[i], i);
     }
 }
+
+// V710u-fix18: 扫描版 PDF —— 前端 pdf.js 逐页渲染为图片（dataURL），再走已有图片 OCR 流程
+function _fhScanPdfToImages(file, fileIdx, callback) {
+    if (!window['pdfjsLib']) {
+        callback(null, 'pdf.js 未加载，请刷新页面');
+        return;
+    }
+    var reader = new FileReader();
+    reader.onload = function() {
+        var typedArray = new Uint8Array(reader.result);
+        window['pdfjsLib'].getDocument({ data: typedArray }).promise
+            .then(function(pdf) {
+                var numPages = pdf.numPages;
+                var imgs = [];
+                var renderNext = function(pageNum) {
+                    if (pageNum > numPages) {
+                        callback(imgs, null);
+                        return;
+                    }
+                    pdf.getPage(pageNum).then(function(page) {
+                        // 放大 2x 让 OCR 更清晰（扫描版通常 72dpi，144dpi OCR 识别率显著提升）
+                        var viewport = page.getViewport({ scale: 2.0 });
+                        var canvas = document.createElement('canvas');
+                        canvas.width = viewport.width;
+                        canvas.height = viewport.height;
+                        var ctx = canvas.getContext('2d');
+                        var renderTask = page.render({ canvasContext: ctx, viewport: viewport });
+                        renderTask.promise.then(function() {
+                            try {
+                                var dataUrl = canvas.toDataURL('image/png');
+                                imgs.push(dataUrl);
+                            } catch(e) { console.warn('canvas toDataURL fail page ' + pageNum, e); }
+                            // 及时释放 canvas
+                            canvas.width = 0; canvas.height = 0;
+                            renderNext(pageNum + 1);
+                        }).catch(function(e) {
+                            console.warn('pdf page render fail ' + pageNum, e);
+                            renderNext(pageNum + 1);
+                        });
+                    }).catch(function(e) {
+                        console.warn('pdf getPage fail ' + pageNum, e);
+                        renderNext(pageNum + 1);
+                    });
+                };
+                renderNext(1);
+            })
+            .catch(function(err) {
+                console.error('pdf.js load fail', err);
+                callback(null, 'PDF 转图片失败：' + (err && err.message ? err.message.substring(0,80) : '未知错误'));
+            });
+    };
+    reader.onerror = function() { callback(null, '文件读取失败'); };
+    reader.readAsArrayBuffer(file);
+}
+
 // V630: 待审分享池条目（sharedPool 中 auditStatus==='pending'）
 function _saPendingPool() {
     var sharedPool = [];
