@@ -92680,23 +92680,68 @@ __runAfterSync(function() {
 <!-- V710q: 视频横幅卡 + 播放器 —— 独立脚本，与主业务隔离（即使此文件加载失败也不影响主 APP） -->
 <script src="js/video-banner.js?v=V710t" onerror="console.warn('[video-banner.js] failed to load — 视频功能跳过')"></script>
 
-<!-- V710t: PWA Service Worker 注册（仅 HTTPS 生效） -->
+<!-- V710t: PWA Service Worker + 安装提示 -->
 <script>
 (function(){
     if (!('serviceWorker' in navigator)) return;
+    var _installPrompt = null;
+    var _installBtn = null;
+
+    // 1) 注册 SW
     window.addEventListener('load', function(){
         navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
-            .then(function(reg){
-                console.log('[PWA] SW registered, scope:', reg.scope);
-            })
-            .catch(function(err){
-                console.warn('[PWA] SW register failed:', err.message);
-            });
-        // 监听更新：新版本 SW 就位后提示用户刷新
-        navigator.serviceWorker.addEventListener('controllerchange', function(){
-            console.log('[PWA] New SW activated, page will refresh');
-        });
+            .then(function(reg){ console.log('[PWA] SW registered, scope:', reg.scope); })
+            .catch(function(err){ console.warn('[PWA] SW register failed:', err.message); });
     });
+
+    // 2) Chrome 触发安装提示时暂存事件，并创建自定义安装按钮
+    window.addEventListener('beforeinstallprompt', function(e){
+        e.preventDefault();
+        _installPrompt = e;
+        console.log('[PWA] beforeinstallprompt fired');
+        // 延迟 3 秒显示（避免挡住首页加载动画）
+        setTimeout(_showInstallBtn, 3000);
+    });
+
+    // 3) 安装完成后隐藏按钮
+    window.addEventListener('appinstalled', function(){
+        console.log('[PWA] App installed');
+        _hideInstallBtn();
+        try { localStorage.setItem('_pwaInstalled', '1'); } catch(e){}
+    });
+
+    function _showInstallBtn(){
+        if (_installBtn) return;
+        if (localStorage.getItem('_pwaInstalled')) return;
+        // 只在首页显示
+        _installBtn = document.createElement('div');
+        _installBtn.id = 'pwaInstallBtn';
+        _installBtn.innerHTML =
+            '<div style="position:fixed;bottom:70px;left:50%;transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:8px;background:linear-gradient(135deg,#EA580C,#F97316);color:#fff;padding:10px 18px;border-radius:999px;box-shadow:0 4px 20px rgba(234,88,12,.4);font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;animation:pwaSlideUp .3s ease-out;" onclick="window.__pwaInstallNow()">'
+            + '📲 点击安装到桌面'
+            + '<span onclick="event.stopPropagation();document.getElementById(\'pwaInstallBtn\').remove()" style="margin-left:4px;font-size:16px;opacity:.7;">✕</span>'
+            + '</div>'
+            + '<style>@keyframes pwaSlideUp{from{opacity:0;transform:translateX(-50%) translateY(20px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}</style>';
+        document.body.appendChild(_installBtn);
+    }
+
+    function _hideInstallBtn(){
+        if (_installBtn) { _installBtn.remove(); _installBtn = null; }
+    }
+
+    window.__pwaInstallNow = function(){
+        if (_installPrompt) {
+            _installPrompt.prompt();
+            _installPrompt.userChoice.then(function(choice){
+                console.log('[PWA] user choice:', choice.outcome);
+                _installPrompt = null;
+                _hideInstallBtn();
+            });
+        } else {
+            // iOS Safari 不支持 beforeinstallprompt，引导用户手动添加
+            alert('请点击浏览器底部的分享按钮 ⎙，然后选择「添加到主屏幕」即可安装 📲');
+        }
+    };
 })();
 </script>
 </body>
