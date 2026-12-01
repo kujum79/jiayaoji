@@ -4093,6 +4093,14 @@
             document.write('<script src="/marked.min.js"><\/script>');
         }
     </script>
+    <!-- V710t: PWA 配置 -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#EA580C" />
+    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="家肴记" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/images/pwa-192.png" />
 </head>
 <body>
 <!-- ====== V195: 演示模式水印（?demo=xxx 时显示，退出即清空演示数据） ====== -->
@@ -92672,5 +92680,24 @@ __runAfterSync(function() {
 <!-- V710q: 视频横幅卡 + 播放器 —— 独立脚本，与主业务隔离（即使此文件加载失败也不影响主 APP） -->
 <script src="js/video-banner.js?v=V710t" onerror="console.warn('[video-banner.js] failed to load — 视频功能跳过')"></script>
 
+<!-- V710t: PWA Service Worker 注册（仅 HTTPS 生效） -->
+<script>
+(function(){
+    if (!('serviceWorker' in navigator)) return;
+    window.addEventListener('load', function(){
+        navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
+            .then(function(reg){
+                console.log('[PWA] SW registered, scope:', reg.scope);
+            })
+            .catch(function(err){
+                console.warn('[PWA] SW register failed:', err.message);
+            });
+        // 监听更新：新版本 SW 就位后提示用户刷新
+        navigator.serviceWorker.addEventListener('controllerchange', function(){
+            console.log('[PWA] New SW activated, page will refresh');
+        });
+    });
+})();
+</script>
 </body>
 </html>
