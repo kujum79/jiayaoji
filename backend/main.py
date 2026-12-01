@@ -3067,6 +3067,30 @@ class LibClassifyRequest(BaseModel):
     text: str
 
 
+# V710u: AI 返回 JSON 时偶尔在字符串值里嵌未转义双引号——宽松兜底
+def _fix_bad_json(s: str) -> dict:
+    """把 JSON 字符串值内部的裸双引号替换为中文引号「」，然后 parse。"""
+    import json as _json
+    out = []
+    i = 0
+    n = len(s)
+    while i < n:
+        if s[i] == '"':
+            j = i + 1
+            while j < n:
+                if s[j] == '\\' and j + 1 < n:
+                    j += 2; continue
+                if s[j] == '"':
+                    break
+                j += 1
+            if j < n:
+                val = s[i+1:j].replace('"', '「」')
+                out.append('"'); out.append(val); out.append('"')
+                i = j + 1; continue
+        out.append(s[i]); i += 1
+    return _json.loads(''.join(out))
+
+
 @app.post("/api/admin/classify-article", include_in_schema=False)
 async def admin_classify_article(req: LibClassifyRequest) -> JSONResponse:
     """V710s: 给一段文字，AI 推荐文库分类 + 标题 + 标签 + 是否需要改写。"""
@@ -3118,10 +3142,24 @@ async def admin_classify_article(req: LibClassifyRequest) -> JSONResponse:
             raw = re.sub(r"^```(?:json)?", "", raw).strip()
             raw = re.sub(r"```$", "", raw).strip()
         m = re.search(r"\{[\s\S]*\}", raw)
-        if m:
-            data = _json.loads(m.group())
-        else:
-            data = _json.loads(raw)
+        if not m:
+            raise ValueError("AI 返回无 JSON 对象")
+        raw_json = m.group()
+        try:
+            data = _json.loads(raw_json)
+        except _json.JSONDecodeError:
+            # V710u-fix8b: AI 偶尔在值里嵌未转义双引号，用宽松解析兜底
+            try:
+                data = _fix_bad_json(raw_json)
+            except Exception:
+                # 最终兜底：只提取已知 key
+                data = {}
+                for key in ["topCategory", "subCategory", "subCategory2", "title", "summary", "tags", "needsRewrite", "rewriteReason"]:
+                    kv = re.search(rf'"{key}"\s*:\s*"?([^",\}}]+)"?', raw_json)
+                    if kv:
+                        data[key] = kv.group(1).strip()
+                if not data.get("topCategory"):
+                    data["topCategory"] = "食方"  # 兜底
         return JSONResponse({"ok": True, "result": data})
     except Exception as exc:
         return JSONResponse({"ok": False, "error": f"AI 分类失败：{str(exc)[:120]}"}, status_code=502)
