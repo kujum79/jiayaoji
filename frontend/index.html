@@ -40559,7 +40559,8 @@ function _fhScanSave() {
             type: 'article',
             title: title.trim(),
             source: '扫描上传',
-            content: s.mergedText.trim(),
+            // V710u-fix14: 优先用中栏精简版（用户精心改过的），左栏原文只作兜底
+            content: (s.refinedText || s.mergedText).trim(),
             summary: summary.trim(),
             attachments: atts,
             categoryId: catIds[0] || topCat,
@@ -40578,12 +40579,37 @@ function _fhScanSave() {
             layer: 'public',
             createdBy: _ctx.id || 'unknown',
             shareScope: 'none',
-            articleType: s.articleType || '',  // disease/food/herbal/article
+            articleType: s.articleType || '',
         };
 
         dietKnowledge.unshift(newItem);
-        saveDietKnowledge();  // 持久化到前端 localStorage 结构
+        saveDietKnowledge();  // 前端 localStorage（立即生效，列表刷新可见）
         logAdminAction('扫描件入库', title.trim());
+
+        // V710u-fix14: 同步调后端持久化到 SQLite（localStorage 会被清理/跨设备不共享）
+        fetch('/api/admin/save-article', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                title: title.trim(),
+                content: (s.refinedText || s.mergedText).trim(),
+                summary: summary.trim(),
+                category: topCat,
+                sub_category: subCat,
+                sub_category2: sub2Cat,
+                tags: tags,
+                structured_data: s.parseDiet ? JSON.stringify(s.parseDiet, null, 2) : '',
+                article_type: s.articleType || '',
+                tips: [],
+            }),
+        }).then(function(r){ return r.json(); })
+          .then(function(j){
+              if (j && j.ok) {
+                  console.log('✅ 后端持久化成功 id=' + j.id);
+              } else {
+                  console.warn('⚠️ 后端保存失败（前端已生效）:', j && j.error);
+              }
+          }).catch(function(e){ console.warn('⚠️ 后端保存网络错误:', e); });
 
         showToast && showToast('✅ 已入库到「' + subCat + '」');
         _fhScanClose();
