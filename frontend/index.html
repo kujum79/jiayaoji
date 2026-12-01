@@ -52281,11 +52281,29 @@ function renderCategoryAllContent(catId, treeData) {
         const isSolar = catId === 'solar';
         const countSource = isDiningOut ? dietKnowledge : filterByVisibility(dietKnowledge);
         const _subAlias = _kbSubAliasSet(catId, sub); // V646: id/名称双兼容
+        // V710u-fix19: leaf alias —— 短名 "温疫" 同时匹配长名 "温病时疫"
+        var _leafShort2Long = {};
+        try {
+            for (var _ln in _LEAF_SHORT) _leafShort2Long[_LEAF_SHORT[_ln]] = _ln;
+        } catch(e) {}
+        var _leafAlias = function(leaf) {
+            var a = [leaf];
+            if (_leafShort2Long[leaf]) a.push(_leafShort2Long[leaf]);  // 短名 → 长名
+            for (var _k2 in _LEAF_SHORT) { if (_LEAF_SHORT[_k2] === leaf) a.push(_k2); }  // 长名 → 短名
+            return a;
+        };
         const leafData = leafItems.map(leaf => {
+            var _la = _leafAlias(leaf);
             const leafCount = countSource.filter(k =>
                 k.mainCategory === catId &&
                 (isSolar ? k.subCategory === leaf : _kbSubMatch(k, _subAlias)) &&
-                (k.title.includes(leaf) || (k.tags && k.tags.includes(leaf)) || (k.ingredient && k.ingredient.includes(leaf)) || k.leafCategory === leaf || (k.cuisine && k.cuisine.includes(leaf)))
+                (
+                    (k.title && _la.some(function(x){ return k.title.indexOf(x) >= 0; })) ||
+                    (k.tags && _la.some(function(x){ return k.tags.indexOf(x) >= 0; })) ||
+                    (k.ingredient && _la.some(function(x){ return k.ingredient.indexOf(x) >= 0; })) ||
+                    (k.leafCategory && _la.some(function(x){ return k.leafCategory === x; })) ||
+                    (k.content && _la.some(function(x){ return k.content.indexOf(x) >= 0; }))
+                )
             ).length;
             return { leaf, leafCount };
         });
@@ -52338,15 +52356,23 @@ function handleCatTagClick(catId, sub, leaf) {
         matched = [...bySub, ...others];
     } else {
         const _subAlias = _kbSubAliasSet(catId, sub); // V646: id/名称双兼容
+        // V710u-fix19: leaf alias —— 短名同时匹配长名（同上）
+        var _leafShort2Long2 = {};
+        try { for (var _l2 in _LEAF_SHORT) _leafShort2Long2[_LEAF_SHORT[_l2]] = _l2; } catch(e) {}
+        var _la2 = [leaf];
+        if (_leafShort2Long2[leaf]) _la2.push(_leafShort2Long2[leaf]);
+        for (var _k3 in _LEAF_SHORT) { if (_LEAF_SHORT[_k3] === leaf) _la2.push(_k3); }
         matched = visFiltered.filter(k =>
             k.mainCategory === catId &&
             _kbSubMatch(k, _subAlias) &&
-            ((k.title && k.title.includes(leaf)) ||
-             (k.tags && k.tags.includes(leaf)) ||
-             (k.ingredient && k.ingredient.includes(leaf)) ||
-             (k.content && k.content.includes(leaf)) ||
-             k.leafCategory === leaf ||
-             (k.cuisine && k.cuisine.includes(leaf)))
+            (
+                (k.title && _la2.some(function(x){ return k.title.indexOf(x) >= 0; })) ||
+                (k.tags && _la2.some(function(x){ return k.tags.indexOf(x) >= 0; })) ||
+                (k.ingredient && _la2.some(function(x){ return k.ingredient.indexOf(x) >= 0; })) ||
+                (k.content && _la2.some(function(x){ return k.content.indexOf(x) >= 0; })) ||
+                (k.leafCategory && _la2.some(function(x){ return k.leafCategory === x; })) ||
+                (k.cuisine && _la2.some(function(x){ return k.cuisine.indexOf(x) >= 0; }))
+            )
         );
     }
 
@@ -56725,7 +56751,9 @@ var DEFAULT_CATEGORY_TREE = [
             { id: '脾胃调理', name: '脾胃调理', order: 1 }, { id: '润肺养阴', name: '润肺养阴', order: 2 },
             { id: '失眠安神', name: '失眠安神', order: 3 }, { id: '养心安神', name: '养心安神', order: 4 },
             { id: '疏肝理气', name: '疏肝理气', order: 5 }, { id: '补肾温阳', name: '补肾温阳', order: 6 },
-            { id: '止咳化痰', name: '止咳化痰', order: 7 }, { id: '解表散寒', name: '解表散寒', order: 8 }
+            { id: '止咳化痰', name: '止咳化痰', order: 7 }, { id: '解表散寒', name: '解表散寒', order: 8 },
+            // V710u-fix19: 新增温病时疫/传染病 leaf —— 痢疾/伤寒/肺结核/乙脑等
+            { id: '温病时疫', name: '温病时疫', order: 9 }, { id: '传染病', name: '传染病', order: 10 }
         ] },
         { id: '慢病调理', name: '慢病调理', type: 'knowledge', order: 3, icon: '💊', children: [
             { id: '糖尿病饮食', name: '糖尿病饮食', order: 1 }, { id: '高血压饮食', name: '高血压饮食', order: 2 },
@@ -56903,6 +56931,8 @@ function _mergeDefaultSubCategories(kc) {
         // 食方-内科
         '脾胃调理':'脾胃调','润肺养阴':'润肺','失眠安神':'失眠','养心安神':'养心',
         '疏肝理气':'疏肝','补肾温阳':'补肾','止咳化痰':'止咳','解表散寒':'解表',
+        // V710u-fix19: 新增 leaf 短名
+        '温病时疫':'温疫','传染病':'传染',
         // 食方-慢病
         '糖尿病饮食':'糖尿病','高血压饮食':'高血压','高血脂饮食':'高血脂',
         '痛风饮食':'痛风','肾病饮食':'肾病','肝病饮食':'肝病',
