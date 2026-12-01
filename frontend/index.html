@@ -16935,87 +16935,65 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
                       .catch(function(e) { console.warn(_tag, '回写失败:', e); });
                 }
             }
+            // V710u-fix20c: 在公共层 merge 之后 → 同步 merge 扫描件
+            // （原来独立 IIFE 异步执行，可能先于公共层 merge 完成 → 被覆盖！）
+            fetch('/api/admin/scan-list?status=all', { method: 'GET', headers: { 'Cache-Control': 'no-store' } })
+                .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                .then(function(data) {
+                    if (!data || !data.ok || !Array.isArray(data.articles)) return;
+                    var scans = data.articles;
+                    var scanItems = scans.map(function(s) {
+                        var pd = null; try { pd = s.structured_data ? JSON.parse(s.structured_data) : null; } catch(e) {}
+                        return {
+                            id: 'scan_' + (s.id || Math.random().toString(36).slice(2)),
+                            type: 'article', title: s.title, source: '扫描上传',
+                            content: s.content || '', summary: s.summary || '',
+                            attachments: pd ? [{ name: '结构化解析.json', data: JSON.stringify(pd, null, 2), createdAt: Date.now() }] : [],
+                            categoryId: s.category || '', subCategoryId: s.sub_category || '',
+                            leafCategoryId: s.sub_category2 || '',
+                            mainCategory: s.category || '', subCategory: s.sub_category || '',
+                            leafCategory: s.sub_category2 || '',
+                            createdAt: new Date(s.created_at || Date.now()).getTime(),
+                            sourceType: 'manual', tags: Array.isArray(s.tags) ? s.tags : [],
+                            articleType: s.article_type || '',
+                            layer: 'public', scope: 'family', visibility: 'family',
+                            createdBy: 'admin', auditStatus: s.review_status || '', shareScope: 'none',
+                        };
+                    });
+                    var _normKey = function(k) {
+                        return String(k.mainCategory || '') + '|' + String(k.subCategory || '') + '|'
+                            + String((k.title || '').replace(/[\t\u00A0\s]+/g, '').trim());
+                    };
+                    var _keyMap = {};
+                    (dietKnowledge || []).forEach(function(k) { _keyMap[_normKey(k)] = k; });
+                    var _leafOverwritten = 0;
+                    scanItems.forEach(function(s) {
+                        var _exist = _keyMap[_normKey(s)];
+                        if (_exist && s.leafCategory && _exist.leafCategory !== s.leafCategory) {
+                            _exist.leafCategory = s.leafCategory;
+                            _exist.leafCategoryId = s.leafCategoryId;
+                            _leafOverwritten++;
+                            console.log('[ScanMerge] 覆盖 leafCategory:', s.title.replace(/[\t\s]+/g,''), '→', s.leafCategory);
+                        }
+                    });
+                    var existingKeys = new Set((dietKnowledge || []).map(_normKey));
+                    var newOnes = scanItems.filter(function(s) { return !existingKeys.has(_normKey(s)); });
+                    if (newOnes.length > 0) {
+                        dietKnowledge = newOnes.concat(dietKnowledge || []);
+                        console.log('[ScanMerge] 后端扫描件 merge 进来', newOnes.length, '条');
+                    }
+                    if (_leafOverwritten > 0 || newOnes.length > 0) {
+                        lsSet('dietKnowledge', JSON.stringify(dietKnowledge));
+                    }
+                    if (newOnes.length === 0 && _leafOverwritten === 0) {
+                        console.log('[ScanMerge] 无新增扫描件');
+                    }
+                })
+                .catch(function(e) { console.log('[ScanMerge] skip:', e.message); });
         })
         .catch(function(e) { console.log(_tag, '后端拉取失败（首次部署正常）:', e.message); });
 })();
 
-// V710u-fix14b: 启动时从后端拉取已保存的扫描件文章 → merge 进 dietKnowledge
-(function __mergeScanUploads() {
-    if (!window.fetch) return;
-    fetch('/api/admin/scan-list?status=all', { method: 'GET', headers: { 'Cache-Control': 'no-store' } })
-        .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .then(function(data) {
-            if (!data || !data.ok || !Array.isArray(data.articles)) return;
-            var scans = data.articles;
-            var _tag = '[ScanMerge]';
-            // 转成 dietKnowledge 条目
-            var scanItems = scans.map(function(s) {
-                var pd = null;
-                try { pd = s.structured_data ? JSON.parse(s.structured_data) : null; } catch(e) {}
-                return {
-                    id: 'scan_' + (s.id || Math.random().toString(36).slice(2)),
-                    type: 'article',
-                    title: s.title,
-                    source: '扫描上传',
-                    content: s.content || '',
-                    summary: s.summary || '',
-                    attachments: pd ? [{ name: '结构化解析.json', data: JSON.stringify(pd, null, 2), createdAt: Date.now() }] : [],
-                    categoryId: s.category || '',
-                    subCategoryId: s.sub_category || '',
-                    leafCategoryId: s.sub_category2 || '',
-                    mainCategory: s.category || '',
-                    subCategory: s.sub_category || '',
-                    leafCategory: s.sub_category2 || '',
-                    createdAt: new Date(s.created_at || Date.now()).getTime(),
-                    sourceType: 'manual',
-                    tags: Array.isArray(s.tags) ? s.tags : [],
-                    articleType: s.article_type || '',
-                    layer: 'public',
-                    scope: 'family',
-                    visibility: 'family',
-                    createdBy: 'admin',
-                    auditStatus: s.review_status || '',
-                    shareScope: 'none',
-                };
-            });
-            // V710u-fix20: 去重 key 先 REPLACE tab/空格（服务器 title 有 "\t" 导致去重失效）
-            var _normKey = function(k) {
-                return String(k.mainCategory || '') + '|' + String(k.subCategory || '') + '|'
-                    + String((k.title || '').replace(/[\t\u00A0\s]+/g, '').trim());
-            };
-            // V710u-fix20b: 无论 newOnes 是否为空，都要用服务器 leafCategory 覆盖本地条目！
-            // （DB 管理员后来手动改了 leafCategory，本地条目还是空的，但去重 key 已匹配 → newOnes=0）
-            var _keyMap = {};
-            (dietKnowledge || []).forEach(function(k) { _keyMap[_normKey(k)] = k; });
-            var _leafOverwritten = 0;
-            scanItems.forEach(function(s) {
-                var _exist = _keyMap[_normKey(s)];
-                if (_exist && s.leafCategory && _exist.leafCategory !== s.leafCategory) {
-                    _exist.leafCategory = s.leafCategory;
-                    _exist.leafCategoryId = s.leafCategoryId;
-                    _leafOverwritten++;
-                    console.log('[ScanMerge] 覆盖 leafCategory:', s.title.replace(/[\t\s]+/g,''), '→', s.leafCategory);
-                }
-            });
-
-            var existingKeys = new Set((dietKnowledge || []).map(_normKey));
-            var newOnes = scanItems.filter(function(s) {
-                return !existingKeys.has(_normKey(s));
-            });
-            if (newOnes.length > 0) {
-                dietKnowledge = newOnes.concat(dietKnowledge || []);
-                console.log(_tag, '后端扫描件 merge 进来', newOnes.length, '条');
-            }
-            if (_leafOverwritten > 0) {
-                try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
-                console.log(_tag, '覆盖了', _leafOverwritten, '条 leafCategory');
-            }
-            if (newOnes.length === 0 && _leafOverwritten === 0) {
-                console.log(_tag, '无新增扫描件');
-            }
-        })
-        .catch(function(e) { console.log('[ScanMerge] skip:', e.message); });
-})();
 // V705: 季节食养整体从食方移到食谱（种子已搬，文章跟着搬）
 (function __migrateShijiToRecipe() {
     try {
