@@ -92680,7 +92680,7 @@ __runAfterSync(function() {
 <!-- V710q: 视频横幅卡 + 播放器 —— 独立脚本，与主业务隔离（即使此文件加载失败也不影响主 APP） -->
 <script src="js/video-banner.js?v=V710t" onerror="console.warn('[video-banner.js] failed to load — 视频功能跳过')"></script>
 
-<!-- V710t: PWA Service Worker + 安装提示 -->
+<!-- V710t: PWA Service Worker + 安装引导（所有浏览器都可见） -->
 <script>
 (function(){
     if (!('serviceWorker' in navigator)) return;
@@ -92694,32 +92694,65 @@ __runAfterSync(function() {
             .catch(function(err){ console.warn('[PWA] SW register failed:', err.message); });
     });
 
-    // 2) Chrome 触发安装提示时暂存事件，并创建自定义安装按钮
+    // 2) 浏览器触发安装提示时暂存事件（Chrome Android）
     window.addEventListener('beforeinstallprompt', function(e){
         e.preventDefault();
         _installPrompt = e;
-        console.log('[PWA] beforeinstallprompt fired');
-        // 延迟 3 秒显示（避免挡住首页加载动画）
-        setTimeout(_showInstallBtn, 3000);
+        console.log('[PWA] beforeinstallprompt fired (Android Chrome)');
     });
 
-    // 3) 安装完成后隐藏按钮
+    // 3) 安装完成后标记
     window.addEventListener('appinstalled', function(){
         console.log('[PWA] App installed');
         _hideInstallBtn();
         try { localStorage.setItem('_pwaInstalled', '1'); } catch(e){}
     });
 
+    // 4) 任何浏览器都显示安装引导（延迟 4 秒等首页加载完）
+    if (!localStorage.getItem('_pwaInstalled')) {
+        setTimeout(_showInstallBtn, 4000);
+    }
+
+    function _isIOS(){ return /iPhone|iPad|iPod/.test(navigator.userAgent); }
+    function _isAndroid(){ return /Android/.test(navigator.userAgent); }
+    function _isInAppBrowser(){
+        var ua = navigator.userAgent;
+        return /MicroMessenger|WeiXin|QQ|Alipay|MiniProgram/.test(ua);
+    }
+
     function _showInstallBtn(){
         if (_installBtn) return;
-        if (localStorage.getItem('_pwaInstalled')) return;
-        // 只在首页显示
+        var ua = navigator.userAgent;
+        var isIOS = _isIOS();
+        var isAndroid = _isAndroid();
+        var isInApp = _isInAppBrowser();
+
+        var mainText, subText;
+        if (isInApp) {
+            mainText = '📲 请在浏览器中打开';
+            subText = '点右上角…选择"在浏览器打开"后安装';
+        } else if (isIOS) {
+            mainText = '📲 点分享·添加到主屏幕';
+            subText = '像原生App一样使用';
+        } else if (isAndroid) {
+            mainText = '📲 点击安装到桌面';
+            subText = '像原生App一样使用';
+        } else {
+            mainText = '📲 安装到桌面';
+            subText = '离线也能使用';
+        }
+
         _installBtn = document.createElement('div');
         _installBtn.id = 'pwaInstallBtn';
         _installBtn.innerHTML =
-            '<div style="position:fixed;bottom:70px;left:50%;transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:8px;background:linear-gradient(135deg,#EA580C,#F97316);color:#fff;padding:10px 18px;border-radius:999px;box-shadow:0 4px 20px rgba(234,88,12,.4);font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;animation:pwaSlideUp .3s ease-out;" onclick="window.__pwaInstallNow()">'
-            + '📲 点击安装到桌面'
-            + '<span onclick="event.stopPropagation();document.getElementById(\'pwaInstallBtn\').remove()" style="margin-left:4px;font-size:16px;opacity:.7;">✕</span>'
+            '<div id="pwaInstallCard" style="position:fixed;bottom:64px;left:50%;transform:translateX(-50%);z-index:9999;max-width:320px;width:calc(100% - 32px);background:rgba(255,255,255,0.98);border:1px solid #FED7AA;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,0.18);padding:12px 14px;display:flex;align-items:center;gap:10px;font-family:inherit;animation:pwaSlideUp .3s ease-out;">'
+            + '<img src="/images/pwa-192.png" style="width:44px;height:44px;border-radius:10px;flex-shrink:0;">'
+            + '<div style="flex:1;min-width:0;">'
+            + '<div style="font-size:13px;font-weight:700;color:#9A3412;">家肴记 ' + mainText + '</div>'
+            + '<div style="font-size:11px;color:#78350F;margin-top:2px;">' + subText + '</div>'
+            + '</div>'
+            + '<button onclick="window.__pwaInstallNow()" style="flex-shrink:0;background:#EA580C;color:#fff;border:none;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">安装</button>'
+            + '<button onclick="event.stopPropagation();document.getElementById(\'pwaInstallBtn\').remove();try{localStorage.setItem(\'_pwaInstallDismissed\',\'1\')}catch(e){}" style="position:absolute;top:4px;right:6px;background:none;border:none;color:#9CA3AF;font-size:14px;cursor:pointer;padding:2px;">✕</button>'
             + '</div>'
             + '<style>@keyframes pwaSlideUp{from{opacity:0;transform:translateX(-50%) translateY(20px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}</style>';
         document.body.appendChild(_installBtn);
@@ -92731,15 +92764,19 @@ __runAfterSync(function() {
 
     window.__pwaInstallNow = function(){
         if (_installPrompt) {
+            // Android Chrome：触发系统安装弹窗
             _installPrompt.prompt();
             _installPrompt.userChoice.then(function(choice){
                 console.log('[PWA] user choice:', choice.outcome);
                 _installPrompt = null;
-                _hideInstallBtn();
+                if (choice.outcome === 'accepted') _hideInstallBtn();
             });
+        } else if (_isIOS()) {
+            alert('📲 安装步骤：\n\n1. 点击浏览器底部的⎙分享按钮\n2. 向上滑动找到「添加到主屏幕」\n3. 点「添加」即可在桌面使用家肴记');
+        } else if (_isInAppBrowser()) {
+            alert('📲 请先在浏览器中打开本页：\n\n点击右上角 … → 选择「在浏览器中打开」\n\n然后再点安装按钮 🚀');
         } else {
-            // iOS Safari 不支持 beforeinstallprompt，引导用户手动添加
-            alert('请点击浏览器底部的分享按钮 ⎙，然后选择「添加到主屏幕」即可安装 📲');
+            alert('📲 在 Chrome 菜单里选择「安装应用」或「添加到主屏幕」即可');
         }
     };
 })();
