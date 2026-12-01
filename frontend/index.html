@@ -40322,38 +40322,63 @@ function _fhScanRender() {
         + '<div id="fhScanStructArea" style="flex:1;overflow-y:auto;padding:10px;">';
 
     if (s.parseDiet && curType === 'disease') {
-        // 已有结构化数据 → 渲染可编辑卡片
-        bodyHtml += '<div style="font-size:13px;font-weight:700;color:#1F2937;margin-bottom:6px;">🦠 ' + escapeHtml(s.parseDiet.disease || '') + '</div>';
-        // 字段摘要（病名标签独立显示在疾病名下方）
-        bodyHtml += '<div style="font-size:11px;color:#6B7280;line-height:1.8;">';
-        if (s.parseDiet.overview) bodyHtml += '📋 <b>概述:</b> ' + escapeHtml(s.parseDiet.overview.slice(0, 120)) + '...<br>';
-        if (s.parseDiet.principles) bodyHtml += '🥣 <b>饮食原则:</b> ' + escapeHtml(s.parseDiet.principles.slice(0, 120)) + '...<br>';
-        bodyHtml += '</div>';
-        // 食疗方卡片列表
-        var recipes = s.parseDiet.recipes || [];
-        bodyHtml += '<div style="margin-top:10px;font-size:12px;font-weight:700;color:#1F2937;">🍲 食疗选方 (' + recipes.length + ' 个)</div>';
+        var pd = s.parseDiet;
+        // ① 疾病名（可编辑 input）
+        bodyHtml += '<div style="margin-bottom:8px;">'
+            + '<input data-diet-key="disease" oninput="_fhDietOnFieldChange(this)" value="' + escapeAttr(pd.disease || '') + '" placeholder="疾病名称" style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:6px 10px;font-size:14px;font-weight:700;color:#1F2937;background:white;">'
+            + '</div>';
+        // ② 概述 + 饮食原则（可编辑 textarea）
+        bodyHtml += '<div style="margin-bottom:8px;">'
+            + '<div style="font-size:10px;color:#6B7280;font-weight:600;margin-bottom:2px;">📋 概述</div>'
+            + '<textarea data-diet-key="overview" oninput="_fhDietOnFieldChange(this)" placeholder="疾病概述..." style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:6px 8px;font-size:11px;line-height:1.6;color:#374151;background:white;resize:none;height:60px;box-sizing:border-box;">' + escapeHtml(pd.overview || '') + '</textarea>'
+            + '</div>';
+        bodyHtml += '<div style="margin-bottom:10px;">'
+            + '<div style="font-size:10px;color:#6B7280;font-weight:600;margin-bottom:2px;">🥣 饮食原则</div>'
+            + '<textarea data-diet-key="principles" oninput="_fhDietOnFieldChange(this)" placeholder="饮食原则..." style="width:100%;border:1px solid #E5E7EB;border-radius:6px;padding:6px 8px;font-size:11px;line-height:1.6;color:#374151;background:white;resize:none;height:60px;box-sizing:border-box;">' + escapeHtml(pd.principles || '') + '</textarea>'
+            + '</div>';
+        // ③ 食疗选方卡片列表（全部可编辑 + 增删）
+        var recipes = pd.recipes || [];
+        bodyHtml += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+            + '<div style="font-size:12px;font-weight:700;color:#1F2937;">🍲 食疗选方 (' + recipes.length + ')</div>'
+            + '<button onclick="_fhDietAddRecipe()" style="font-size:10px;padding:3px 8px;background:#FEF3C7;border:1px solid #FCD34D;border-radius:4px;color:#92400E;cursor:pointer;">+ 新增</button>'
+            + '</div>';
         recipes.forEach(function(r, i) {
-            bodyHtml += '<div style="background:white;border:1px solid #E5E7EB;border-radius:8px;padding:8px;margin-top:6px;font-size:11px;">'
-                + '<div style="font-weight:700;color:#C2410C;margin-bottom:4px;">' + (i+1) + '. ' + escapeHtml(r.name || '') + '</div>'
-                + '<div style="color:#6B7280;line-height:1.6;"><b>食材:</b> ' + escapeHtml(r.ingredients || '') + '</div>'
-                + '<div style="color:#6B7280;line-height:1.6;"><b>做法:</b> ' + escapeHtml(r.method || '') + '</div>'
-                + '<div style="color:#6B7280;line-height:1.6;"><b>适用:</b> ' + escapeHtml(r.symptoms || '') + '</div>'
+            bodyHtml += '<div style="background:white;border:1px solid #E5E7EB;border-radius:8px;padding:8px;margin-bottom:6px;">'
+                + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">'
+                + '<span style="font-size:11px;font-weight:700;color:#C2410C;">📌 方 ' + (i+1) + '</span>'
+                + '<button onclick="_fhDietRemoveRecipe(' + i + ')" style="font-size:10px;color:#DC2626;background:none;border:none;cursor:pointer;">✕ 删除</button>'
+                + '</div>'
+                + '<input data-rk="name" oninput="_fhDietRecipeOnChange(this,' + i + ')" value="' + escapeAttr(r.name || '') + '" placeholder="食方名称" style="width:100%;border:1px solid #FED7AA;border-radius:4px;padding:4px 6px;font-size:12px;font-weight:600;color:#78350F;background:#FFFBEB;margin-bottom:3px;box-sizing:border-box;">'
+                + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:3px;">'
+                + '<textarea data-rk="ingredients" oninput="_fhDietRecipeOnChange(this,' + i + ')" placeholder="食材用量" style="border:1px solid #E5E7EB;border-radius:4px;padding:3px 5px;font-size:10px;color:#374151;background:#FAFAFA;resize:none;height:36px;box-sizing:border-box;">' + escapeHtml(r.ingredients || '') + '</textarea>'
+                + '<textarea data-rk="method" oninput="_fhDietRecipeOnChange(this,' + i + ')" placeholder="制作方法" style="border:1px solid #E5E7EB;border-radius:4px;padding:3px 5px;font-size:10px;color:#374151;background:#FAFAFA;resize:none;height:36px;box-sizing:border-box;">' + escapeHtml(r.method || '') + '</textarea>'
+                + '</div>'
+                + '<input data-rk="symptoms" oninput="_fhDietRecipeOnChange(this,' + i + ')" value="' + escapeAttr(r.symptoms || '') + '" placeholder="适用症状" style="width:100%;border:1px solid #E5E7EB;border-radius:4px;padding:3px 6px;font-size:10px;color:#374151;background:#FAFAFA;margin-top:3px;box-sizing:border-box;">'
                 + '</div>';
         });
-        // V710u-fix7: 多维标签区移到右栏底部（所有 4 类标签）
-        var tags = s.parseDiet.tags || {};
-        function _tagRow(label, list, bg, fg) {
-            if (!list || !list.length) return '';
-            return '<div style="font-size:10px;margin-top:8px;padding:6px 8px;background:white;border-radius:5px;border:1px solid #E5E7EB;">'
-                + '<span style="color:#6B7280;font-weight:600;margin-right:6px;">' + label + ':</span>'
-                + list.map(function(t){ return '<span style="background:' + bg + ';color:' + fg + ';padding:1px 6px;border-radius:4px;margin-right:3px;font-size:10px;">#' + escapeHtml(t) + '</span>'; }).join(' ')
+        // ④ 多维标签（可编辑：显示已有 + 新输入框 + 增删）
+        var tags = pd.tags || {};
+        function _tagEditRow(tk, label, bg, fg) {
+            var list = tags[tk] || [];
+            var addFn = '_fhDietAddTag(\'' + tk + '\', this.value)';
+            return '<div style="margin-top:6px;padding:5px 8px;background:white;border-radius:5px;border:1px solid #E5E7EB;">'
+                + '<div style="font-size:10px;color:#6B7280;font-weight:600;margin-bottom:3px;">' + label + '</div>'
+                + '<div style="display:flex;flex-wrap:wrap;gap:3px;margin-bottom:3px;">'
+                + list.map(function(t, i){
+                    return '<span style="background:' + bg + ';color:' + fg + ';padding:1px 5px;border-radius:3px;font-size:10px;display:inline-flex;align-items:center;gap:2px;">'
+                        + '#' + escapeHtml(t)
+                        + '<button onclick="_fhDietRemoveTag(\'' + tk + '\',\'' + escapeAttr(t) + '\')" style="background:none;border:none;color:' + fg + ';cursor:pointer;font-size:9px;padding:0;">✕</button>'
+                        + '</span>';
+                }).join(' ')
+                + '</div>'
+                + '<input placeholder="回车添加标签" onkeydown="if(event.key===\'Enter\'){' + addFn + ';this.value=\'\';}" style="width:100%;border:1px dashed #D1D5DB;border-radius:4px;padding:2px 5px;font-size:10px;color:#6B7280;box-sizing:border-box;">'
                 + '</div>';
         }
-        bodyHtml += '<div style="margin-top:14px;border-top:1px dashed #E5E7EB;padding-top:10px;">';
-        bodyHtml += '<div style="font-size:11px;font-weight:700;color:#1F2937;margin-bottom:6px;">🏷️ 多维标签</div>';
-        bodyHtml += _tagRow('病名', tags.disease, '#E0E7FF', '#3730A3');
-        bodyHtml += _tagRow('症状', tags.symptom, '#FEE2E2', '#B91C1C');
-        bodyHtml += _tagRow('饮食原则', tags.principle, '#DBEAFE', '#1E40AF');
+        bodyHtml += '<div style="margin-top:12px;border-top:1px dashed #E5E7EB;padding-top:8px;">';
+        bodyHtml += '<div style="font-size:11px;font-weight:700;color:#1F2937;margin-bottom:4px;">🏷️ 多维标签</div>';
+        bodyHtml += _tagEditRow('disease', '病名', '#E0E7FF', '#3730A3');
+        bodyHtml += _tagEditRow('symptom', '症状', '#FEE2E2', '#B91C1C');
+        bodyHtml += _tagEditRow('principle', '饮食原则', '#DBEAFE', '#1E40AF');
         bodyHtml += '</div>';
     } else {
         bodyHtml += '<div style="text-align:center;padding:40px 10px;color:#9CA3AF;font-size:12px;">'
