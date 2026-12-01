@@ -40710,12 +40710,17 @@ async function _fhScanCopyEdit() {
         var j = await resp.json();
         if (j && j.ok) {
             _fhScanState.mergedText = j.text;
-            // V710u-fix7: 存 diff，render 时高亮修改处
             _fhScanState.editDiff = j.diff || [];
             _fhScanState.editDiffOrig = j.original || text;
             _fhScanState.editDiffCount = j.change_count || 0;
-            showToast && showToast('✅ 纠错完成 · ' + (_fhScanState.editDiffCount || 0) + ' 处修改');
-            _fhScanUpdateProgress('纠错完成，已高亮 ' + (_fhScanState.editDiffCount || 0) + ' 处 ✅');
+            if (j.degraded) {
+                // V710u-fix15: AI 限流降级——黄色提示条，不红牌
+                showToast && showToast('⚠️ AI 暂时繁忙，已保留原文（稍后可重试）', 'warning');
+                _fhScanUpdateProgress('⚠️ AI 限流降级：原文未改，稍后可重试纠错');
+            } else {
+                showToast && showToast('✅ 纠错完成 · ' + (_fhScanState.editDiffCount || 0) + ' 处修改');
+                _fhScanUpdateProgress('纠错完成，已高亮 ' + (_fhScanState.editDiffCount || 0) + ' 处 ✅');
+            }
         } else {
             showToast && showToast((j && j.error) || '纠错失败');
             _fhScanUpdateProgress('纠错失败');

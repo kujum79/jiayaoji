@@ -3317,7 +3317,16 @@ async def admin_copyedit(req: LibCopyEditRequest) -> JSONResponse:
             "change_count": len(changes),
         })
     except Exception as exc:
-        return JSONResponse({"ok": False, "error": f"纠错失败：{str(exc)[:120]}"}, status_code=502)
+        # V710u-fix15: AI 限流/失败时降级返回原文（HTTP 200 + degraded=True）
+        return JSONResponse({
+            "ok": True,
+            "text": text,
+            "original": text,
+            "diff": [],
+            "change_count": 0,
+            "degraded": True,
+            "warning": f"AI 暂时繁忙（{str(exc)[:60]}），已保留原文。可稍后重试或直接精简。",
+        })
 
 
 class LibParseDietRequest(BaseModel):
