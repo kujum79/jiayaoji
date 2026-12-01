@@ -1,7 +1,7 @@
 /* 家肴记 PWA Service Worker
  * 策略：Cache First（离线可用，网络新鲜时自动更新）
  */
-const CACHE_NAME = 'jiayaoji-v1';
+const CACHE_NAME = 'jiayaoji-v2';
 const ASSETS = [
     '/',
     '/app',
