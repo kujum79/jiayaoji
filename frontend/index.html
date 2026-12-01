@@ -16983,26 +16983,34 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
                 return String(k.mainCategory || '') + '|' + String(k.subCategory || '') + '|'
                     + String((k.title || '').replace(/[\t\u00A0\s]+/g, '').trim());
             };
+            // V710u-fix20b: 无论 newOnes 是否为空，都要用服务器 leafCategory 覆盖本地条目！
+            // （DB 管理员后来手动改了 leafCategory，本地条目还是空的，但去重 key 已匹配 → newOnes=0）
+            var _keyMap = {};
+            (dietKnowledge || []).forEach(function(k) { _keyMap[_normKey(k)] = k; });
+            var _leafOverwritten = 0;
+            scanItems.forEach(function(s) {
+                var _exist = _keyMap[_normKey(s)];
+                if (_exist && s.leafCategory && _exist.leafCategory !== s.leafCategory) {
+                    _exist.leafCategory = s.leafCategory;
+                    _exist.leafCategoryId = s.leafCategoryId;
+                    _leafOverwritten++;
+                    console.log('[ScanMerge] 覆盖 leafCategory:', s.title.replace(/[\t\s]+/g,''), '→', s.leafCategory);
+                }
+            });
+
             var existingKeys = new Set((dietKnowledge || []).map(_normKey));
             var newOnes = scanItems.filter(function(s) {
                 return !existingKeys.has(_normKey(s));
             });
             if (newOnes.length > 0) {
-                // V710u-fix20: 服务器 merge 后再扫一遍，用服务器 leafCategory 覆盖本地同 key 条目的空 leafCategory
-                var _keyMap = {};
-                dietKnowledge.forEach(function(k) { _keyMap[_normKey(k)] = k; });
-                newOnes.forEach(function(s) {
-                    var _exist = _keyMap[_normKey(s)];
-                    if (_exist && s.leafCategory && !_exist.leafCategory) {
-                        _exist.leafCategory = s.leafCategory;
-                        _exist.leafCategoryId = s.leafCategoryId;
-                        console.log('[ScanMerge] 覆盖 leafCategory:', s.title, '→', s.leafCategory);
-                    }
-                });
                 dietKnowledge = newOnes.concat(dietKnowledge || []);
-                try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
                 console.log(_tag, '后端扫描件 merge 进来', newOnes.length, '条');
-            } else {
+            }
+            if (_leafOverwritten > 0) {
+                try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
+                console.log(_tag, '覆盖了', _leafOverwritten, '条 leafCategory');
+            }
+            if (newOnes.length === 0 && _leafOverwritten === 0) {
                 console.log(_tag, '无新增扫描件');
             }
         })
