@@ -16978,14 +16978,27 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
                     shareScope: 'none',
                 };
             });
-            // 去重：已有的不覆盖（保存瞬间前端已 unshift 了）
-            var existingKeys = new Set((dietKnowledge || []).map(function(k) {
-                return String(k.mainCategory || '') + '|' + String(k.subCategory || '') + '|' + String(k.title || '');
-            }));
+            // V710u-fix20: 去重 key 先 REPLACE tab/空格（服务器 title 有 "\t" 导致去重失效）
+            var _normKey = function(k) {
+                return String(k.mainCategory || '') + '|' + String(k.subCategory || '') + '|'
+                    + String((k.title || '').replace(/[\t\u00A0\s]+/g, '').trim());
+            };
+            var existingKeys = new Set((dietKnowledge || []).map(_normKey));
             var newOnes = scanItems.filter(function(s) {
-                return !existingKeys.has(String(s.mainCategory || '') + '|' + String(s.subCategory || '') + '|' + String(s.title || ''));
+                return !existingKeys.has(_normKey(s));
             });
             if (newOnes.length > 0) {
+                // V710u-fix20: 服务器 merge 后再扫一遍，用服务器 leafCategory 覆盖本地同 key 条目的空 leafCategory
+                var _keyMap = {};
+                dietKnowledge.forEach(function(k) { _keyMap[_normKey(k)] = k; });
+                newOnes.forEach(function(s) {
+                    var _exist = _keyMap[_normKey(s)];
+                    if (_exist && s.leafCategory && !_exist.leafCategory) {
+                        _exist.leafCategory = s.leafCategory;
+                        _exist.leafCategoryId = s.leafCategoryId;
+                        console.log('[ScanMerge] 覆盖 leafCategory:', s.title, '→', s.leafCategory);
+                    }
+                });
                 dietKnowledge = newOnes.concat(dietKnowledge || []);
                 try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
                 console.log(_tag, '后端扫描件 merge 进来', newOnes.length, '条');
