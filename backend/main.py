@@ -3491,14 +3491,19 @@ async def admin_save_article(req: LibSaveRequest) -> JSONResponse:
 
 @app.get("/api/admin/scan-list", include_in_schema=False)
 async def admin_scan_list(status: str = "pending") -> JSONResponse:
-    """V710s: 返回扫描件待审列表。"""
+    """V710s: 返回扫描件待审/全部列表。status=pending|all。"""
     import json as _json
     try:
         with _fh_scan_db() as conn:
-            rows = conn.execute(
-                "SELECT * FROM food_hall_scan_uploads WHERE COALESCE(review_status,'pending')=? ORDER BY created_at DESC LIMIT 50",
-                (status,),
-            ).fetchall()
+            if status == "all":
+                rows = conn.execute(
+                    "SELECT * FROM food_hall_scan_uploads ORDER BY created_at DESC LIMIT 200",
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM food_hall_scan_uploads WHERE COALESCE(review_status,'pending')=? ORDER BY created_at DESC LIMIT 50",
+                    (status,),
+                ).fetchall()
         out = []
         for r in rows:
             d = dict(r)

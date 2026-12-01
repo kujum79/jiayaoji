@@ -16929,6 +16929,63 @@ if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.leng
         })
         .catch(function(e) { console.log(_tag, '后端拉取失败（首次部署正常）:', e.message); });
 })();
+
+// V710u-fix14b: 启动时从后端拉取已保存的扫描件文章 → merge 进 dietKnowledge
+(function __mergeScanUploads() {
+    if (!window.fetch) return;
+    fetch('/api/admin/scan-list?status=all', { method: 'GET', headers: { 'Cache-Control': 'no-store' } })
+        .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function(data) {
+            if (!data || !data.ok || !Array.isArray(data.articles)) return;
+            var scans = data.articles;
+            var _tag = '[ScanMerge]';
+            // 转成 dietKnowledge 条目
+            var scanItems = scans.map(function(s) {
+                var pd = null;
+                try { pd = s.structured_data ? JSON.parse(s.structured_data) : null; } catch(e) {}
+                return {
+                    id: 'scan_' + (s.id || Math.random().toString(36).slice(2)),
+                    type: 'article',
+                    title: s.title,
+                    source: '扫描上传',
+                    content: s.content || '',
+                    summary: s.summary || '',
+                    attachments: pd ? [{ name: '结构化解析.json', data: JSON.stringify(pd, null, 2), createdAt: Date.now() }] : [],
+                    categoryId: s.category || '',
+                    subCategoryId: s.sub_category || '',
+                    leafCategoryId: s.sub_category2 || '',
+                    mainCategory: s.category || '',
+                    subCategory: s.sub_category || '',
+                    leafCategory: s.sub_category2 || '',
+                    createdAt: new Date(s.created_at || Date.now()).getTime(),
+                    sourceType: 'manual',
+                    tags: Array.isArray(s.tags) ? s.tags : [],
+                    articleType: s.article_type || '',
+                    layer: 'public',
+                    scope: 'family',
+                    visibility: 'family',
+                    createdBy: 'admin',
+                    auditStatus: s.review_status || '',
+                    shareScope: 'none',
+                };
+            });
+            // 去重：已有的不覆盖（保存瞬间前端已 unshift 了）
+            var existingKeys = new Set((dietKnowledge || []).map(function(k) {
+                return String(k.mainCategory || '') + '|' + String(k.subCategory || '') + '|' + String(k.title || '');
+            }));
+            var newOnes = scanItems.filter(function(s) {
+                return !existingKeys.has(String(s.mainCategory || '') + '|' + String(s.subCategory || '') + '|' + String(s.title || ''));
+            });
+            if (newOnes.length > 0) {
+                dietKnowledge = newOnes.concat(dietKnowledge || []);
+                try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
+                console.log(_tag, '后端扫描件 merge 进来', newOnes.length, '条');
+            } else {
+                console.log(_tag, '无新增扫描件');
+            }
+        })
+        .catch(function(e) { console.log('[ScanMerge] skip:', e.message); });
+})();
 // V705: 季节食养整体从食方移到食谱（种子已搬，文章跟着搬）
 (function __migrateShijiToRecipe() {
     try {
