@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710ap-20261202-顶栏右对齐与食养管家齐平(padding统一为0)';
+        var APP_VER = 'V710aq-20261202-登录态持久化：Supabase session过期不清本地登录，始终自动进入首页';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -92735,6 +92735,9 @@ __runAfterSync(function() {
 })();
 
 // ====== 登录系统初始化：页面加载完成后判断登录状态 ======
+// V710aq: 核心修复——Supabase access_token 默认1小时过期，过期后不能 clearLogin() 把本地家庭信息也清了
+// 改成：即使 Supabase session 失效，只要本地 jj_login_user + jj_login_family 还在，就直接进主界面
+// 云端读写时 _sbEnsureAuth() 会自动用 refresh_token 续期，续不了也只是云端同步暂时不可用，本地浏览完全不受影响
 (function initAuth() {
     function start() {
         // 记录启动时的家庭命名空间：登录后若家庭未变化则无需整页重载（弱网下重载易中断导致"退回登录页"）
@@ -92757,14 +92760,36 @@ __runAfterSync(function() {
         if (window.__demoMode) { showAppRoot(); return; }
         // 家庭快捷登录会话（无 Supabase 会话）：直接按已存储的家庭码进入主界面
         if (u.familySession) { showAppRoot(); return; }
-        // 已登录过，检查是否仍有有效 supabase 会话 + 家庭归属
+        // V710aq 核心修复：
+        // 只要本地有登录用户 + 家庭码，就先进主界面，不要等 Supabase session 检查
+        // Supabase session 失效的事交给 _sbEnsureAuth() 按需续期
+        var fam = getLoginFamily();
+        var fid = (typeof getFamilyId === 'function') ? getFamilyId() : '';
+        if (fam && fam.name && fid) {
+            // 本地家庭信息完整 → 直接进，异步后台尝试恢复 Supabase 会话
+            showAppRoot();
+            // 后台异步尝试恢复 Supabase session（不阻塞界面）
+            if (sb) {
+                sb.auth.getSession().then(function(s) {
+                    if (s && s.data && s.data.session) {
+                        afterLoginCheck();  // session 有效 → 补全云端家庭信息
+                    } else {
+                        // session 失效不影响本地！下次云端读写时 _sbEnsureAuth() 会自动 refresh
+                        console.warn('[auth] Supabase session 已过期，本地登录态保留（家庭:' + (fam.name||'') + '）');
+                    }
+                }).catch(function() {});
+            }
+            return;
+        }
+        // 本地家庭信息不完整 → 尝试 Supabase session 恢复后补齐
         if (sb) {
             withTimeout(sb.auth.getSession(), 10000, '会话检查').then(function(s) {
                 if (s && s.data && s.data.session) {
                     afterLoginCheck();
                 } else {
-                    clearLogin();
-                    showAppRootGuest();
+                    // V710aq: 不再 clearLogin()！本地有 u 就保留，只是家庭信息补不回来就先进主界面
+                    console.warn('[auth] Supabase session 过期且本地家庭信息不全，保留登录用户但家庭恢复可能受限');
+                    showAppRoot();  // 先进主界面，云端功能暂时不可用
                 }
             }).catch(function() { afterLoginCheck(); });
         } else { afterLoginCheck(); }
