@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710ac-20261202-standalone只做宽高适配不碰字号';
+        var APP_VER = 'V710ad-20261202-standalone zoom 抵消Chrome无障碍字体放大';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -4143,6 +4143,27 @@
     var _isInApp = /MicroMessenger|WeiXin|QQ|Alipay|MiniProgram/.test(navigator.userAgent);
     // 国产浏览器（不支持 beforeinstallprompt）
     var _isCN = /HuaweiBrowser|MiuiBrowser|OPPO|VivoBrowser|Sogou|Liebao|Maxthon|Quark/i.test(navigator.userAgent);
+
+    // === V710ad: standalone 模式下 Chrome 无障碍字体缩放抵消 ===
+    // Chrome Android 的「无障碍字体大小」会全局放大文字（默认约1.0x，大=1.2x，超大=1.5x）
+    // text-size-adjust:100% 压不住这个，必须用 CSS zoom 反向抵消
+    var _isStandalone =
+        (navigator.standalone === true) ||
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches) ||
+        (document.referrer && document.referrer.startsWith('android-app://'));
+    if (_isStandalone) {
+        // 读系统字体缩放比（Chrome 无障碍），没有则用 0.88 抵消常见的"大"级别
+        var _zoomTarget = 0.88;
+        try {
+            var _fs = parseInt(getComputedStyle(document.documentElement).fontSize) || 16;
+            if (_fs > 18) { _zoomTarget = 16 / _fs; }  // 动态计算反向 zoom
+            else if (_fs <= 14) { _zoomTarget = 1; }    // 没被放大，不缩放
+        } catch(e) {}
+        document.documentElement.style.zoom = _zoomTarget;
+        document.body.style.zoom = _zoomTarget;
+        console.log('[Standalone] zoom 抵消字体放大 → ' + _zoomTarget);
+    }
 
     try { localStorage.removeItem('_pwaGuideDismissed'); } catch(e){}
 
