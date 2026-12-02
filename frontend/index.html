@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710aq-20261202-登录态持久化：Supabase session过期不清本地登录，始终自动进入首页';
+        var APP_VER = 'V710ar-20261202-PWA已安装检测+登录态持久化+食养管家命名';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -4147,7 +4147,7 @@
 <!-- V710u: PWA 安装引导 —— 终极版（解决所有浏览器问题） -->
 <script>
 (function(){
-    var _v = 'v6-20261202';
+    var _v = 'v7-20261202';
     var _isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
     var _isAndroid = /Android/.test(navigator.userAgent);
     var _isInApp = /MicroMessenger|WeiXin|QQ|Alipay|MiniProgram/.test(navigator.userAgent);
@@ -4156,8 +4156,32 @@
 
     try { localStorage.removeItem('_pwaGuideDismissed'); } catch(e){}
 
+    // 检查是否已经安装过（Chrome: getInstalledRelatedApps；或 localStorage 标记）
+    var _alreadyInstalled = false;
+    try {
+        if (localStorage.getItem('_pwaInstalled_' + _v)) _alreadyInstalled = true;
+    } catch(e){}
+    // 如果当前已经在 standalone/fullscreen 模式打开，说明已经安装
+    if (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches) {
+        _alreadyInstalled = true;
+    }
+
     // 任何情况都先把卡片塞进 DOM（同步，零延迟）
-    document.write(
+    // 如果已安装 → 显示"已安装 ✅"状态卡片
+    var _html;
+    if (_alreadyInstalled) {
+        _html =
+        '<div id="pwaGuideRoot" style="position:fixed;bottom:58px;left:0;right:0;z-index:2147483647;pointer-events:none;">'
+        + '<div style="pointer-events:auto;margin:0 auto;max-width:330px;width:calc(100% - 24px);background:#F0FDF4;border:1px solid #BBF7D0;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.2);padding:10px 14px;display:flex;align-items:center;gap:10px;font-family:system-ui,-apple-system,sans-serif;">'
+        + '<img src="/images/pwa-192.png" style="width:36px;height:36px;border-radius:8px;flex-shrink:0;display:block;">'
+        + '<div style="flex:1;min-width:0;">'
+        + '<div style="font-size:13px;font-weight:700;color:#166534;">家肴记 📲 已安装 ✅</div>'
+        + '<div style="font-size:11px;color:#15803D;margin-top:2px;">从桌面图标打开，体验更好</div>'
+        + '</div>'
+        + '<button onclick="var r=document.getElementById(\'pwaGuideRoot\');if(r)r.remove()" style="background:none;border:none;color:#9CA3AF;font-size:15px;cursor:pointer;padding:2px 6px;">✕</button>'
+        + '</div></div>';
+    } else {
+        _html =
         '<div id="pwaGuideRoot" style="position:fixed;bottom:58px;left:0;right:0;z-index:2147483647;pointer-events:none;">'
         + '<div style="pointer-events:auto;margin:0 auto;max-width:330px;width:calc(100% - 24px);background:#fff;border:1px solid #FED7AA;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.2);padding:12px 14px;display:flex;align-items:center;gap:10px;font-family:system-ui,-apple-system,sans-serif;">'
         + '<img src="/images/pwa-192.png" style="width:44px;height:44px;border-radius:10px;flex-shrink:0;display:block;">'
@@ -4167,9 +4191,10 @@
         + '</div>'
         + '<button id="pwaInstallBtn" style="flex-shrink:0;background:#EA580C;color:#fff;border:none;border-radius:999px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">安装</button>'
         + '<button onclick="var r=document.getElementById(\'pwaGuideRoot\');if(r)r.remove()" style="position:absolute;top:4px;right:8px;background:none;border:none;color:#9CA3AF;font-size:15px;cursor:pointer;padding:2px;line-height:1;">✕</button>'
-        + '</div></div>'
-    );
-    console.log('[PWA Guide] v6 injected');
+        + '</div></div>';
+    }
+    document.write(_html);
+    console.log('[PWA Guide]', _alreadyInstalled ? 'v7 (already installed)' : 'v7 (show install card)');
 
     // === 核心：安装按钮点击逻辑 ===
     document.addEventListener('click', function(e){
@@ -92866,7 +92891,7 @@ __runAfterSync(function() {
         console.log('[PWA] App installed');
         try {
             var r = document.getElementById('pwaGuideRoot'); if (r) r.remove();
-            localStorage.setItem('_pwaInstalled_v5-20261201', '1');
+            localStorage.setItem('_pwaInstalled_v7-20261202', '1');
         } catch(e){}
     });
 
