@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710ab-20261202-只强制全屏不碰字号';
+        var APP_VER = 'V710ac-20261202-standalone只做宽高适配不碰字号';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -4083,47 +4083,20 @@
         .md-body pre code { background: none; padding: 0; }
         .md-body a { color: #EA580C; text-decoration: underline; }
 
-        /* V710y: PWA standalone / iOS web-app 专用适配 —— 全屏无手机框 */
+        /* V710ac: standalone 只做宽高适配（允许 <430px 的小屏手机完整显示），其他保持原样 */
         @media (display-mode: standalone) {
-            html, body {
-                -webkit-text-size-adjust: 100% !important;
-                text-size-adjust: 100% !important;
-                -webkit-user-select: none;
-                user-select: none;
-            }
-            /* standalone 下 phone-frame 变成全屏（去掉 430px 限宽、圆角、阴影） */
-            #appRoot { max-width: 100vw !important; }
+            #appRoot { width: 100%; max-width: 100vw !important; }
             .phone-frame {
-                max-width: 100vw !important;
                 width: 100vw !important;
+                max-width: 100vw !important;
                 height: 100vh !important;
                 max-height: none !important;
-                border-radius: 0 !important;
-                box-shadow: none !important;
-                background: #FFF7ED;
             }
-            /* standalone 下去掉 body 的居中对齐（已经全屏了不需要） */
-            body { align-items: stretch !important; justify-content: stretch !important; background: #FFF7ED; }
+            body { background: #FFF7ED !important; }
         }
         @media all and (display-mode: standalone) {
-            /* 同上，兼容老浏览器 */
             #appRoot { max-width: 100vw !important; }
-            .phone-frame {
-                max-width: 100vw !important;
-                width: 100vw !important;
-                border-radius: 0 !important;
-                box-shadow: none !important;
-            }
-        }
-        /* iOS Safari "添加到主屏幕" 用的旧语法 */
-        @media screen and (display-mode: standalone) {
-            #appRoot { max-width: 100vw !important; }
-            .phone-frame {
-                max-width: 100vw !important;
-                width: 100vw !important;
-                border-radius: 0 !important;
-                box-shadow: none !important;
-            }
+            .phone-frame { width: 100vw !important; max-width: 100vw !important; }
         }
     </style>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -4170,28 +4143,6 @@
     var _isInApp = /MicroMessenger|WeiXin|QQ|Alipay|MiniProgram/.test(navigator.userAgent);
     // 国产浏览器（不支持 beforeinstallprompt）
     var _isCN = /HuaweiBrowser|MiuiBrowser|OPPO|VivoBrowser|Sogou|Liebao|Maxthon|Quark/i.test(navigator.userAgent);
-
-    // === V710z: JS 运行时检测 standalone 模式 → 强制全屏（不依赖 CSS 媒体查询，Chrome 不认）===
-    var _isStandalone =
-        (navigator.standalone === true) ||                              // iOS Safari 添加到主屏幕
-        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-        (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches) ||
-        (document.referrer && document.referrer.startsWith('android-app://'));
-    if (_isStandalone) {
-        console.log('[Standalone] 检测到独立窗口模式 → 强制全屏');
-        // 只强制全屏，不碰字号（字号由浏览器/用户设置决定）
-        document.documentElement.style.cssText = 'width:100vw!important;max-width:100vw!important;';
-        document.body.style.cssText = 'width:100vw!important;max-width:100vw!important;margin:0!important;display:flex!important;background:#FFF7ED!important;-webkit-text-size-adjust:100%!important;';
-        // DOM 加载后立刻改 appRoot + phone-frame（不等 load 事件）
-        (function patch(){
-            var ar = document.getElementById('appRoot');
-            var pf = document.querySelector('.phone-frame');
-            if (ar) { ar.style.maxWidth = '100vw'; ar.style.width = '100vw'; }
-            if (pf) { pf.style.maxWidth = '100vw'; pf.style.width = '100vw'; pf.style.height = '100vh'; pf.style.borderRadius = '0'; pf.style.boxShadow = 'none'; }
-            if (!ar || !pf) { requestAnimationFrame(patch); return; }
-            console.log('[Standalone] DOM 已强制全屏, innerWidth=' + window.innerWidth + 'px');
-        })();
-    }
 
     try { localStorage.removeItem('_pwaGuideDismissed'); } catch(e){}
 
