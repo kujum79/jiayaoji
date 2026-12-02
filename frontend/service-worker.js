@@ -1,33 +1,30 @@
-/* 家肴记 PWA Service Worker
- * 策略：Cache First（离线可用，网络新鲜时自动更新）
+/* 家肴记 PWA Service Worker v3
+ * 策略：
+ *   - HTML (text/html): Network First（每次必拉最新，失败才用缓存）
+ *   - API: Network First（数据新鲜）
+ *   - 图片/JS/CSS/字体: Cache First（静态资源，不变）
  */
-const CACHE_NAME = 'jiayaoji-v2';
+const CACHE_NAME = 'jiayaoji-v3';
 const ASSETS = [
     '/',
     '/app',
     '/manifest.json',
-    '/index.html',
     '/images/logo_icon_t2.png',
     '/images/logo_text_jz.png',
     '/images/logo_home.jpg',
     '/images/pwa-192.png',
     '/images/pwa-512.png',
     '/images/apple-touch-icon.png',
-    '/marked.min.js',
-    '/fonts/'
+    '/marked.min.js'
 ];
 
-// Install: 预缓存核心资源
 self.addEventListener('install', (e) => {
     e.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => {
-            return cache.addAll(ASSETS).catch(() => {});
-        })
+        caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS).catch(() => {}))
     );
     self.skipWaiting();
 });
 
-// Activate: 清理旧缓存
 self.addEventListener('activate', (e) => {
     e.waitUntil(
         caches.keys().then((keys) =>
@@ -37,45 +34,66 @@ self.addEventListener('activate', (e) => {
     self.clients.claim();
 });
 
-// Fetch: Cache First → Network Fallback
 self.addEventListener('fetch', (e) => {
     const req = e.request;
     if (req.method !== 'GET') return;
 
     const url = new URL(req.url);
 
-    // API 请求：Network First（保证数据新鲜）
+    // API: Network First
     if (url.pathname.startsWith('/api/')) {
         e.respondWith(
-            fetch(req)
-                .then((res) => {
-                    const clone = res.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
-                    return res;
-                })
-                .catch(() => caches.match(req))
+            fetch(req).then((res) => {
+                const clone = res.clone();
+                caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+                return res;
+            }).catch(() => caches.match(req))
         );
         return;
     }
 
-    // 其他静态资源：Cache First
+    // HTML: Network First（保证用户每次拿到最新 HTML）
+    if (req.headers.get('accept')?.includes('text/html')) {
+        e.respondWith(
+            fetch(req, { cache: 'no-cache' }).then((res) => {
+                if (res.ok) {
+                    const clone = res.clone();
+                    caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+                }
+                return res;
+            }).catch(() => {
+                // 离线兜底
+                return caches.match(req).then((r) => r || caches.match('/app'));
+            })
+        );
+        return;
+    }
+
+    // manifest.json: Network First（图标/配置更新必须生效）
+    if (url.pathname === '/manifest.json') {
+        e.respondWith(
+            fetch(req, { cache: 'no-cache' }).then((res) => {
+                if (res.ok) {
+                    const clone = res.clone();
+                    caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+                }
+                return res;
+            }).catch(() => caches.match(req))
+        );
+        return;
+    }
+
+    // 其他静态资源: Cache First
     e.respondWith(
         caches.match(req).then((cached) => {
             if (cached) return cached;
-            return fetch(req)
-                .then((res) => {
-                    if (res.ok && res.type === 'basic') {
-                        const clone = res.clone();
-                        caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
-                    }
-                    return res;
-                })
-                .catch(() => {
-                    // 离线兜底：HTML 请求返回首页缓存
-                    if (req.headers.get('accept')?.includes('text/html')) {
-                        return caches.match('/app').catch(() => cached);
-                    }
-                });
+            return fetch(req).then((res) => {
+                if (res.ok && res.type === 'basic') {
+                    const clone = res.clone();
+                    caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+                }
+                return res;
+            });
         })
     );
 });
