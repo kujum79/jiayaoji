@@ -4,7 +4,7 @@
  *   - API: Network First（数据新鲜）
  *   - 图片/JS/CSS/字体: Cache First（静态资源，不变）
  */
-const CACHE_NAME = 'jiayaoji-v17';
+const CACHE_NAME = 'jiayaoji-v18';
 const ASSETS = [
     '/',
     '/app',
