@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710w-20261202-官方logo-v3-去maskable';
+        var APP_VER = 'V710x-20261202-emoji字体回退+standalone适配';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -187,17 +187,24 @@
         /* ====== 全局样式 ====== */
         * { box-sizing: border-box; }
         /* 禁止手机浏览器自动放大文字（华为/小米等自带浏览器会按系统字体放大，挤坏布局） */
-        html { -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; }
+        html {
+            -webkit-text-size-adjust: 100% !important;
+            text-size-adjust: 100% !important;
+            -webkit-tap-highlight-color: transparent;
+        }
         body {
             margin: 0;
             min-height: 100vh;
-            max-height: 999999px;   /* 禁安卓 Chrome/微信X5 内核 font-boosting（系统字体放大时自动加大文字块） */
-            overflow: hidden;   /* 隐藏首页右/下页面级滚动条, 滚动全部交给内部容器 */
+            max-height: 999999px;
+            overflow: hidden;
             display: flex;
             align-items: center;
             justify-content: center;
             background: #f0f0f0;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            /* V710w: 加 emoji 字体回退链（PWA standalone 模式下 Chrome 缺 emoji 字体会渲染成 ████） */
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+                "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Android Emoji",
+                sans-serif;
         }
         /* 阻断 flex item 被 430px 固定宽子元素撑开导致手机端左右各裁 20px 的溢出 */
         #appRoot { width: 100%; max-width: 430px; margin: 0 auto; }
@@ -4076,6 +4083,23 @@
         .md-body pre { background: #F9FAFB; padding: 12px; border-radius: 10px; overflow-x: auto; }
         .md-body pre code { background: none; padding: 0; }
         .md-body a { color: #EA580C; text-decoration: underline; }
+
+        /* V710w: PWA standalone / iOS web-app 专用适配 */
+        @media (display-mode: standalone) {
+            html, body {
+                /* 独立窗口禁止系统二次缩放，保证字体大小和浏览器内一致 */
+                -webkit-text-size-adjust: 100% !important;
+                text-size-adjust: 100% !important;
+                /* 某些机型 standalone 模式下 devicePixelRatio 计算异常，加此兜底 */
+                zoom: 1;
+            }
+            /* standalone 下禁止 user-select 避免误触选中文本 */
+            body { -webkit-user-select: none; user-select: none; }
+        }
+        /* iOS 添加到主屏幕（用旧语法兼容老 iOS） */
+        @media all and (display-mode: standalone) {
+            /* 同上规则 */
+        }
     </style>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <!-- V710u-fix18: pdf.js — 扫描版 PDF 前端转图片再走 OCR -->
