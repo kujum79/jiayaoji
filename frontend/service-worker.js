@@ -1,20 +1,22 @@
-/* 家肴记 PWA Service Worker v3
+/* 家肴记 PWA Service Worker v4
  * 策略：
  *   - HTML (text/html): Network First（每次必拉最新，失败才用缓存）
  *   - API: Network First（数据新鲜）
- *   - 图片/JS/CSS/字体: Cache First（静态资源，不变）
+ *   - manifest.json: Network First（图标/配置更新必须生效）
+ *   - 图片/JS/CSS/字体: Cache First（静态资源，加 ?v=3 版本号绕过缓存）
  */
-const CACHE_NAME = 'jiayaoji-v19';
+const CACHE_NAME = 'jiayaoji-v20';
 const ASSETS = [
     '/',
     '/app',
-    '/manifest.json',
-    '/images/logo_icon_t2.png',
-    '/images/logo_text_jz.png',
-    '/images/logo_home.jpg',
-    '/images/pwa-192.png',
-    '/images/pwa-512.png',
-    '/images/apple-touch-icon.png',
+    '/manifest.json?v=3',
+    '/images/pwa-192.png?v=3',
+    '/images/pwa-512.png?v=3',
+    '/images/apple-touch-icon.png?v=3',
+    '/images/icon-48.png?v=3',
+    '/images/icon-72.png?v=3',
+    '/images/icon-96.png?v=3',
+    '/images/icon-144.png?v=3',
     '/marked.min.js'
 ];
 
@@ -62,7 +64,6 @@ self.addEventListener('fetch', (e) => {
                 }
                 return res;
             }).catch(() => {
-                // 离线兜底
                 return caches.match(req).then((r) => r || caches.match('/app'));
             })
         );
