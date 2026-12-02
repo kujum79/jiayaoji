@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710ar-20261202-PWA已安装检测+登录态持久化+食养管家命名';
+        var APP_VER = 'V710as-20261202-PWA已安装检测(兼容历史v5v6标记)+登录态持久化';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -4157,9 +4157,22 @@
     try { localStorage.removeItem('_pwaGuideDismissed'); } catch(e){}
 
     // 检查是否已经安装过（Chrome: getInstalledRelatedApps；或 localStorage 标记）
+    // V7: 检查所有历史版本的标记（v5/v6/v7），统一迁移到 v7
     var _alreadyInstalled = false;
     try {
-        if (localStorage.getItem('_pwaInstalled_' + _v)) _alreadyInstalled = true;
+        // 同时检查历史版本的标记，任意一个存在就算已安装
+        var _installedKeys = ['_pwaInstalled_v5-20261201', '_pwaInstalled_v6-20261202', '_pwaInstalled_' + _v];
+        for (var i = 0; i < _installedKeys.length; i++) {
+            if (localStorage.getItem(_installedKeys[i])) {
+                _alreadyInstalled = true;
+                // 统一迁移到当前版本号
+                if (_installedKeys[i] !== '_pwaInstalled_' + _v) {
+                    localStorage.setItem('_pwaInstalled_' + _v, '1');
+                    localStorage.removeItem(_installedKeys[i]);
+                }
+                break;
+            }
+        }
     } catch(e){}
     // 如果当前已经在 standalone/fullscreen 模式打开，说明已经安装
     if (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches) {
