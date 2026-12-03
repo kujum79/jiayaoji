@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710bc-20261203-standalone去圆角+text-size-adjust:none+按钮nowrap';
+        var APP_VER = 'V710bc-20261203-standalone强制normal禁用适老化大字号';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -41,6 +41,11 @@
             var saved = localStorage.getItem('elderFontMode');
             mode = (localStorage.getItem('elderFontUserSet') && saved) ? saved : 'large';
         } catch (e) {}
+        // V710bc: standalone/fullscreen 模式强制 normal — 屏宽只有 360px，大字号放不下
+        try {
+            var isStandalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches;
+            if (isStandalone) { mode = 'normal'; }
+        } catch(e) {}
         if (mode !== 'normal' && mode !== 'xlarge') mode = 'large';
         if (mode === 'normal') return;
         var EF_MAP = mode === 'xlarge'
