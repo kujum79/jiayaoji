@@ -97,44 +97,39 @@
         });
         mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
     })();
-    /* V710bc: standalone 模式 UI 强制修正 — DOM 渲染后 JS 直接覆盖，绕过 CSS/适老化/SW */
+    /* V710bg: standalone 模式 UI 强制修正 — 关键是动态缩字体，无视浏览器字体缩放 */
     (function(){
         var isSA = false;
         try { isSA = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches; } catch(e) {}
         if (!isSA) return;
-        var forceFix = function(){
-            // 1) 快捷入口按钮
+        var fixBtns = function(){
             document.querySelectorAll('.quick-entry-bar button').forEach(function(b){
-                var cur = b.getAttribute('style') || '';
-                cur = cur.replace(/font-size:\s*\d+(\.\d+)?px/g, 'font-size:10px');
-                if (!/white-space/.test(cur)) cur += ';white-space:nowrap;';
-                if (!/min-width/.test(cur)) cur += ';min-width:0;';
-                if (!/overflow/.test(cur)) cur += ';overflow:hidden;';
-                b.setAttribute('style', cur);
+                // 先重置为极小，避免浏览器缩放影响
+                b.style.fontSize = '7px';
+                b.style.whiteSpace = 'nowrap';
+                b.style.overflow = 'hidden';
+                // 从 7px 慢慢放大，直到文字宽度接近按钮宽度
+                var nobr = b.querySelector('nobr') || b;
+                for (var fs = 7; fs <= 14; fs += 0.5) {
+                    b.style.fontSize = fs + 'px';
+                    if (nobr.offsetWidth > b.offsetWidth - 2) {
+                        // 这个字号已经溢出，退回上一个
+                        b.style.fontSize = (fs - 0.5) + 'px';
+                        break;
+                    }
+                }
             });
-            // 2) 按钮容器 max-width
             var bar = document.querySelector('.quick-entry-bar');
-            if (bar) {
-                var bs = bar.getAttribute('style') || '';
-                bs = bs.replace(/max-width:\s*\d+(\.\d+)?px/g, 'max-width:100%');
-                bar.setAttribute('style', bs);
-            }
-            // 3) 顶部图标缩小（适老化可能放大了）
-            document.querySelectorAll('.home-nav-icon').forEach(function(ic){
-                var is = ic.getAttribute('style') || '';
-                is = is.replace(/font-size:\s*\d+(\.\d+)?px/g, 'font-size:20px');
-                ic.setAttribute('style', is);
-            });
+            if (bar) { bar.style.maxWidth = '100%'; bar.style.boxSizing = 'border-box'; }
         };
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', forceFix);
-        } else {
-            forceFix();
-        }
-        var mo2 = new MutationObserver(function(){ forceFix(); });
+            document.addEventListener('DOMContentLoaded', fixBtns);
+        } else { fixBtns(); }
+        var mo2 = new MutationObserver(function(){ fixBtns(); });
         mo2.observe(document.documentElement, { childList: true, subtree: true });
-        setTimeout(forceFix, 1000);
-        setTimeout(forceFix, 3000);
+        setTimeout(fixBtns, 500);
+        setTimeout(fixBtns, 1500);
+        setTimeout(fixBtns, 3500);
     })();
     /* V685: 字体档位切换（「我家→设置与权限」调用），写档后刷新生效；V689: 记录手动选档标记 */
     window._setElderFontMode = function (m) {
@@ -4160,7 +4155,7 @@
             /* V710bf: 不再缩小顶部图标 — 🗂️ emoji 和 👤 SVG 各自用 inline style 固定 22px */
             /* V710bd: 调试用 — 右下角显示当前版本号 */
             body::after {
-                content: 'V710bg-equal22';
+                content: 'V710bh-autosize';
                 position: fixed;
                 bottom: 2px; right: 4px;
                 font-size: 9px; color: #EA580C;
