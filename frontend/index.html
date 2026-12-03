@@ -4155,27 +4155,20 @@
 
     try { localStorage.removeItem('_pwaGuideDismissed'); } catch(e){}
 
-    // 检查是否已经安装过（Chrome: getInstalledRelatedApps；或 localStorage 标记）
-    // V7: 检查所有历史版本的标记（v5/v6/v7），统一迁移到 v7
+    // V710ax: 已安装检测 —— 只信 display-mode 和 beforeinstallprompt
+    // 不再信 localStorage 标记（用户删了桌面图标但 localStorage 还记着"装过"会导致永远不弹安装）
     var _alreadyInstalled = false;
-    try {
-        // 同时检查历史版本的标记，任意一个存在就算已安装
-        var _installedKeys = ['_pwaInstalled_v5-20261201', '_pwaInstalled_v6-20261202', '_pwaInstalled_' + _v];
-        for (var i = 0; i < _installedKeys.length; i++) {
-            if (localStorage.getItem(_installedKeys[i])) {
-                _alreadyInstalled = true;
-                // 统一迁移到当前版本号
-                if (_installedKeys[i] !== '_pwaInstalled_' + _v) {
-                    localStorage.setItem('_pwaInstalled_' + _v, '1');
-                    localStorage.removeItem(_installedKeys[i]);
-                }
-                break;
-            }
-        }
-    } catch(e){}
-    // 如果当前已经在 standalone/fullscreen 模式打开，说明已经安装
+    // 1. 如果当前在 standalone/fullscreen 模式打开 → 100% 已安装
     if (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches) {
         _alreadyInstalled = true;
+        try { localStorage.setItem('_pwaInstalled_' + _v, '1'); } catch(e){}
+    } else {
+        // 2. 浏览器模式 → 清掉旧 localStorage 标记（可能是删了桌面图标残留的）
+        try {
+            localStorage.removeItem('_pwaInstalled_v5-20261201');
+            localStorage.removeItem('_pwaInstalled_v6-20261202');
+            localStorage.removeItem('_pwaInstalled_' + _v);
+        } catch(e){}
     }
 
     // 任何情况都先把卡片塞进 DOM（同步，零延迟）
