@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710bc-20261203按钮11px+letter-spacing-0.3+max-width100%';
+        var APP_VER = 'V710bc-20261203-JS强制修正按钮11px+nowrap';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -96,6 +96,39 @@
             }
         });
         mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+    })();
+    /* V710bc: standalone 模式 UI 强制修正 — DOM 渲染后 JS 直接覆盖，绕过 CSS/适老化/SW */
+    (function(){
+        var isSA = false;
+        try { isSA = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches; } catch(e) {}
+        if (!isSA) return;
+        var forceFix = function(){
+            // 1) 快捷入口按钮
+            document.querySelectorAll('.quick-entry-bar button').forEach(function(b){
+                var cur = b.getAttribute('style') || '';
+                // 覆盖 font-size 为 11px，确保 nowrap
+                cur = cur.replace(/font-size:\s*\d+(\.\d+)?px/g, 'font-size:11px');
+                if (!/white-space/.test(cur)) cur += ';white-space:nowrap;';
+                if (!/letter-spacing/.test(cur)) cur += ';letter-spacing:-0.3px;';
+                b.setAttribute('style', cur);
+            });
+            // 2) 按钮容器
+            var bar = document.querySelector('.quick-entry-bar');
+            if (bar) {
+                var bs = bar.getAttribute('style') || '';
+                bs = bs.replace(/max-width:\s*\d+(\.\d+)?px/g, 'max-width:100%');
+                bar.setAttribute('style', bs);
+            }
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', forceFix);
+        } else {
+            forceFix();
+        }
+        // 3) 监听后续新增
+        var mo2 = new MutationObserver(function(){ forceFix(); });
+        mo2.observe(document.documentElement, { childList: true, subtree: true });
+        setTimeout(forceFix, 2000); // 保险
     })();
     /* V685: 字体档位切换（「我家→设置与权限」调用），写档后刷新生效；V689: 记录手动选档标记 */
     window._setElderFontMode = function (m) {
