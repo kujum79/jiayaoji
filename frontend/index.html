@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710ay-20261203-PWA立即注册SW+v22+版本号统一';
+        var APP_VER = 'V710az-20261203-可视化PWA状态面板';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -92881,49 +92881,105 @@ __runAfterSync(function() {
 <!-- V710q: 视频横幅卡 + 播放器 —— 独立脚本，与主业务隔离（即使此文件加载失败也不影响主 APP） -->
 <script src="js/video-banner.js?v=V710t" onerror="console.warn('[video-banner.js] failed to load — 视频功能跳过')"></script>
 
-<!-- V710t: PWA Service Worker 注册 + 安装事件监听 -->
+<!-- V710az: PWA Service Worker 注册 + 可视化状态面板（无需 Console） -->
 <script>
 (function(){
-    // 安装引导已在 <body> 顶部同步注入（v5-20261201），这里只做 SW 和事件
+    // === 可视化状态面板（点右下角按钮展开，方便手机调试） ===
+    var _logs = [];
+    function _log(msg, color){
+        var t = new Date().toLocaleTimeString();
+        _logs.push({ t: t, msg: msg, color: color || '#374151' });
+        try { console.log('[PWA] ' + msg); } catch(e){}
+        _renderPanel();
+    }
+    function _renderPanel(){
+        var p = document.getElementById('_pwaDbgPanel');
+        if (!p) return;
+        p.innerHTML = _logs.slice(-30).map(function(l){
+            return '<div style="font-size:10px;line-height:1.6;color:'+l.color+';">['+l.t+'] '+l.msg+'</div>';
+        }).join('');
+    }
+    // 创建面板容器
+    setTimeout(function(){
+        // 展开按钮
+        var btn = document.createElement('div');
+        btn.id = '_pwaDbgBtn';
+        btn.style.cssText = 'position:fixed;bottom:4px;right:4px;z-index:2147483646;background:rgba(0,0,0,.55);color:#fff;font-size:10px;padding:4px 8px;border-radius:10px;cursor:pointer;font-family:monospace;max-width:80px;text-align:center;';
+        btn.textContent = 'PWA状态';
+        btn.onclick = function(){
+            var panel = document.getElementById('_pwaDbgBox');
+            if (panel.style.display === 'none') panel.style.display = 'block';
+            else panel.style.display = 'none';
+        };
+        document.body.appendChild(btn);
+        // 面板
+        var box = document.createElement('div');
+        box.id = '_pwaDbgBox';
+        box.style.cssText = 'position:fixed;bottom:28px;right:4px;z-index:2147483646;background:rgba(255,255,255,.97);color:#111;border:1px solid #E5E7EB;border-radius:10px;padding:8px;width:240px;max-height:300px;overflow-y:auto;box-shadow:0 4px 20px rgba(0,0,0,.2);font-family:monospace;';
+        box.innerHTML = '<div style="font-size:11px;font-weight:700;margin-bottom:4px;color:#EA580C;">🔍 PWA 调试面板</div><div id="_pwaDbgPanel"></div>';
+        document.body.appendChild(box);
+        _renderPanel();
+    }, 500);
 
-    // Chrome Android 安装事件（存起来给顶部引导的安装按钮用）
+    // === 收集环境信息 ===
+    var ua = navigator.userAgent;
+    _log('UA: ' + (ua.length > 80 ? ua.slice(0,80)+'…' : ua));
+    _log('SW支持: ' + ('serviceWorker' in navigator), 'serviceWorker' in navigator ? '#16A34A' : '#DC2626');
+    _log('Standalone模式: ' + matchMedia('(display-mode: standalone)').matches, matchMedia('(display-mode: standalone)').matches ? '#16A34A' : '#DC2626');
+    _log('Fullscreen模式: ' + matchMedia('(display-mode: fullscreen)').matches);
+    _log('manifest: ' + (document.querySelector('link[rel=manifest]') ? '已引用' : '未引用'), document.querySelector('link[rel=manifest]') ? '#16A34A' : '#DC2626');
+
+    // Chrome Android 安装事件
     window.addEventListener('beforeinstallprompt', function(e){
         e.preventDefault();
         window.__pwaInstallPrompt = e;
-        console.log('[PWA] beforeinstallprompt fired');
+        _log('🎉 beforeinstallprompt 触发了！', '#16A34A');
     });
     window.addEventListener('appinstalled', function(){
-        console.log('[PWA] App installed');
+        _log('✅ App 安装成功！', '#16A34A');
         try {
             var r = document.getElementById('pwaGuideRoot'); if (r) r.remove();
             localStorage.setItem('_pwaInstalled_v7-20261202', '1');
         } catch(e){}
     });
 
-    // V710ay: SW 注册 —— 立即注册！不等 window.load（load 太慢会错过 Chrome beforeinstallprompt 触发窗口）
-    // Chrome 要求 SW 已 active 才能弹安装提示，必须尽早注册
-    if (!('serviceWorker' in navigator)) return;
-    // 1. 立即注册新 SW（cache name v22，触发 activate 自动清旧缓存 v20/v21 等）
+    // SW 注册（立即，不等 load）
+    if (!('serviceWorker' in navigator)) {
+        _log('❌ 当前浏览器不支持 Service Worker，PWA 无法安装', '#DC2626');
+        return;
+    }
+    _log('开始注册 SW …', '#2563EB');
     navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
         .then(function(reg){
-            console.log('[PWA] SW registered immediately:', reg.scope, 'state:', reg.active ? 'active' : (reg.waiting ? 'waiting' : 'installing'));
-            // 2. 如果已有 waiting 的 SW（上一次安装的）→ 强制 skipWaiting 立刻生效
+            var state = reg.active ? 'active ✅' : (reg.waiting ? 'waiting ⏳' : 'installing …');
+            _log('SW 注册成功: ' + reg.scope + ' → ' + state, '#16A34A');
             if (reg.waiting) {
-                console.log('[PWA] SW waiting → SKIP_WAITING');
+                _log('SW 正在等待 → SKIP_WAITING', '#2563EB');
                 reg.waiting.postMessage({ action: 'SKIP_WAITING' });
             }
-            // 3. 如果 SW 已经 active 但不是最新 → 触发 update
             if (reg.active) {
                 reg.update().catch(function(){});
             }
+            // 检查 Chrome 是否认为可安装
+            setTimeout(function(){
+                if (!window.__pwaInstallPrompt) {
+                    _log('⚠️ 3秒内 beforeinstallprompt 未触发', '#F59E0B');
+                    _log('可能原因: Chrome engagement不足 / 手动卸载过 / 国产浏览器', '#78350F');
+                }
+            }, 3500);
         })
-        .catch(function(e){ console.warn('[PWA] SW fail:', e.message); });
-    // 4. 一次性清掉所有旧 Cache Storage（v20/v21 残留）
+        .catch(function(e){
+            _log('❌ SW 注册失败: ' + e.message, '#DC2626');
+        });
+
+    // 清旧缓存
     try {
         caches.keys().then(function(keys){
-            var toDelete = keys.filter(function(k){ return !k.startsWith('jiayaoji-v22'); });
-            if (toDelete.length) console.log('[PWA] deleting old caches:', toDelete);
-            toDelete.forEach(function(k){ caches.delete(k); });
+            var old = keys.filter(function(k){ return !k.startsWith('jiayaoji-v22'); });
+            if (old.length) {
+                _log('清理旧缓存: ' + old.join(', '), '#F59E0B');
+                old.forEach(function(k){ caches.delete(k); });
+            }
         });
     } catch(e){}
 })();
