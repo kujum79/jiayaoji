@@ -5,18 +5,18 @@
  *   - manifest.json: Network First（图标/配置更新必须生效）
  *   - 图片/JS/CSS/字体: Cache First（静态资源，加 ?v=3 版本号绕过缓存）
  */
-const CACHE_NAME = 'jiayaoji-v20';
+const CACHE_NAME = 'jiayaoji-v22';
 const ASSETS = [
     '/',
     '/app',
-    '/manifest.json?v=3',
-    '/images/pwa-192.png?v=3',
-    '/images/pwa-512.png?v=3',
-    '/images/apple-touch-icon.png?v=3',
-    '/images/icon-48.png?v=3',
-    '/images/icon-72.png?v=3',
-    '/images/icon-96.png?v=3',
-    '/images/icon-144.png?v=3',
+    '/manifest.json',
+    '/images/pwa-192.png?v=orange20261202',
+    '/images/pwa-512.png?v=orange20261202',
+    '/images/apple-touch-icon.png?v=orange20261202',
+    '/images/icon-48.png?v=orange20261202',
+    '/images/icon-72.png?v=orange20261202',
+    '/images/icon-96.png?v=orange20261202',
+    '/images/icon-144.png?v=orange20261202',
     '/marked.min.js'
 ];
 
@@ -25,6 +25,12 @@ self.addEventListener('install', (e) => {
         caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS).catch(() => {}))
     );
     self.skipWaiting();
+});
+
+self.addEventListener('message', (e) => {
+    if (e.data && e.data.action === 'SKIP_WAITING') {
+        self.skipWaiting();
+    }
 });
 
 self.addEventListener('activate', (e) => {

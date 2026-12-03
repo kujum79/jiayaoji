@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V710as-20261202-PWA已安装检测(兼容历史v5v6标记)+登录态持久化';
+        var APP_VER = 'V710ay-20261203-PWA立即注册SW+v22+版本号统一';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -4125,22 +4125,22 @@
             document.write('<script src="/marked.min.js"><\/script>');
         }
     </script>
-    <!-- V710as: PWA 配置（图标统一用 logo_icon_v3 橙色底源图，加 ?v=3 绕过 Chrome 缓存） -->
-    <link rel="manifest" href="/manifest.json?v=3" />
+    <!-- V710ay: PWA 配置 —— 图标版本号全统一 orange20261202 -->
+    <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#EA580C" />
     <!-- iOS -->
-    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=3" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png?v=3" />
+    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=orange20261202" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png?v=orange20261202" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="家肴记" />
     <!-- Android/Chrome favicon 多尺寸 -->
-    <link rel="icon" type="image/png" sizes="48x48" href="/images/icon-48.png?v=3" />
-    <link rel="icon" type="image/png" sizes="72x72" href="/images/icon-72.png?v=3" />
-    <link rel="icon" type="image/png" sizes="96x96" href="/images/icon-96.png?v=3" />
-    <link rel="icon" type="image/png" sizes="144x144" href="/images/icon-144.png?v=3" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/images/pwa-192.png?v=3" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/images/pwa-512.png?v=3" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/images/icon-48.png?v=orange20261202" />
+    <link rel="icon" type="image/png" sizes="72x72" href="/images/icon-72.png?v=orange20261202" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/images/icon-96.png?v=orange20261202" />
+    <link rel="icon" type="image/png" sizes="144x144" href="/images/icon-144.png?v=orange20261202" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/images/pwa-192.png?v=orange20261202" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/images/pwa-512.png?v=orange20261202" />
 </head>
 <body>
 <!-- V710u: PWA 安装引导 —— 终极版（解决所有浏览器问题） -->
@@ -92900,21 +92900,32 @@ __runAfterSync(function() {
         } catch(e){}
     });
 
-    // SW 注册（清旧缓存 + 注册新版）
+    // V710ay: SW 注册 —— 立即注册！不等 window.load（load 太慢会错过 Chrome beforeinstallprompt 触发窗口）
+    // Chrome 要求 SW 已 active 才能弹安装提示，必须尽早注册
     if (!('serviceWorker' in navigator)) return;
-    window.addEventListener('load', function(){
-        navigator.serviceWorker.getRegistrations().then(function(regs){
-            regs.forEach(function(r){ r.unregister(); });
+    // 1. 立即注册新 SW（cache name v22，触发 activate 自动清旧缓存 v20/v21 等）
+    navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
+        .then(function(reg){
+            console.log('[PWA] SW registered immediately:', reg.scope, 'state:', reg.active ? 'active' : (reg.waiting ? 'waiting' : 'installing'));
+            // 2. 如果已有 waiting 的 SW（上一次安装的）→ 强制 skipWaiting 立刻生效
+            if (reg.waiting) {
+                console.log('[PWA] SW waiting → SKIP_WAITING');
+                reg.waiting.postMessage({ action: 'SKIP_WAITING' });
+            }
+            // 3. 如果 SW 已经 active 但不是最新 → 触发 update
+            if (reg.active) {
+                reg.update().catch(function(){});
+            }
+        })
+        .catch(function(e){ console.warn('[PWA] SW fail:', e.message); });
+    // 4. 一次性清掉所有旧 Cache Storage（v20/v21 残留）
+    try {
+        caches.keys().then(function(keys){
+            var toDelete = keys.filter(function(k){ return !k.startsWith('jiayaoji-v22'); });
+            if (toDelete.length) console.log('[PWA] deleting old caches:', toDelete);
+            toDelete.forEach(function(k){ caches.delete(k); });
         });
-        if ('caches' in window) {
-            caches.keys().then(function(keys){ keys.forEach(function(k){ caches.delete(k); }); });
-        }
-        setTimeout(function(){
-            navigator.serviceWorker.register('/service-worker.js?v=' + Date.now(), { scope: '/' })
-                .then(function(r){ console.log('[PWA] SW registered:', r.scope); })
-                .catch(function(e){ console.warn('[PWA] SW fail:', e.message); });
-        }, 500);
-    });
+    } catch(e){}
 })();
 </script>
 </body>
