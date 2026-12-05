@@ -3104,7 +3104,7 @@ async def admin_classify_article(req: LibClassifyRequest) -> JSONResponse:
         "你是家肴记 AI 膳食知识库的资深编辑。你的任务是给一段原始文字（可能是扫描件/OCR识别出来的）分类。\n"
         "分类名必须严格从以下列表里选（前端所有细分类已压缩为≤3字，务必用短名）：\n\n"
         "【顶级分类】（只能选一个）：食材、食谱、食方、烹饪、食文\n\n"
-        "【食方 子分类及细分类（短名）】（疾病食疗类文章必选食方）：\n"
+        "【食方 子分类及细分类（短名）】（膳食调理类文章必选食方）：\n"
         "  特殊人群 → 孕妇食/婴儿食/青少年/职场食/老年食\n"
         "  内科食方 → 脾胃调/润肺/失眠/养心/疏肝/补肾/止咳/解表/温疫/传染\n"
         "  慢病调理 → 糖尿病/高血压/高血脂/痛风/肾病/肝病\n"
@@ -3193,7 +3193,7 @@ async def admin_rewrite_article(req: LibRewriteRequest) -> JSONResponse:
         return JSONResponse({"ok": False, "error": f"AI 改写失败：{str(exc)[:120]}"}, status_code=502)
 
 
-# --- V710u: 扫描件专用：文件直读 + OCR 纠错 + 疾病食疗结构化 ---
+# --- V710u: 扫描件专用：文件直读 + OCR 纠错 + 膳食调理结构化 ---
 @app.post("/api/admin/parse-file", include_in_schema=False)
 async def admin_parse_file(file: UploadFile = File(...)) -> JSONResponse:
     """V710u-fix4: 直接上传 Word/Markdown/TXT 文件 → 提取标题+正文，跳过 OCR。"""
@@ -3347,14 +3347,14 @@ class LibParseDietRequest(BaseModel):
 
 @app.post("/api/admin/parse-diet", include_in_schema=False)
 async def admin_parse_diet(req: LibParseDietRequest) -> JSONResponse:
-    """V710u: 疾病食疗专用 AI 解析——返回结构化 JSON（疾病名/概述/饮食原则/食方卡片/多维标签）。"""
+    """V710u: 膳食调理专用 AI 解析——返回结构化 JSON（健康主题/概述/饮食原则/食方卡片/多维标签）。"""
     text = (req.text or "").strip()
     if not text:
         return JSONResponse({"ok": False, "error": "没有文字"}, status_code=400)
     if len(text) > 8000:
         text = text[:8000] + "\n...(已截断)"
     system = (
-        "你是一个中医食疗数据专家。请阅读一段关于疾病食疗的文本，提取并结构化以下信息：\n"
+        "你是一个中医食疗数据专家。请阅读一段关于膳食调理的文本，提取并结构化以下信息：\n"
         "1. disease（疾病名称，一句话，如：乙脑、流脑、小儿夏季热）\n"
         "2. overview（疾病概述/病因病机，100-200字大白话）\n"
         "3. principles（饮食原则，200-300字大白话改写，不要照搬原文）\n"
@@ -3380,7 +3380,7 @@ async def admin_parse_diet(req: LibParseDietRequest) -> JSONResponse:
     try:
         raw = await call_qwen([
             {"role": "system", "content": system},
-            {"role": "user", "content": f"以下是疾病食疗原文：\n\n---\n{text}\n---\n\n请输出结构化 JSON。"},
+            {"role": "user", "content": f"以下是膳食调理原文：\n\n---\n{text}\n---\n\n请输出结构化 JSON。"},
         ], json_mode=True, max_tokens=6000, task_type="lib_parse_diet")
         import json as _json
         raw = raw.strip()
@@ -3479,8 +3479,8 @@ class LibSaveRequest(BaseModel):
     content: str
     tips: List[str] = []
     tags: List[str] = []
-    structured_data: str = ""  # V710u: 疾病食疗等结构化 JSON
-    article_type: str = ""     # V710u: 食物食疗/药膳/食疗文章/疾病食疗
+    structured_data: str = ""  # V710u: 膳食调理等结构化 JSON
+    article_type: str = ""     # V710u: 食物食疗/药膳/食疗文章/膳食调理
 
 
 @app.post("/api/admin/save-article", include_in_schema=False)
