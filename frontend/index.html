@@ -14561,10 +14561,8 @@ async function _tryCloudPullOnStart() {
         if (!cloudUpdatedAt) return;
         // 本地最近一次推到云端的时间（_lastServerBackupAt 秒级；cloudUpdatedAt 也是秒级）
         var localLastPush = parseInt(localStorage.getItem('_lastServerBackupAt') || '0', 10);
-        // 如果本地从没推过（= 这是第一次在这个设备上运行 _tryServerBackup），跳过拉取避免跟现有本地数据打架
-        if (!localLastPush) { console.log('[云同步] 本机从未推过云端，首次不拉取（等下次操作触发推送后自动同步）'); return; }
-        // 云端比本地新才合并（差值 ≥ 5 秒防时钟抖动）
-        if (cloudUpdatedAt <= localLastPush + 5) { console.log('[云同步] 云端与本地同步 ✓'); return; }
+        // 云端比本地新才合并（差值 ≥ 5 秒防时钟抖动）；localLastPush=0 表示本机从未推过 → 只要云端有就合并
+        if (localLastPush > 0 && cloudUpdatedAt <= localLastPush + 5) { console.log('[云同步] 云端与本地同步 ✓'); return; }
         var merged = _mergeCloudData(j.data, fid);
         if (!merged) return;
         // 合并成功 → 把本地"最后同步时间"更新为云端 updatedAt
