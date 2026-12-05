@@ -14485,22 +14485,20 @@ async function cloudBackupPush() {
     } catch (e) {
         console.warn('[云端数据] 推送异常（本地数据不受影响）', e);
     }
-    // V698: 自动触发服务器备份通道——解决 Nov 13 后备份断更根因（之前前端从未调过 /api/family-backup save）
-    // 触发条件：本次 push 有实质性内容（清除了脏键）+ 距上次成功备份 ≥ 30 分钟
-    try { _tryServerBackup(); } catch(e) {}
+    // V710bw-fix2: cloudBackupPush 成功 → 强制推 family-backup JSON（跳过节流，因为 cloudBackupPush 自身已有 2.5s debounce + Supabase 网络延迟，天然节流）
+    try { _tryServerBackup(true); } catch(e) {}
     _sbPushing = false;
 }
 
-// V698: 自动触发服务器备份通道（D4-06 根因修复：之前前端从未调过 /api/family-backup save）
-// 触发时机：cloudBackupPush 成功后（≥ 30 分钟间隔）+ 定时器兜底（每 6 小时）
-async function _tryServerBackup() {
+// V710bw: 自动触发服务器备份通道 —— force=true 跳过节流（cloudBackupPush 成功后必推），否则 5 分钟节流
+async function _tryServerBackup(force) {
     try {
-        // 用系统 getFamilyId() 取家庭码（currentFamilyCode key 不存在）
         var code = (typeof getFamilyId === 'function') ? getFamilyId() : '';
         if (!code || window.__demoMode) return;
         var now = Date.now();
         var last = parseInt(localStorage.getItem('_lastServerBackupAt') || '0', 10);
-        if (now - last < 30 * 60 * 1000) return;  // 30 分钟内不重复
+        // V710bw-fix2: 节流从 30min → 5min；force=true 直接跳过
+        if (!force && now - last < 5 * 60 * 1000) return;
         // 构造备份数据（按 _FAMILY_BACKUP_KEYS 过滤，value 为 JSON.stringify 后的字符串）
         var keys = (window._FAMILY_BACKUP_KEYS || []);
         var data = {};
