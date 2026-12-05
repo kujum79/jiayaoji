@@ -121,6 +121,11 @@
             });
             var bar = document.querySelector('.quick-entry-bar');
             if (bar) { bar.style.maxWidth = '100%'; bar.style.boxSizing = 'border-box'; }
+            // V710bw-fix4: 全局修复 display:none 的 file input → PWA standalone 下浏览器拦截 .click()
+            // 改为 fixed 定位移出视口（DOM 可见但视觉隐藏），MutationObserver 会持续覆盖动态生成的
+            document.querySelectorAll('input[type="file"][style*="display:none"]').forEach(function(f){
+                f.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+            });
         };
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', fixBtns);
@@ -6017,9 +6022,11 @@ async function _submitFeedback() {
             </div>
         </div>
     </div>
-    <!-- 拍照识别：相机/相册隐藏输入（capture 在手机上调起相机） -->
-    <input type="file" id="ingrRecCameraInput" accept="image/*" capture="environment" style="display:none;">
-    <input type="file" id="ingrRecGalleryInput" accept="image/*" style="display:none;">
+    <!-- 拍照识别：相机/相册隐藏输入（capture 在手机上调起相机）
+         V710bw-fix4: display:none 在 PWA standalone 模式下被浏览器安全策略拦截，
+         改为 fixed 定位移出视口（DOM 可见但视觉隐藏），确保 .click() 能触发 -->
+    <input type="file" id="ingrRecCameraInput" accept="image/*" capture="environment" style="position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;">
+    <input type="file" id="ingrRecGalleryInput" accept="image/*" style="position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;">
 
     <!-- 冰箱：编辑食材模态框 -->
     <div class="fridge-modal" id="editFridgeModal">
@@ -43373,7 +43380,8 @@ function openMomentDiaryModal(autoPhoto) {
         + '<div style="font-size:11px;color:#D1D5DB;margin-top:2px;">不写字也能保存</div>'
         + '</div>'
         + '<div id="dtMomImgs" style="display:none;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>'
-        + '<input type="file" id="dtMomImgInput" accept="image/*" multiple' + (autoPhoto ? ' capture="environment"' : '') + ' style="display:none;">'
+        // V710bw-fix4: display:none 在 PWA standalone 下拦截，改 fixed 定位移出视口
+        + '<input type="file" id="dtMomImgInput" accept="image/*" multiple' + (autoPhoto ? ' capture="environment"' : '') + ' style="position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;">'
         // 文字（可选）
         + '<textarea id="dtMomContent" rows="3" placeholder="记点什么…（可不写）" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #FED7AA;border-radius:12px;font-size:14px;line-height:1.6;resize:none;margin-top:12px;"></textarea>'
         // 情绪 6 emoji
@@ -74664,8 +74672,8 @@ function renderOrderDetail() {
             '<button onclick="document.getElementById(\'orderCameraInput\').click()" style="flex:1;background:#2563EB;color:white;border:none;border-radius:6px;padding:7px;font-size:12px;font-weight:600;cursor:pointer;">📷 拍照识别</button>' +
             '<button onclick="document.getElementById(\'orderAlbumInput\').click()" style="flex:1;background:#0891B2;color:white;border:none;border-radius:6px;padding:7px;font-size:12px;font-weight:600;cursor:pointer;">🖼️ 相册选择</button>' +
         '</div>' +
-        '<input type="file" id="orderCameraInput" accept="image/*" capture="environment" style="display:none;" onchange="orderHandleMenuImages(this.files);this.value=\'\';">' +
-        '<input type="file" id="orderAlbumInput" accept="image/*" multiple style="display:none;" onchange="orderHandleMenuImages(this.files);this.value=\'\';">' +
+        '<input type="file" id="orderCameraInput" accept="image/*" capture="environment" style="position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;" onchange="orderHandleMenuImages(this.files);this.value=\'\';">' +
+        '<input type="file" id="orderAlbumInput" accept="image/*" multiple style="position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;" onchange="orderHandleMenuImages(this.files);this.value=\'\';">' +
         '<div id="orderImgStatus" style="display:none;margin-top:6px;font-size:11px;border-radius:6px;padding:5px 8px;line-height:1.5;"></div>' +
         '<div style="font-size:12px;font-weight:600;color:#374151;margin:8px 0 4px;">🔗 美团链接</div>' +
         '<div style="display:flex;gap:6px;">' +
