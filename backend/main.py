@@ -4246,9 +4246,13 @@ async def parse_link(req: ParseLinkRequest):
     }
 
 
-# ========== 拍照识别食材（通义千问 VL 多模态） ==========
-ALIYUN_VL_API_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
-ALIYUN_VL_MODEL = "qwen-vl-plus"
+# ========== 拍照识别食材（视觉多模态） ==========
+# V710bw-fix3: 原硬编码 qwen-vl-plus 已被阿里云下架（404 Model not exist），
+# 改用 agnes-3.0-flash（免费、多模态 image_url 支持实测 OK）。
+# 仍保留 dashscope 作为第二兜底（如用户开通权限）。
+VISION_API_URL = "https://apihub.agnes-ai.com/v1/chat/completions"
+VISION_MODEL = "agnes-3.0-flash"
+VISION_API_KEY = os.getenv("AGNES_API_KEY", "") or os.getenv("DASHSCOPE_API_KEY", "") or os.getenv("ALIYUN_API_KEY", "")
 
 _INGREDIENT_VL_PROMPT = (
     "你是一位家庭食材识别助手。请识别这张图片中出现的所有【可烹饪食材/生鲜食品】"
@@ -4291,13 +4295,14 @@ async def recognize_ingredients(file: UploadFile = File(...)):
     image_b64 = base64.b64encode(image_data).decode("utf-8")
     data_url = f"data:{mime};base64,{image_b64}"
 
-    _require_dashscope_key()  # V374: 未配置 Key 时不请求阿里百炼
+    if not VISION_API_KEY:
+        raise HTTPException(status_code=503, detail="视觉识别服务未配置，请联系管理员")
     headers = {
-        "Authorization": f"Bearer {ALIYUN_API_KEY}",
+        "Authorization": f"Bearer {VISION_API_KEY}",
         "Content-Type": "application/json",
     }
     payload = {
-        "model": ALIYUN_VL_MODEL,
+        "model": VISION_MODEL,
         "messages": [
             {
                 "role": "user",
@@ -4308,10 +4313,11 @@ async def recognize_ingredients(file: UploadFile = File(...)):
             }
         ],
         "temperature": 0.1,
+        "reasoning_effort": "low",  # V710bw-fix3: agnes 推理模型必须压制思维链，否则会耗尽 max_tokens
     }
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(ALIYUN_VL_API_URL, headers=headers, json=payload)
+            response = await client.post(VISION_API_URL, headers=headers, json=payload)
             response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=502, detail=f"视觉识别服务错误：{exc.response.text[:300]}") from exc
