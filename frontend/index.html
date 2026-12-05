@@ -14542,6 +14542,133 @@ setInterval(function () { try { _tryServerBackup(); } catch(e) {} }, 6 * 60 * 60
 // 页面加载 2 分钟后也触发一次（首次启动兜底）
 setTimeout(function () { try { _tryServerBackup(); } catch(e) {} }, 2 * 60 * 1000);
 
+// ====== V710bw: Phase 1 云同步 —— 启动时自动比对时间戳 + 按键合并 ======
+// 合并策略：数组 union by id（家人各加的食材不丢），dict key-level merge（按日 keyed 的食记），
+// 标量/字符串云端覆盖（保守，单值不冲突）。合并后弹轻量 Toast 提示，不阻塞。
+async function _tryCloudPullOnStart() {
+    try {
+        if (window.__demoMode) return;
+        var fid = getFamilyId();
+        if (!fid) return;
+        var resp = await fetch('/api/family-backup/get', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ familyId: fid })
+        });
+        if (!resp.ok) return;
+        var j = await resp.json();
+        if (!j || !j.ok || !j.data) return;
+        var cloudUpdatedAt = parseInt(j.updatedAt, 10) || 0;
+        if (!cloudUpdatedAt) return;
+        // 本地最近一次推到云端的时间（_lastServerBackupAt 秒级；cloudUpdatedAt 也是秒级）
+        var localLastPush = parseInt(localStorage.getItem('_lastServerBackupAt') || '0', 10);
+        // 如果本地从没推过（= 这是第一次在这个设备上运行 _tryServerBackup），跳过拉取避免跟现有本地数据打架
+        if (!localLastPush) { console.log('[云同步] 本机从未推过云端，首次不拉取（等下次操作触发推送后自动同步）'); return; }
+        // 云端比本地新才合并（差值 ≥ 5 秒防时钟抖动）
+        if (cloudUpdatedAt <= localLastPush + 5) { console.log('[云同步] 云端与本地同步 ✓'); return; }
+        var merged = _mergeCloudData(j.data, fid);
+        if (!merged) return;
+        // 合并成功 → 把本地"最后同步时间"更新为云端 updatedAt
+        localStorage.setItem('_lastServerBackupAt', String(cloudUpdatedAt));
+        console.log('[云同步] ✓ 已合并 ' + merged + ' 个键（云端快照 ' + new Date(cloudUpdatedAt * 1000).toLocaleString() + '）');
+        // 轻量提示（不阻塞，3 秒后自动消失）
+        try {
+            if (typeof showToast === 'function') {
+                showToast('家人数据已同步 · ' + merged + ' 项更新', 3000);
+            }
+        } catch(e) {}
+    } catch(e) { /* 云拉取失败静默，本地数据不受影响 */ }
+}
+
+// V710bw: 按键合并云端数据到 localStorage。返回合并的键数量（0 表示无实际变化）
+function _mergeCloudData(cloudData, fid) {
+    if (!cloudData || typeof cloudData !== 'object') return 0;
+    var changed = 0;
+    var keys = Object.keys(cloudData);
+    for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var cloudRaw = cloudData[k];
+        if (typeof cloudRaw !== 'string' || !cloudRaw) continue;
+        var localKey = fid + '_' + k;
+        var localRaw = null;
+        try { localRaw = localStorage.getItem(localKey); } catch(e) {}
+        // 本地没这个键 → 直接写入
+        if (localRaw === null) {
+            try { localStorage.setItem(localKey, cloudRaw); changed++; } catch(e) {}
+            continue;
+        }
+        // 内容完全相同 → 跳过
+        if (localRaw === cloudRaw) continue;
+        var mergedVal = _mergeKeyValue(localRaw, cloudRaw, k);
+        if (mergedVal === null) continue; // null 表示合并后没变化
+        try {
+            localStorage.setItem(localKey, mergedVal);
+            changed++;
+        } catch(e) {}
+    }
+    return changed;
+}
+
+// V710bw: 单键合并 —— 自动判断类型（数组/dict/标量）选策略
+function _mergeKeyValue(localRaw, cloudRaw, key) {
+    var localParsed = null, cloudParsed = null;
+    var localIsJson = false, cloudIsJson = false;
+    try { localParsed = JSON.parse(localRaw); localIsJson = true; } catch(e) {}
+    try { cloudParsed = JSON.parse(cloudRaw); cloudIsJson = true; } catch(e) {}
+    // 一方或双方不是 JSON → 云端覆盖标量
+    if (!localIsJson || !cloudIsJson) return cloudRaw;
+    // 数组 → union by id
+    if (Array.isArray(localParsed) && Array.isArray(cloudParsed)) {
+        var union = _unionById(localParsed, cloudParsed);
+        // 如果 union 后长度跟本地一样 → 没变化，返回 null 跳过
+        if (union.length === localParsed.length) return null;
+        return JSON.stringify(union);
+    }
+    // 对象（dict）→ key-level merge（云端新 key 加进来，已有 key 保留本地 —— LWW 保守）
+    if (typeof localParsed === 'object' && typeof cloudParsed === 'object' && localParsed !== null && cloudParsed !== null) {
+        var merged = {};
+        var changedObj = false;
+        // 先拷本地全部
+        Object.keys(localParsed).forEach(function(lk) { merged[lk] = localParsed[lk]; });
+        // 云端的 key，如果本地没有 → 加进来
+        Object.keys(cloudParsed).forEach(function(ck) {
+            if (!(ck in merged)) { merged[ck] = cloudParsed[ck]; changedObj = true; }
+            // 已存在 → 保守策略：如果云端 value 不同且本地 value 是 null/undefined → 覆盖（兜底）
+            else if ((merged[ck] === null || merged[ck] === undefined) && cloudParsed[ck] !== null && cloudParsed[ck] !== undefined) {
+                merged[ck] = cloudParsed[ck]; changedObj = true;
+            }
+        });
+        if (!changedObj) return null;
+        return JSON.stringify(merged);
+    }
+    // 其他情况 → 云端覆盖
+    return cloudRaw;
+}
+
+// V710bw: 数组 union by id（如果元素没有 id → 退化为 concat 后 JSON.stringify 去重）
+function _unionById(arr1, arr2) {
+    var hasId = arr1.length > 0 && typeof arr1[0] === 'object' && arr1[0] !== null && 'id' in arr1[0];
+    if (!hasId && (arr2.length === 0 || !(typeof arr2[0] === 'object' && arr2[0] !== null && 'id' in arr2[0]))) {
+        // 都没 id → 简单去重
+        var seenStr = {}; var outStr = [];
+        (arr1.concat(arr2)).forEach(function(x) { var s = JSON.stringify(x); if (!seenStr[s]) { seenStr[s] = true; outStr.push(x); } });
+        return outStr;
+    }
+    // 有 id → 用 Set 去重
+    var seen = {}; var out = [];
+    arr1.forEach(function(x) {
+        var id = (x && typeof x === 'object') ? String(x.id) : JSON.stringify(x);
+        if (id !== 'undefined' && id !== 'null' && !seen[id]) { seen[id] = true; out.push(x); }
+    });
+    arr2.forEach(function(x) {
+        var id = (x && typeof x === 'object') ? String(x.id) : JSON.stringify(x);
+        if (id !== 'undefined' && id !== 'null' && !seen[id]) { seen[id] = true; out.push(x); }
+    });
+    return out;
+}
+
+// V710bw: 页面就绪后触发云拉取（在启动 2min 推送之前执行，先拉再推）
+setTimeout(function () { try { _tryCloudPullOnStart(); } catch(e) {} }, 5000);
+
 async function cloudBackupRestoreIfNeeded() {
     try {
         if (window.__demoMode) return false; // V195: 演示数据由引导脚本单独灌入，不走恢复链路
