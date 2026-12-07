@@ -87238,11 +87238,33 @@ function _hmDayAdopted(dateKey) {
     } catch (e) { return false; }
 }
 function _hmAdoptedToday() { return _hmDayAdopted(_hmDateKey(new Date())); }
-// V460: 营养师菜单结构校验——同餐只留 1 道糊/粥/羹/汤/面；全天不重复同一道菜、同一蔬菜主食材
+// V460: 营养师菜单结构校验——同餐只留 1 道糊/粥/羹/汤/面；全天不重复同一道菜、同一蔬菜主食材、同一肉类主食材
 var _HM_VEG_WORDS = ['菠菜', '西兰花', '菜心', '油麦菜', '生菜', '小白菜', '大白菜', '青菜', '时蔬', '芹菜', '韭菜', '黄瓜', '番茄', '西红柿', '胡萝卜', '白萝卜', '萝卜', '南瓜', '山药', '土豆', '茄子', '豆角', '青椒', '彩椒', '木耳', '香菇', '杏鲍菇', '菌菇', '莲藕', '冬瓜'];
 function _hmVegKey(name) {
     for (var i = 0; i < _HM_VEG_WORDS.length; i++) {
         if (String(name).indexOf(_HM_VEG_WORDS[i]) >= 0) return _HM_VEG_WORDS[i];
+    }
+    return '';
+}
+// V710bw: 主食材（肉/鱼/禽/蛋/豆）去重——同一餐里不推荐两道鱼或两道猪
+var _HM_PROTEIN_WORDS = [
+    // 鱼类
+    ['鱼', '鱼'], ['鲈鱼', '鱼'], ['鳕鱼', '鱼'], ['鲫鱼', '鱼'], ['草鱼', '鱼'], ['带鱼', '鱼'], ['黄花', '鱼'], ['三文鱼', '鱼'], ['鲑', '鱼'], ['鲅', '鱼'], ['鲤', '鱼'], ['鲢', '鱼'], ['鳙', '鱼'], ['鲳', '鱼'], ['比目', '鱼'], ['鳗', '鱼'], ['鳝', '鱼'], ['黄辣丁', '鱼'], ['罗非', '鱼'],
+    // 虾蟹贝
+    ['虾', '虾'], ['蟹', '蟹'], ['贝', '贝'], ['蛤', '贝'], ['蛤喇', '贝'], ['生蚝', '贝'], ['牡蛎', '贝'], ['扇贝', '贝'], ['青口', '贝'], ['鲍鱼', '贝'],
+    // 肉类
+    ['猪', '猪'], ['五花肉', '猪'], ['排骨', '猪'], ['里脊', '猪'], ['猪蹄', '猪'], ['肘子', '猪'], ['猪肝', '猪'], ['牛肉', '牛'], ['牛排', '牛'], ['牛腩', '牛'], ['牛腱', '牛'], ['牛尾', '牛'], ['羊肉', '羊'], ['羊排', '羊'], ['羊腿', '羊'], ['羊肚', '羊'],
+    // 禽类
+    ['鸡', '鸡'], ['鸡腿', '鸡'], ['鸡翅', '鸡'], ['鸡胸', '鸡'], ['鸡爪', '鸡'], ['鸭肉', '鸭'], ['鸭腿', '鸭'], ['鸭翅', '鸭'], ['鸭掌', '鸭'], ['鹅肉', '鹅'],
+    // 蛋类
+    ['蛋', '蛋'], ['鸡蛋', '蛋'], ['鸭蛋', '蛋'], ['鹌鹑蛋', '蛋'],
+    // 豆制品
+    ['豆腐', '豆腐'], ['豆干', '豆腐'], ['腐竹', '豆腐'], ['豆皮', '豆腐'], ['豆腐皮', '豆腐']
+];
+function _hmProteinKey(name) {
+    var n = String(name);
+    for (var i = 0; i < _HM_PROTEIN_WORDS.length; i++) {
+        if (n.indexOf(_HM_PROTEIN_WORDS[i][0]) >= 0) return _HM_PROTEIN_WORDS[i][1];
     }
     return '';
 }
@@ -87381,7 +87403,7 @@ window._hmForceHomeMeal = function (dk, mk, ev) {
 function _hmApplyMenuRules(menu) {
     if (!menu) return menu;
     var liquidRe = /(粥|糊|羹|汤|面)$/;
-    var seenDish = {}, usedVeg = {};
+    var seenDish = {}, usedVeg = {}, usedProtein = {};
     ['breakfast', 'lunch', 'dinner'].forEach(function (mt) {
         var out = [], hasLiquid = false;
         (menu[mt] || []).forEach(function (d) {
@@ -87392,9 +87414,13 @@ function _hmApplyMenuRules(menu) {
             if (liquidRe.test(name) && hasLiquid) return;
             var veg = _hmVegKey(name);
             if (veg && usedVeg[veg]) return;
+            // V710bw: 同一主食材（鱼/猪/鸡/豆腐等）一菜，避免"清蒸鲈鱼+番茄炖鳕鱼"双鱼
+            var prot = _hmProteinKey(name);
+            if (prot && usedProtein[prot]) return;
             seenDish[dishKey] = 1;
             if (liquidRe.test(name)) hasLiquid = true;
             if (veg) usedVeg[veg] = 1;
+            if (prot) usedProtein[prot] = 1;
             out.push(d);
         });
         // 去重后不足本餐最低道数时补安全菜（3 人及以上至少 3 道），避免只剩一碗汤
@@ -87403,11 +87429,12 @@ function _hmApplyMenuRules(menu) {
             var fillers = mt === 'breakfast' ? ['水煮蛋', '温热牛奶', '蒸南瓜', '全麦面包'] : ['糙米饭', '杂粮饭', '米饭', '清炒时蔬', '蒜蓉西兰花'];
             for (var i = 0; i < fillers.length && out.length < minDishes; i++) {
                 var f = fillers[i];
-                var fv = _hmVegKey(f);
-                if (seenDish[f] || (fv && usedVeg[fv])) continue;
+                var fv = _hmVegKey(f), fp = _hmProteinKey(f);
+                if (seenDish[f] || (fv && usedVeg[fv]) || (fp && usedProtein[fp])) continue;
                 out.push({ name: f, tag: '清淡少油' });
                 seenDish[f] = 1;
                 if (fv) usedVeg[fv] = 1;
+                if (fp) usedProtein[fp] = 1;
             }
         }
         menu[mt] = out.slice(0, minDishes >= 3 ? 3 : 2);
