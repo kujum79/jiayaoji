@@ -5018,59 +5018,120 @@ async def api_weather(req: WeatherRequest):
     if hit and now - hit.get("ts", 0) < _WEATHER_CACHE_TTL:
         return hit["data"]
 
-    if not QWEATHER_API_KEY:
-        return _weather_error("未配置 QWEATHER_API_KEY（backend/.env）")
-
-    # 认证只用 X-QW-Api-Key（实测专属 Host 下与 Bearer 双发时上游按 Bearer 校验导致 401）
-    headers = {"X-QW-Api-Key": QWEATHER_API_KEY}
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            # 2) 城市搜索 → LocationID
-            geo = await client.get(
-                QWEATHER_GEO_URL,
-                params={"location": city, "number": 1, "lang": "zh"},
-                headers=headers,
-            )
-            geo.raise_for_status()
-            geo_data = geo.json()
-            if geo_data.get("code") != "200" or not geo_data.get("location"):
-                return _weather_error(f"城市查询失败(code={geo_data.get('code')})")
-            location_id = str(geo_data["location"][0].get("id") or "")
-            city_name = str(geo_data["location"][0].get("name") or city)
-            # 3) 7 天预报（days<7 时截取前 N 天）
-            wx = await client.get(
-                QWEATHER_7D_URL,
-                params={"location": location_id, "lang": "zh"},
-                headers=headers,
-            )
-            wx.raise_for_status()
-            wx_data = wx.json()
-    except Exception as exc:  # 兜底：任何上游异常（httpx/解析/未知）都降级，不阻塞主流程
-        return _weather_error(str(exc))
-
-    if wx_data.get("code") != "200" or not wx_data.get("daily"):
-        return _weather_error(f"预报获取失败(code={wx_data.get('code')})")
-
     daily_out = []
-    for d in wx_data.get("daily", [])[:days]:
-        daily_out.append({
-            "date": str(d.get("fxDate") or ""),
-            "textDay": str(d.get("textDay") or ""),
-            "textNight": str(d.get("textNight") or ""),
-            "tempMax": _wx_int(d.get("tempMax")),
-            "tempMin": _wx_int(d.get("tempMin")),
-            "humidity": _wx_int(d.get("humidity")),
-            "precip": _wx_float(d.get("precip")),
-            "windScale": str(d.get("windScaleDay") or ""),
-        })
+    city_name = city
+
+    # ========== 主方案：和风天气 ==========
+    qw_ok = False
+    if QWEATHER_API_KEY:
+        headers = {"X-QW-Api-Key": QWEATHER_API_KEY}
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                geo = await client.get(
+                    QWEATHER_GEO_URL,
+                    params={"location": city, "number": 1, "lang": "zh"},
+                    headers=headers,
+                )
+                geo.raise_for_status()
+                geo_data = geo.json()
+                if geo_data.get("code") == "200" and geo_data.get("location"):
+                    location_id = str(geo_data["location"][0].get("id") or "")
+                    city_name = str(geo_data["location"][0].get("name") or city)
+                    wx = await client.get(
+                        QWEATHER_7D_URL,
+                        params={"location": location_id, "lang": "zh"},
+                        headers=headers,
+                    )
+                    wx.raise_for_status()
+                    wx_data = wx.json()
+                    if wx_data.get("code") == "200" and wx_data.get("daily"):
+                        for d in wx_data.get("daily", [])[:days]:
+                            daily_out.append({
+                                "date": str(d.get("fxDate") or ""),
+                                "textDay": str(d.get("textDay") or ""),
+                                "textNight": str(d.get("textNight") or ""),
+                                "tempMax": _wx_int(d.get("tempMax")),
+                                "tempMin": _wx_int(d.get("tempMin")),
+                                "humidity": _wx_int(d.get("humidity")),
+                                "precip": _wx_float(d.get("precip")),
+                                "windScale": str(d.get("windScaleDay") or ""),
+                            })
+                        qw_ok = True
+        except Exception:
+            pass  # 和风失败不报错，直接走备用
+
+    # ========== 备用方案：Open-Meteo（完全免费，无 Key） ==========
+    if not qw_ok:
+        try:
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+                # 先用 Nominatim 地理编码（OpenStreetMap，免费）
+                geo_resp = await client.get(
+                    "https://nominatim.openstreetmap.org/search",
+                    params={"q": city, "format": "json", "limit": 1, "accept-language": "zh-CN"},
+                    headers={"User-Agent": "Jiayaoji/1.0"},
+                )
+                geo_resp.raise_for_status()
+                geo_json = geo_resp.json()
+                if not geo_json:
+                    return _weather_error(f"未找到城市: {city}")
+                lat = float(geo_json[0]["lat"])
+                lon = float(geo_json[0]["lon"])
+                city_name = str(geo_json[0].get("display_name") or city).split(",")[0].strip()
+                # Open-Meteo 7天预报
+                wx_resp = await client.get(
+                    "https://api.open-meteo.com/v1/forecast",
+                    params={
+                        "latitude": lat, "longitude": lon,
+                        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_mean",
+                        "timezone": "auto", "forecast_days": days,
+                    },
+                )
+                wx_resp.raise_for_status()
+                wx_json = wx_resp.json()
+                daily = wx_json.get("daily", {})
+                times = daily.get("time", [])
+                for i in range(len(times)):
+                    daily_out.append({
+                        "date": str(times[i]),
+                        "textDay": _wx_wmo_text(daily.get("weather_code", [0])[i]),
+                        "textNight": _wx_wmo_text(daily.get("weather_code", [0])[i]),
+                        "tempMax": _wx_int(daily.get("temperature_2m_max", [0])[i]),
+                        "tempMin": _wx_int(daily.get("temperature_2m_min", [0])[i]),
+                        "humidity": _wx_int(daily.get("relative_humidity_2m_mean", [50])[i]),
+                        "precip": _wx_float(daily.get("precipitation_sum", [0])[i]),
+                        "windScale": "",
+                    })
+        except Exception as exc:
+            return _weather_error(str(exc))
+
+    if not daily_out:
+        return _weather_error("预报数据为空")
 
     result = {"city": city_name, "daily": daily_out, "summary": _summarize_weather(daily_out)}
     _WEATHER_CACHE[cache_key] = {"ts": now, "data": result}
-    # 防膨胀：超过 50 个城市缓存时淘汰最旧条目
     if len(_WEATHER_CACHE) > 50:
         oldest = min(_WEATHER_CACHE.items(), key=lambda kv: kv[1].get("ts", 0))[0]
         _WEATHER_CACHE.pop(oldest, None)
     return result
+
+
+def _wx_wmo_text(code: int) -> str:
+    """Open-Meteo WMO weather code → 中文天气描述"""
+    try:
+        c = int(code)
+    except (TypeError, ValueError):
+        return ""
+    mapping = {
+        0: "晴", 1: "晴", 2: "多云", 3: "阴",
+        45: "雾", 48: "雾",
+        51: "小雨", 53: "小雨", 55: "中雨", 56: "小雨", 57: "中雨",
+        61: "小雨", 63: "中雨", 65: "大雨", 66: "小雨", 67: "大雨",
+        71: "小雪", 73: "中雪", 75: "大雪", 77: "雪粒",
+        80: "阵雨", 81: "中阵雨", 82: "大暴雨",
+        85: "阵雪", 86: "大阵雪",
+        95: "雷阵雨", 96: "雷阵雨伴冰雹", 99: "大雷暴",
+    }
+    return mapping.get(c, "")
 
 
 # ========== V139: 食养堂每日一课（POST /api/daily-tip） ==========
