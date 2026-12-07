@@ -2436,14 +2436,12 @@
         .kb-tag-dropdown-trigger:active { background: #FFEDD5; }
         .kb-tag-dropdown-menu {
             display: none;
-            position: absolute;
-            top: calc(100% + 4px);
-            left: 0;
-            z-index: 9999;
+            position: fixed;
+            z-index: 10001;
             background: #fff;
             border: 1px solid #E5E7EB;
             border-radius: 10px;
-            box-shadow: 0 6px 20px rgba(0,0,0,0.12);
+            box-shadow: 0 -6px 20px rgba(0,0,0,0.12);
             padding: 10px;
             max-width: 320px;
             min-width: 220px;
@@ -64761,14 +64759,41 @@ function autoRecommendTags(mainCat, subCat) {
     updateSceneTagButtons(mainCat, subCat);
 }
 
-// 下拉面板开关（综合标签 / 场景标签）
-function toggleKbDropdown(id) {
-    const menu = document.getElementById(id);
+// 下拉面板开关（综合标签 / 场景标签）— position:fixed 绕过 modal overflow
+function toggleKbDropdown(menuId, triggerEl) {
+    const menu = document.getElementById(menuId);
     if (!menu) return;
     const isOpen = menu.classList.contains('open');
     // 先关闭所有
     document.querySelectorAll('.kb-tag-dropdown-menu.open').forEach(m => m.classList.remove('open'));
-    if (!isOpen) menu.classList.add('open');
+    if (isOpen) return;
+    // 定位
+    const btn = triggerEl || document.querySelector('[onclick*="' + menuId + '"]');
+    if (btn) {
+        const r = btn.getBoundingClientRect();
+        const vh = window.innerHeight;
+        const vw = window.innerWidth;
+        const menuH = 260;
+        const menuW = Math.min(320, vw - 20);
+        // 优先向上弹，按钮上方空间够 60px 才向上
+        const spaceAbove = r.top;
+        const spaceBelow = vh - r.bottom;
+        let left = Math.max(8, Math.min(r.left, vw - menuW - 8));
+        if (spaceAbove >= menuH + 6) {
+            // 向上
+            menu.style.top = (r.top - menuH - 4) + 'px';
+            menu.style.bottom = 'auto';
+            menu.style.boxShadow = '0 -6px 20px rgba(0,0,0,0.12)';
+        } else {
+            // 向下
+            menu.style.top = (r.bottom + 4) + 'px';
+            menu.style.bottom = 'auto';
+            menu.style.boxShadow = '0 6px 20px rgba(0,0,0,0.12)';
+        }
+        menu.style.left = left + 'px';
+        menu.style.width = menuW + 'px';
+    }
+    menu.classList.add('open');
 }
 // 点击下拉外部自动关闭（一次性挂 body 监听）
 (function() {
@@ -92619,7 +92644,7 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
                     <label style="white-space:nowrap;">综合标签</label>
                     <input type="text" id="newKnowledgeTags" placeholder="点右侧下拉或直接输入" style="flex:1;min-width:120px;" />
                     <div class="kb-tag-dropdown" style="position:relative;display:inline-block;">
-                        <button type="button" class="kb-tag-dropdown-trigger" onclick="toggleKbDropdown('kbCommonTagsDropdown')">选择标签 ▾</button>
+                        <button type="button" class="kb-tag-dropdown-trigger" onclick="toggleKbDropdown('kbCommonTagsDropdown', this)">选择标签 ▾</button>
                         <div id="kbCommonTagsDropdown" class="kb-tag-dropdown-menu">
                             <div class="kb-tag-dropdown-hint">点击可多选，已选标签会高亮</div>
                             <div id="commonTagsContainer" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
@@ -92630,7 +92655,7 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
                     <label style="white-space:nowrap;">场景标签</label>
                     <input type="text" id="newKnowledgeSceneTags" value="" placeholder="点右侧下拉或直接输入" style="flex:1;min-width:60px;" />
                     <div class="kb-tag-dropdown" style="position:relative;display:inline-block;">
-                        <button type="button" class="kb-tag-dropdown-trigger" onclick="toggleKbDropdown('kbSceneTagsDropdown')">选择场景 ▾</button>
+                        <button type="button" class="kb-tag-dropdown-trigger" onclick="toggleKbDropdown('kbSceneTagsDropdown', this)">选择场景 ▾</button>
                         <div id="kbSceneTagsDropdown" class="kb-tag-dropdown-menu">
                             <div class="kb-tag-dropdown-hint">点击可多选</div>
                             <div id="defaultSceneTagsContainer" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
