@@ -32162,14 +32162,59 @@ async function _ensureWeatherData() {
         var city = _getWeatherCity();
         if (!city) { _weatherDataCache = { ts: 0, data: null, noCity: true }; return _weatherDataCache; } // 无地址不缓存，填完地址立即生效
         if (_weatherDataCache.data && Date.now() - _weatherDataCache.ts < 30 * 60 * 1000) return _weatherDataCache;
-        var fast = new Promise(function (r) { setTimeout(function () { r(null); }, 3000); });
-        var api = fetch('/api/weather', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ city: city, days: 7 }) })
-            .then(function (r) { return r.json(); });
-        var wx = await Promise.race([api, fast]);
-        var ok = wx && !wx.error && Array.isArray(wx.daily) && wx.daily.length;
+
+        var wx = null;
+        // 方案1: 后端代理（有 Key 时走和风，否则走 Open-Meteo）
+        try {
+            var fast = new Promise(function (r) { setTimeout(function () { r(null); }, 4000); });
+            var api = fetch('/api/weather', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ city: city, days: 7 }) })
+                .then(function (r) { return r.json(); });
+            wx = await Promise.race([api, fast]);
+            if (wx && wx.error) wx = null;
+        } catch (e) { wx = null; }
+
+        // 方案2: 前端直连 Open-Meteo（服务器出站被封时的备用）
+        if (!wx || !wx.daily || !wx.daily.length) {
+            try {
+                var geoR = await fetch('https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(city) + '&format=json&limit=1&accept-language=zh-CN', { headers: { 'Accept': 'application/json' } });
+                var geoList = await geoR.json();
+                if (geoList && geoList.length) {
+                    var lat = parseFloat(geoList[0].lat), lon = parseFloat(geoList[0].lon);
+                    var wxR = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_mean&timezone=auto&forecast_days=7');
+                    var raw = await wxR.json();
+                    wx = _transformOpenMeteo(raw, city);
+                }
+            } catch (e) { wx = null; }
+        }
+
+        var ok = wx && Array.isArray(wx.daily) && wx.daily.length;
         _weatherDataCache = { ts: Date.now(), data: ok ? wx : null, noCity: false };
     } catch (e) { _weatherDataCache = { ts: Date.now(), data: null, noCity: false }; }
     return _weatherDataCache;
+}
+// Open-Meteo → 和风格式适配
+function _transformOpenMeteo(raw, city) {
+    if (!raw || !raw.daily) return null;
+    var WMO = {0:'晴',1:'晴',2:'多云',3:'阴',45:'雾',48:'雾',
+        51:'小雨',53:'小雨',55:'中雨',56:'小雨',57:'中雨',
+        61:'小雨',63:'中雨',65:'大雨',66:'小雨',67:'大雨',
+        71:'小雪',73:'中雪',75:'大雪',77:'雪粒',
+        80:'阵雨',81:'中阵雨',82:'大暴雨',85:'阵雪',86:'大阵雪',
+        95:'雷阵雨',96:'雷阵雨伴冰雹',99:'大雷暴'};
+    var daily = [], d = raw.daily;
+    for (var i = 0; i < (d.time||[]).length; i++) {
+        daily.push({
+            date: d.time[i],
+            textDay: WMO[d.weather_code[i]] || '',
+            textNight: WMO[d.weather_code[i]] || '',
+            tempMax: Math.round(d.temperature_2m_max[i]),
+            tempMin: Math.round(d.temperature_2m_min[i]),
+            humidity: Math.round(d.relative_humidity_2m_mean ? d.relative_humidity_2m_mean[i] : 50),
+            precip: d.precipitation_sum ? d.precipitation_sum[i] : 0,
+            windScale: '',
+        });
+    }
+    return { city: city, daily: daily };
 }
 // V138: 天气文本→emoji
 function _weatherEmoji(text) {
