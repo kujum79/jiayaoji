@@ -57365,9 +57365,14 @@ function getRelatedArticlesForKnowledge(item) {
 }
 
 function getKnowledgeCategories() {
+    // V710bx-fix2: 分类结构版本号 —— bump 后强制清 localStorage 旧缓存
+    // 触发场景：去医疗化改造后，用户本地 knowledgeCategories 仍存旧子分类名（内科食方/外科食方/药膳菜...）
+    var KC_VERSION = 'v710bx';
     var raw = null;
     try { raw = lsGet('knowledgeCategories'); } catch(e) {}
-    if (raw) {
+    var storedVersion = '';
+    try { storedVersion = lsGet('knowledgeCategories_ver') || ''; } catch(e) {}
+    if (raw && storedVersion === KC_VERSION) {
         var parsed = null;
         try { parsed = JSON.parse(raw); } catch(e) {}
         if (parsed) { var _pm = _mergeDefaultSubCategories(parsed); _alignTreeArrays(_pm); return _pm; }
@@ -57403,7 +57408,7 @@ function getKnowledgeCategories() {
             });
         });
     } catch(e) {}
-    try { lsSet('knowledgeCategories', JSON.stringify(init)); } catch(e) {}
+    try { lsSet('knowledgeCategories', JSON.stringify(init)); lsSet('knowledgeCategories_ver', KC_VERSION); } catch(e) {}
     var _im = _mergeDefaultSubCategories(init); _alignTreeArrays(_im); return _im;
 }
 // 旧数据迁移：把 DEFAULT_CATEGORY_TREE 中缺失的默认子分类合并进已存的树（只增不删，保护用户自定义分类）
