@@ -1924,6 +1924,38 @@ def _fh_migrate_v405(conn) -> None:
     conn.execute("ALTER TABLE food_hall_pub_days ADD COLUMN dishes TEXT DEFAULT '[]'")
 
 
+# ========== V710bw-guard: 医疗敏感词过滤层 ==========
+# 微信小程序医疗类目红线词 —— 入库前统一替换成 **
+_MEDICAL_SENSITIVE_WORDS = [
+    '治疗', '治愈', '疗效', '根治', '处方', '特效药',
+    '肿瘤', '癌症', '癌', '瘤',  # 单独的癌/瘤也要拦（"抗癌"→"抗**"）
+    '临床', '诊断', '疗法', '疗程',
+    # 以下属于食疗类文章常见的高频违规词：
+    '医用', '药用',  # "药用XX"→"**XX"，食疗文章不该写药用
+]
+_MEDICAL_SENSITIVE_PATTERN = re.compile('|'.join(re.escape(w) for w in _MEDICAL_SENSITIVE_WORDS))
+
+
+def _sanitize_medical(text: Optional[str]) -> str:
+    """医疗敏感词脱敏：所有违规词 → **；None→''；非字符串→原样返回"""
+    if text is None:
+        return ''
+    if not isinstance(text, str):
+        return text
+    return _MEDICAL_SENSITIVE_PATTERN.sub('**', text)
+
+
+def _has_medical_sensitive(text: Optional[str]) -> Optional[str]:
+    """返回命中的第一个敏感词（用于日志/前端提示）；未命中返回 None"""
+    if not text or not isinstance(text, str):
+        return None
+    m = _MEDICAL_SENSITIVE_PATTERN.search(text)
+    return m.group(0) if m else None
+
+
+# ===================================================
+
+
 def _fh_db():
     """SQLite 连接（标准库零依赖），首次调用自动建表 + V402 双轨迁移 + V405 dishes 迁移。"""
     _FH_DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -1985,12 +2017,18 @@ async def admin_cloud_shifang_save(req: CloudShifangSaveRequest) -> Dict[str, An
             for it in req.items:
                 if not it.id or not it.content.strip():
                     continue
+                # V710bw-guard: 医疗敏感词脱敏（入库前统一过滤）
+                _hit = _has_medical_sensitive(it.content) or _has_medical_sensitive(it.title)
+                if _hit:
+                    print(f"[cloudshifang] 🚫 敏感词命中「{_hit}」→ 自动脱敏")
+                _title_s = _sanitize_medical(it.title.strip())
+                _content_s = _sanitize_medical(it.content)
                 conn.execute(
                     "INSERT INTO cloud_shifang (id, sym, title, content, source, updated_at) "
                     "VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
                     "sym=excluded.sym, title=excluded.title, content=excluded.content, "
                     "source=excluded.source, updated_at=excluded.updated_at",
-                    (it.id, it.sym.strip(), it.title.strip(), it.content, it.source.strip(), now_ms),
+                    (it.id, it.sym.strip(), _title_s, _content_s, it.source.strip(), now_ms),
                 )
                 saved += 1
             conn.commit()
@@ -3494,13 +3532,22 @@ async def admin_save_article(req: LibSaveRequest) -> JSONResponse:
     now = _time.strftime("%Y-%m-%d %H:%M:%S")
     pid = req.publish_date or _time.strftime("%Y-%m-%d")
     aid = _uuid.uuid4().hex[:12]
+    # V710bw-guard: 医疗敏感词脱敏（标题/摘要/正文/tips/tags 全量过滤）
+    _hit_all = _has_medical_sensitive(req.title) or _has_medical_sensitive(req.summary) or _has_medical_sensitive(req.content)
+    if _hit_all:
+        print(f"[save-article] 🚫 敏感词命中 → 自动脱敏")
+    _title_s = _sanitize_medical(req.title.strip())
+    _summary_s = _sanitize_medical(req.summary.strip())
+    _content_s = _sanitize_medical(req.content.strip())
+    _tips_s = [_sanitize_medical(str(t)) for t in (req.tips or [])]
+    _tags_s = [_sanitize_medical(str(t)) for t in (req.tags or [])]
     try:
         with _fh_scan_db() as conn:
             conn.execute(
                 "INSERT INTO food_hall_scan_uploads (id, publish_date, category, sub_category, title, summary, content, tips, tags, structured_data, article_type, review_status, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (aid, pid, req.category, req.sub_category, req.title.strip(), req.summary.strip(), req.content.strip(),
-                 _json.dumps(req.tips or [], ensure_ascii=False),
-                 _json.dumps(req.tags or [], ensure_ascii=False),
+                (aid, pid, req.category, req.sub_category, _title_s, _summary_s, _content_s,
+                 _json.dumps(_tips_s, ensure_ascii=False),
+                 _json.dumps(_tags_s, ensure_ascii=False),
                  req.structured_data or '',
                  req.article_type or '',
                  'pending', 'scan_upload', now, now),
