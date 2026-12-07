@@ -3576,6 +3576,7 @@
     .diary-date-center { text-align:center; flex:1 1 auto; min-width:0; }
     .diary-date-text { font-size:15px; font-weight:600; color:#374151; white-space:nowrap; }
     .diary-week-text { font-size:13px; color:#9CA3AF; margin-top:2px; white-space:nowrap; }
+    .diary-week-text.is-today { color:#EA580C; font-weight:600; }
     .diary-today-area { text-align:center; margin-bottom:12px; }
     .diary-today-btn { background:#FFF7ED; border:1px solid #FED7AA; border-radius:8px; padding:4px 14px; font-size:13px; color:#EA580C; cursor:pointer; transition:all .15s; }
     .diary-today-btn:hover { background:#FFEDD5; }
@@ -5135,10 +5136,9 @@ async function _submitFeedback() {
                             <div style="display:inline-flex;flex-direction:column;align-items:flex-start;">
                                 <div style="display:flex;align-items:center;justify-content:center;gap:6px;">
                                     <span id="diaryDateDisplay" class="diary-date-text">26.7.28</span>
-                                    <span id="diaryDayOfWeek" class="diary-week-text">周二</span>
+                                    <span id="diaryDayOfWeek" class="diary-week-text is-today">周二</span>
                                 </div>
                                 <div style="display:flex;align-items:center;gap:6px;margin-top:2px;min-width:0;">
-                                    <button id="diaryToday" class="diary-today-btn-inline">今天</button>
                                     <span id="diaryWeatherBar" class="diary-weather-bar"></span>
                                 </div>
                             </div>
@@ -69747,18 +69747,12 @@ function renderDiary() {
     const day = currentDiaryDate.getDate();
     const weekDays = ['周日','周一','周二','周三','周四','周五','周六'];
     document.getElementById('diaryDateDisplay').textContent = `${year % 100}.${month}.${day}`;
-    document.getElementById('diaryDayOfWeek').textContent = weekDays[currentDiaryDate.getDay()];
+    const _dow = document.getElementById('diaryDayOfWeek');
+    _dow.textContent = weekDays[currentDiaryDate.getDay()];
+    const _today = new Date(); _today.setHours(0,0,0,0);
+    _dow.classList.toggle('is-today', dateToKey(currentDiaryDate) === dateToKey(_today));
     // V138: 天气条随日期变动（异步，失败静默不影响渲染）
     try { updateDiaryWeatherBar(); } catch (e) {}
-
-    // 更新"今天"按钮状态
-    const todayBtn = document.getElementById('diaryToday');
-    if (todayBtn) {
-        const today = new Date(); today.setHours(0,0,0,0);
-        const isToday = dateToKey(currentDiaryDate) === dateToKey(today);
-        todayBtn.textContent = isToday ? '今天' : '回今天';
-        todayBtn.classList.toggle('active', !isToday);
-    }
 
     const meals = [
         { key: 'breakfast', icon: '🍳', name: '早餐' },
@@ -75475,7 +75469,7 @@ document.getElementById('diaryNext').addEventListener('click', function() {
     currentDiaryDate.setDate(currentDiaryDate.getDate() + 1);
     renderDiary();
 });
-document.getElementById('diaryToday').addEventListener('click', function() {
+const _todayBtn = document.getElementById('diaryToday'); if (_todayBtn) _todayBtn.addEventListener('click', function() {
     currentDiaryDate = new Date();
     renderDiary();
 });
