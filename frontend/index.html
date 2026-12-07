@@ -2418,11 +2418,40 @@
             background: white;
         }
         .knowledge-modal-body textarea {
-            min-height: 80px;
+            min-height: 140px;
             resize: vertical;
             padding: 10px 12px;
             font-size: 14px;
         }
+        .kb-tag-dropdown-trigger {
+            padding: 6px 12px;
+            border: 1px solid #FED7AA;
+            border-radius: 16px;
+            background: #FFF7ED;
+            font-size: 13px;
+            color: #C2410C;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .kb-tag-dropdown-trigger:active { background: #FFEDD5; }
+        .kb-tag-dropdown-menu {
+            display: none;
+            position: absolute;
+            top: calc(100% + 4px);
+            left: 0;
+            z-index: 9999;
+            background: #fff;
+            border: 1px solid #E5E7EB;
+            border-radius: 10px;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.12);
+            padding: 10px;
+            max-width: 320px;
+            min-width: 220px;
+            max-height: 260px;
+            overflow-y: auto;
+        }
+        .kb-tag-dropdown-menu.open { display: block; }
+        .kb-tag-dropdown-hint { font-size:11px; color:#9CA3AF; margin-bottom:6px; }
         .knowledge-source-tabs {
             display: flex;
             gap: 8px;
@@ -64732,6 +64761,26 @@ function autoRecommendTags(mainCat, subCat) {
     updateSceneTagButtons(mainCat, subCat);
 }
 
+// 下拉面板开关（综合标签 / 场景标签）
+function toggleKbDropdown(id) {
+    const menu = document.getElementById(id);
+    if (!menu) return;
+    const isOpen = menu.classList.contains('open');
+    // 先关闭所有
+    document.querySelectorAll('.kb-tag-dropdown-menu.open').forEach(m => m.classList.remove('open'));
+    if (!isOpen) menu.classList.add('open');
+}
+// 点击下拉外部自动关闭（一次性挂 body 监听）
+(function() {
+    if (window._kbDropdownDocBound) return;
+    window._kbDropdownDocBound = true;
+    document.addEventListener('click', function(e) {
+        if (!e.target.closest('.kb-tag-dropdown')) {
+            document.querySelectorAll('.kb-tag-dropdown-menu.open').forEach(m => m.classList.remove('open'));
+        }
+    });
+})();
+
 // 渲染常用标签按钮（根据分类动态显示）
 function renderCommonTagButtons(mainCat, subCat) {
     const container = document.getElementById('commonTagsContainer');
@@ -92566,15 +92615,27 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
                     <label style="white-space:nowrap;">综合标签</label>
-                    <input type="text" id="newKnowledgeTags" placeholder="例如：清热、夏季、绿豆" style="flex:1;min-width:120px;" />
+                    <input type="text" id="newKnowledgeTags" placeholder="点右侧下拉或直接输入" style="flex:1;min-width:120px;" />
+                    <div class="kb-tag-dropdown" style="position:relative;display:inline-block;">
+                        <button type="button" class="kb-tag-dropdown-trigger" onclick="toggleKbDropdown('kbCommonTagsDropdown')">选择标签 ▾</button>
+                        <div id="kbCommonTagsDropdown" class="kb-tag-dropdown-menu">
+                            <div class="kb-tag-dropdown-hint">点击可多选，已选标签会高亮</div>
+                            <div id="commonTagsContainer" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+                        </div>
+                    </div>
                 </div>
-                <div id="commonTagsContainer" style="display:flex;flex-wrap:wrap;gap:6px;padding:0 0 6px 0;"></div>
                 <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
                     <label style="white-space:nowrap;">场景标签</label>
-                    <input type="text" id="newKnowledgeSceneTags" value="" placeholder="点选或输入" style="flex:1;min-width:60px;" />
-                    <div id="defaultSceneTagsContainer" style="display:flex;gap:4px;flex-shrink:0;"></div>
+                    <input type="text" id="newKnowledgeSceneTags" value="" placeholder="点右侧下拉或直接输入" style="flex:1;min-width:60px;" />
+                    <div class="kb-tag-dropdown" style="position:relative;display:inline-block;">
+                        <button type="button" class="kb-tag-dropdown-trigger" onclick="toggleKbDropdown('kbSceneTagsDropdown')">选择场景 ▾</button>
+                        <div id="kbSceneTagsDropdown" class="kb-tag-dropdown-menu">
+                            <div class="kb-tag-dropdown-hint">点击可多选</div>
+                            <div id="defaultSceneTagsContainer" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
+                            <div id="sceneTagsContainer" style="display:flex;flex-wrap:wrap;gap:6px;padding-top:6px;"></div>
+                        </div>
+                    </div>
                 </div>
-                <div id="sceneTagsContainer" style="display:flex;flex-wrap:wrap;gap:6px;padding:0 0 6px 0;align-items:center;"></div>
             </div>
             <div style="padding:6px 0 12px;flex-shrink:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <label id="knowledgeImageReqLabel" style="font-size:14px;color:#374151;white-space:nowrap;margin:0;">上传图片</label>
