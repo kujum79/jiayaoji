@@ -65278,11 +65278,23 @@ function _kbInitSplitEditor() {
         titleRow.setAttribute('data-kb-moved2', '1');
         titleRow.style.marginBottom = '0';
         leftCol.appendChild(titleRow);  // DOM move，自动从 body 消失
-        // 缩短原标题输入框宽度，和右栏现标题 row 高度对齐
         var ti = document.getElementById('newKnowledgeTitle');
         if (ti) ti.style.flex = '1';
         var tl = titleRow.querySelector('label');
         if (tl) tl.style.fontSize = '13px';
+    }
+
+    // 左栏：move "内容 * 可从网文..." label 到原标题下方
+    var contentLabel = document.getElementById('newKnowledgeContentLabel');
+    if (contentLabel) {
+        contentLabel._kbOrigParent3 = contentLabel.parentNode;
+        contentLabel._kbOrigNext3 = contentLabel.nextSibling;
+        contentLabel.setAttribute('data-kb-moved3', '1');
+        contentLabel.style.marginTop = '0';
+        contentLabel.style.fontSize = '12px';
+        contentLabel.style.color = '#6B7280';
+        contentLabel.style.fontWeight = '600';
+        leftCol.appendChild(contentLabel);
     }
 
     var leftTa = document.createElement('textarea');
@@ -65394,30 +65406,32 @@ function _kbHandlePaste(e, container) {
 (function() {
     var _origClose = window.closeAddKnowledgeModal;
     window.closeAddKnowledgeModal = function() {
-        // 归位所有被 move 的元素（分类行 + 添加餐厅 + 原标题row）
-        var movedBack = document.querySelectorAll('[data-kb-moved="1"], [data-kb-moved2="1"]');
+        // 归位所有被 move 的元素（分类行 + 添加餐厅 + 原标题row + 内容label）
+        var movedBack = document.querySelectorAll('[data-kb-moved="1"], [data-kb-moved2="1"], [data-kb-moved3="1"]');
         movedBack.forEach(function (row) {
-            var p = row._kbOrigParent || row._kbOrigParent2;
-            var n = row._kbOrigNext || row._kbOrigNext2;
+            var p = row._kbOrigParent || row._kbOrigParent2 || row._kbOrigParent3;
+            var n = row._kbOrigNext || row._kbOrigNext2 || row._kbOrigNext3;
             if (p) p.insertBefore(row, n);
-            // 清理分类行的紧凑样式
+            // 清理所有 inline 样式
             row.style.display = '';
             row.style.gap = '';
             row.style.marginBottom = '';
+            row.style.marginTop = '';
             row.style.flex = '';
             row.style.flexWrap = '';
+            row.style.fontSize = '';
+            row.style.color = '';
+            row.style.fontWeight = '';
             row.querySelectorAll ? row.querySelectorAll('select').forEach(function (sel) {
                 sel.style.flex = '';
                 sel.style.width = '';
             }) : null;
             row.querySelectorAll ? Array.from(row.children).forEach(function (c) { c.style.flex = ''; c.style.width = ''; }) : null;
-            // 清理原标题 row 的样式
             var ti = row.querySelector ? row.querySelector('#newKnowledgeTitle') : null;
             if (ti) ti.style.flex = '';
-            var tl = row.querySelector ? row.querySelector('label') : null;
-            if (tl) tl.style.fontSize = '';
             row.removeAttribute('data-kb-moved');
             row.removeAttribute('data-kb-moved2');
+            row.removeAttribute('data-kb-moved3');
         });
         // 恢复 header 的 justify-content:space-between
         var headerRow = document.querySelector('.knowledge-modal-header > div');
@@ -93007,7 +93021,7 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
                     <label style="white-space:nowrap;">标题 *</label>
                     <input type="text" id="newKnowledgeTitle" placeholder="例如：小暑饮食指南" style="flex:1;" />
                 </div>
-                <label id="newKnowledgeContentLabel">内容 * <span style="font-size:13px;color:#9CA3AF;font-weight:normal;">（可从网文、笔记中复制粘贴内容）</span><button type="button" id="kbReviewPolishBtn" onclick="kbReviewPolishContent()" style="display:none;margin-left:6px;padding:3px 12px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:white;border:none;border-radius:12px;font-size:12px;font-weight:600;cursor:pointer;vertical-align:middle;">🤖 AI润色</button></label>
+                <label id="newKnowledgeContentLabel">内容 * <span style="font-size:13px;color:#9CA3AF;font-weight:normal;">（可从网文、笔记中复制粘贴内容）</span></label>
                 <textarea id="newKnowledgeContent" placeholder="详细描述这条饮食知识..." onblur="autoScanContentTags()"></textarea>
                 <!-- V379: 食方结构化录入（分类=食方时显示，五项必填，保存为 content JSON） -->
                 <div id="fangStructuredFields" style="display:none;margin:8px 0 4px;padding:12px;background:#FFFBF5;border:1px solid #FDE68A;border-radius:12px;">
