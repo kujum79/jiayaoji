@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V711s-20261208-按分类定制AI改写提示词(食谱按食材步骤整理等)';
+        var APP_VER = 'V711t-20261208-编辑公共条目弹窗也加AI标题+AI改写按钮';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -62214,14 +62214,20 @@ function openSuperAdminItemEditor(itemId) {
         + '<button onclick="document.getElementById(\'saItemEditorOverlay\').remove()" style="width:30px;height:30px;border:none;background:#F3F4F6;border-radius:8px;font-size:16px;color:#6B7280;cursor:pointer;">✕</button></div>'
         + '<div style="flex:1;overflow-y:auto;padding:14px;">'
         + '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;">标题 *</label>'
-        + '<input id="saEdTitle" value="' + escapeHtml(item.title || '') + '" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:14px;margin-bottom:10px;">'
+        + '<div style="display:flex;gap:6px;margin-bottom:10px;">'
+        + '<input id="saEdTitle" value="' + escapeHtml(item.title || '') + '" style="flex:1;padding:8px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:14px;">'
+        + '<button id="saEdAITitleBtn" onclick="saEdAITitle()" type="button" style="padding:8px 12px;background:linear-gradient(135deg,#F97316,#EF4444);color:white;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;">🤖 AI标题</button>'
+        + '</div>'
         + '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;">分类（主 › 子 › 细）</label>'
         + '<div style="display:flex;gap:6px;margin-bottom:10px;">'
         + '<select id="saEdMain" onchange="saEdRefreshSubs()" style="flex:1;min-width:0;padding:7px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;background:white;">' + mainOpts + '</select>'
         + '<select id="saEdSub" onchange="saEdRefreshFines()" style="flex:1;min-width:0;padding:7px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;background:white;"></select>'
         + '<select id="saEdFine" style="flex:1;min-width:0;padding:7px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;background:white;"></select>'
         + '</div>'
-        + '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;">内容</label>'
+        + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">'
+        + '<label style="font-size:13px;font-weight:600;color:#374151;">内容</label>'
+        + '<button id="saEdAIRewriteBtn" onclick="saEdAIRewrite()" type="button" style="padding:5px 12px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:white;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">✨ AI改写</button>'
+        + '</div>'
         + '<textarea id="saEdContent" style="width:100%;box-sizing:border-box;height:160px;padding:8px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:13.5px;line-height:1.7;resize:vertical;margin-bottom:10px;">' + escapeHtml(item.content || '') + '</textarea>'
         + '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;">标签（用逗号分隔）</label>'
         + '<input id="saEdTags" value="' + escapeHtml((item.tags || []).join(',')) + '" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:13.5px;margin-bottom:10px;">'
@@ -62287,6 +62293,76 @@ function saEdRemoveImage(i) {
     saEdImages.splice(i, 1);
     renderSaEdImages();
 }
+
+// V711s: 编辑公共条目弹窗也支持 AI 标题/AI改写
+async function saEdAITitle() {
+    var titleEl = document.getElementById('saEdTitle');
+    var contentEl = document.getElementById('saEdContent');
+    var mainCatEl = document.getElementById('saEdMain');
+    var btn = document.getElementById('saEdAITitleBtn');
+    if (!titleEl || !btn) return;
+    var origTitle = titleEl.value.trim();
+    var contentHint = contentEl ? contentEl.value.trim().slice(0, 500) : '';
+    var mainCat = mainCatEl ? mainCatEl.value : '';
+    var catHint = _kbCatHint(mainCat);
+    var source = origTitle || contentHint.slice(0, 80) || '';
+    if (!source) { showToast('请先填写标题或内容'); return; }
+    var prompt = '请根据以下内容，生成一个简洁的' + catHint.name + '知识文章标题：\n'
+        + '要求：15字以内，' + catHint.titleHint + '，不用标点符号结尾，直接返回标题文字。\n'
+        + (origTitle ? '原标题：' + origTitle + '\n' : '')
+        + (contentHint ? '内容片段：' + contentHint : '');
+    var oldLabel = btn.textContent;
+    btn.disabled = true; btn.textContent = '生成中…';
+    try {
+        var result = await aiChatMultiProvider(
+            '你是饮食知识编辑，擅长提炼文章核心，生成简洁有力的标题。',
+            prompt, { maxTokens: 200, temperature: 0.3, taskType: 'knowledge' });
+        var reply = (result.choices && result.choices[0] && result.choices[0].message) ? String(result.choices[0].message.content || '').trim() : '';
+        if (reply) {
+            var clean = reply.replace(/^[#*>\-\s'"「」『』【】\[\]]+/, '').replace(/[#*>\-\s'"「」『』【】\[\]]+$/, '').split('\n')[0].trim();
+            if (clean.length > 30) clean = clean.slice(0, 30);
+            titleEl.value = clean;
+            showToast('✅ AI 标题：' + clean);
+        }
+    } catch (e) {
+        showToast('标题生成失败：' + (e.message || '网络错误'));
+    }
+    btn.disabled = false; btn.textContent = oldLabel;
+}
+
+async function saEdAIRewrite() {
+    var contentEl = document.getElementById('saEdContent');
+    var mainCatEl = document.getElementById('saEdMain');
+    var btn = document.getElementById('saEdAIRewriteBtn');
+    if (!contentEl || !btn) return;
+    var body = contentEl.value.trim();
+    if (!body) { showToast('请先填写内容'); return; }
+    var mainCat = mainCatEl ? mainCatEl.value : '';
+    var catHint = _kbCatHint(mainCat);
+    var srcText = body.length > 12000 ? body.slice(0, 12000) : body;
+    var prompt = '请对以下原文做轻度润色整理，按「' + catHint.name + '」的特点改写。要求：\n'
+        + '1. 改动尽量小——保留原文的核心措辞和信息，不要重写或大幅扩缩；\n'
+        + '2. 整理方向：' + catHint.rewriteHint + '；\n'
+        + '3. 通用修改：删除图片引用/占位/图注、修正语病和错别字、统一标点；\n'
+        + '4. 不要加原文没有的内容，不要加"以下是整理后"之类的说明。\n'
+        + '原文：\n' + srcText;
+    var oldLabel = btn.textContent;
+    btn.disabled = true; btn.textContent = '改写中…';
+    try {
+        var result = await aiChatMultiProvider(
+            '你是一位克制的文字编辑，对文章做最小必要的润色，尊重作者的原文表达。',
+            prompt, { maxTokens: 6000, temperature: 0.3, taskType: 'knowledge' });
+        var reply = (result.choices && result.choices[0] && result.choices[0].message) ? String(result.choices[0].message.content || '').trim() : '';
+        if (reply) {
+            contentEl.value = reply;
+            showToast('✅ AI 改写完成（' + reply.length + '字）');
+        }
+    } catch (e) {
+        showToast('❌ 改写失败：' + (e.message || '网络错误'));
+    }
+    btn.disabled = false; btn.textContent = oldLabel;
+}
+
 function saEdSaveItem(itemId) {
     if (!requireSuperAdmin()) return;
     var item = dietKnowledge.find(function(k) { return String(k.id) === String(itemId); });
