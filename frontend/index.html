@@ -2338,6 +2338,88 @@
             flex-direction: column;
             animation: slideUpModal 0.3s ease;
         }
+        /* V224: 上传文章入口专用——居中大弹窗 + 左右分栏 */
+        .knowledge-modal-overlay.is-wide {
+            align-items: center;
+            padding: 16px;
+        }
+        .knowledge-modal.is-wide {
+            width: min(1100px, 92vw);
+            max-height: 88vh;
+            border-radius: 16px;
+            animation: slideUpModal 0.25s ease;
+        }
+        .kb-split-editor {
+            display: flex;
+            gap: 12px;
+            flex: 1;
+            min-height: 420px;
+        }
+        .kb-split-col {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            border: 1px solid #F3F4F6;
+            border-radius: 10px;
+            padding: 10px;
+            background: #FAFAFA;
+        }
+        .kb-split-col-title {
+            font-size: 12px;
+            font-weight: 700;
+            color: #6B7280;
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .kb-split-col-title .hint { font-weight: 400; font-size: 11px; color: #9CA3AF; }
+        .kb-split-col textarea {
+            flex: 1;
+            min-height: 280px;
+            resize: none;
+            border: 1px solid #E5E7EB;
+            border-radius: 8px;
+            padding: 10px;
+            font-size: 13.5px;
+            line-height: 1.7;
+            font-family: inherit;
+            box-sizing: border-box;
+            background: white;
+        }
+        .kb-split-col textarea:focus { outline: none; border-color: #F97316; box-shadow: 0 0 0 3px rgba(249,115,22,0.15); }
+        .kb-split-col .kb-img-prev {
+            margin-top: 8px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .kb-split-col .kb-img-prev img {
+            max-width: 96px;
+            max-height: 96px;
+            border-radius: 8px;
+            border: 1px solid #E5E7EB;
+            cursor: pointer;
+        }
+        .kb-right-bar {
+            display: flex;
+            gap: 6px;
+            margin-top: 8px;
+            flex-wrap: wrap;
+        }
+        .kb-right-bar button {
+            padding: 5px 12px;
+            border: none;
+            border-radius: 14px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .kb-btn-ai { background: linear-gradient(135deg,#0EA5E9,#6366F1); color: white; }
+        .kb-btn-adopt { background: #10B981; color: white; }
+        .kb-btn-clear { background: #F3F4F6; color: #6B7280; }
         @keyframes slideUpModal {
             from { transform: translateY(100%); }
             to { transform: translateY(0); }
@@ -65085,6 +65167,146 @@ function openAddKnowledgeModal() {
     _kbAutoFillCategory();
     // V633: 正文粘贴去图片残留（一次性挂载）
     _kbAttachPasteCleaner();
+    // V224: 上传文章入口 → 大弹窗 + 左右分栏（左贴原文+图片，右 AI 改写纯净版）
+    _kbInitSplitEditor();
+}
+
+// V224: 上传文章专用——大弹窗 + 左右分栏编辑器
+function _kbInitSplitEditor() {
+    var overlay = document.getElementById('knowledgeModalOverlay');
+    var modal = overlay ? overlay.querySelector('.knowledge-modal') : null;
+    if (!overlay || !modal) return;
+    // 先清理旧的 split 状态（close 后重开）
+    overlay.classList.remove('is-wide');
+    modal.classList.remove('is-wide');
+    var old = document.getElementById('kbSplitEditor');
+    if (old) old.remove();
+    var origArea = document.getElementById('newKnowledgeContent');
+    if (!origArea) return;
+
+    if (window._kbUploadCtx !== 'public') {
+        // 普通家庭添加入口 → 保持原样
+        origArea.style.display = '';
+        return;
+    }
+    // 上传文章入口 → 大弹窗 + 分栏
+    overlay.classList.add('is-wide');
+    modal.classList.add('is-wide');
+    origArea.style.display = 'none';
+
+    var editor = document.createElement('div');
+    editor.id = 'kbSplitEditor';
+    editor.className = 'kb-split-editor';
+    editor.innerHTML =
+        '<div class="kb-split-col">'
+            + '<div class="kb-split-col-title">📋 原文粘贴 <span class="hint">可含图片描述，右侧 AI 自动清洗</span></div>'
+            + '<textarea id="kbSplitLeft" placeholder="从网文/笔记/朋友圈复制粘贴原文，含图片没关系——右侧 AI 会自动删除图片引用、改写为纯净条目化文本"></textarea>'
+            + '<div class="kb-img-prev" id="kbSplitImgPrev"></div>'
+            + '<div style="margin-top:6px;display:flex;gap:6px;">'
+                + '<input type="file" id="kbSplitImgInput" accept="image/*" multiple style="display:none" onchange="kbSplitAddImages(this)" />'
+                + '<button type="button" onclick="document.getElementById(\'kbSplitImgInput\').click()" style="padding:4px 10px;border:1px dashed #F97316;border-radius:12px;background:#FFF7ED;color:#C2410C;font-size:12px;cursor:pointer;">📷 附带图片（可选）</button>'
+                + '<button type="button" onclick="kbSplitClear()" style="padding:4px 10px;border:1px solid #E5E7EB;border-radius:12px;background:#fff;color:#6B7280;font-size:12px;cursor:pointer;">清空</button>'
+            + '</div>'
+        + '</div>'
+        + '<div class="kb-split-col">'
+            + '<div class="kb-split-col-title">✨ AI 改写结果 <span class="hint">删除图片、条目化整理</span></div>'
+            + '<textarea id="kbSplitRight" placeholder="点下方「✨ AI 改写」按钮，自动将左侧原文清洗为纯净条目化文本"></textarea>'
+            + '<div class="kb-right-bar">'
+                + '<button type="button" class="kb-btn-ai" id="kbSplitRewriteBtn" onclick="kbSplitAIRewrite()">✨ AI 改写</button>'
+                + '<button type="button" class="kb-btn-adopt" onclick="kbSplitAdopt()">📋 采用结果（→保存内容）</button>'
+                + '<button type="button" class="kb-btn-clear" onclick="document.getElementById(\'kbSplitRight\').value=\'\'">清除</button>'
+            + '</div>'
+        + '</div>';
+    // 插入到 textarea 原位之前，并隐藏原 textarea
+    origArea.parentNode.insertBefore(editor, origArea);
+    // 左右同步：左栏 → 原始 textarea → 保存逻辑就读到了
+    var left = document.getElementById('kbSplitLeft');
+    var right = document.getElementById('kbSplitRight');
+    left.value = origArea.value || '';
+    left.addEventListener('input', function () { origArea.value = left.value; });
+    // 拦截保存：采用右栏内容如果用户没手动同步
+    origArea.dataset._kbSplitMode = '1';
+}
+
+// V224: 关闭弹窗时清理 split 状态，恢复原 textarea
+(function() {
+    var _origClose = window.closeAddKnowledgeModal;
+    window.closeAddKnowledgeModal = function() {
+        var overlay = document.getElementById('knowledgeModalOverlay');
+        if (overlay) {
+            overlay.classList.remove('is-wide');
+            var modal = overlay.querySelector('.knowledge-modal');
+            if (modal) modal.classList.remove('is-wide');
+        }
+        var split = document.getElementById('kbSplitEditor');
+        if (split) split.remove();
+        var origArea = document.getElementById('newKnowledgeContent');
+        if (origArea) {
+            origArea.style.display = '';
+            origArea.dataset._kbSplitMode = '';
+        }
+        if (typeof _origClose === 'function') _origClose.apply(this, arguments);
+    };
+})();
+
+// V224: 右栏 AI 改写（复用 kbReviewPolishContent 的 prompt，目标直接是右栏 textarea）
+async function kbSplitAIRewrite() {
+    var left = document.getElementById('kbSplitLeft');
+    var right = document.getElementById('kbSplitRight');
+    if (!left || !right) return;
+    var body = left.value.trim();
+    if (!body) { showToast('请先在左栏粘贴原文'); return; }
+    var title = ((document.getElementById('newKnowledgeTitle') || {}).value || '').trim();
+    var btn = document.getElementById('kbSplitRewriteBtn');
+    var oldText = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ AI 改写中…';
+    try {
+        var prompt = '删除所有图片引用/链接/占位描述，整理为条目化饮食知识，保持原意，只输出正文。\n标题：' + (title || '（无）') + '\n正文：\n' + body;
+        var result = await aiChatMultiProvider('你是家庭膳食知识编辑，擅长清洗网络原文、删除图片、整理成条目化纯净文本。', prompt, { maxTokens: 2000, temperature: 0.2, taskType: 'knowledge' });
+        var reply = (result && result.choices && result.choices[0] && result.choices[0].message) ? String(result.choices[0].message.content || '') : '';
+        reply = reply.trim();
+        if (reply) { right.value = reply; showToast('✅ AI 改写完成，可采用到保存内容'); }
+        else showToast('AI 未返回内容');
+    } catch (e) {
+        showToast('改写失败：' + (e.message || '网络错误'));
+    }
+    btn.disabled = false; btn.textContent = oldText;
+}
+
+// V224: 采用右栏结果 → 同步到原始 textarea（保存逻辑读这个）
+function kbSplitAdopt() {
+    var right = document.getElementById('kbSplitRight');
+    var origArea = document.getElementById('newKnowledgeContent');
+    var left = document.getElementById('kbSplitLeft');
+    if (!right || !origArea) return;
+    var v = right.value.trim();
+    if (!v) { showToast('右栏还没有改写结果'); return; }
+    origArea.value = v;
+    if (left) left.value = v;
+    showToast('✅ 已采用 AI 改写结果作为保存内容');
+}
+function kbSplitClear() {
+    var left = document.getElementById('kbSplitLeft');
+    var right = document.getElementById('kbSplitRight');
+    var origArea = document.getElementById('newKnowledgeContent');
+    if (left) left.value = '';
+    if (right) right.value = '';
+    if (origArea) origArea.value = '';
+}
+function kbSplitAddImages(input) {
+    var prev = document.getElementById('kbSplitImgPrev');
+    if (!prev || !input.files) return;
+    Array.from(input.files).forEach(function(f) {
+        var r = new FileReader();
+        r.onload = function(e) {
+            var img = document.createElement('img');
+            img.src = e.target.result;
+            img.title = f.name;
+            prev.appendChild(img);
+        };
+        r.readAsDataURL(f);
+    });
+    input.value = '';
 }
 // V633: 去除正文中的图片引用（Markdown 图片语法 / HTML <img> / 裸图片直链），收敛多余空白；保守不动占位文字行
 function _kbStripImageRefs(text) {
