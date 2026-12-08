@@ -65210,7 +65210,22 @@ function _kbInitSplitEditor() {
         catRow.style.marginBottom = '0';
         catRow.style.flex = '0 0 auto';
         catRow.style.gap = '4px';
-        Array.from(catRow.children).forEach(function (c) { c.style.flex = '0 0 auto'; });
+        catRow.style.flexWrap = 'nowrap';
+        // 外层 div 紧凑 + 内层 select 也紧凑
+        Array.from(catRow.children).forEach(function (c) {
+            c.style.flex = '0 0 auto';
+            c.style.width = 'auto';
+            // 内层 select 也设紧凑
+            var sel = c.querySelector('select');
+            if (sel) {
+                sel.style.flex = '0 0 auto';
+                sel.style.minWidth = 'auto';
+                sel.style.width = sel.id === 'newKnowledgeMainCategory' ? '100px'
+                    : sel.id === 'newKnowledgeSubCategory' ? '120px'
+                    : sel.id === 'newKnowledgeSubCategory3' ? '100px'
+                    : '80px';
+            }
+        });
         titleText.parentNode.insertBefore(catRow, titleText.nextSibling);
     }
 
@@ -65359,10 +65374,17 @@ function _kbHandlePaste(e, container) {
             var p = row._kbOrigParent;
             var n = row._kbOrigNext;
             if (p) p.insertBefore(row, n);
-            // 清除 V711f 加的 inline 样式
             row.style.marginBottom = '';
             row.style.flex = '';
             row.style.gap = '';
+            row.style.flexWrap = '';
+            // 清理分类行内 select 的紧凑样式
+            row.querySelectorAll ? row.querySelectorAll('select').forEach(function (sel) {
+                sel.style.flex = '';
+                sel.style.minWidth = '';
+                sel.style.width = '';
+            }) : null;
+            row.querySelectorAll ? Array.from(row.children).forEach(function (c) { c.style.width = ''; c.style.flex = ''; }) : null;
             row.removeAttribute('data-kb-moved');
         });
         // 恢复保存按钮的 margin-left:auto
