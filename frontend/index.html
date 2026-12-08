@@ -65176,7 +65176,7 @@ function openAddKnowledgeModal() {
     _kbInitSplitEditor();
 }
 
-// V711f: 弹窗布局大改版——分类移到标题行右边；底部按钮栏：AI改写|添加餐厅|保存知识
+// V711g: 弹窗布局终版——左栏：原文粘贴+下两块图片粘贴区；右栏：顶现标题+中AI改写结果；标题改"原标题"缩短
 function _kbInitSplitEditor() {
     var overlay = document.getElementById('knowledgeModalOverlay');
     var modal = overlay ? overlay.querySelector('.knowledge-modal') : null;
@@ -65196,13 +65196,12 @@ function _kbInitSplitEditor() {
     modal.classList.add('is-wide');
     origArea.style.display = 'none';
 
-    // ===== 1. 把分类行 move 到标题行右边 =====
+    // ===== 1. 分类行 → 标题行右边 =====
     var catRow = document.getElementById('newKnowledgeMainCategory');
     if (catRow && catRow.parentNode) {
         catRow = catRow.parentNode;
         while (catRow && catRow.style && catRow.style.display !== 'flex') catRow = catRow.parentNode;
     }
-    var titleBar = modal.querySelector('.knowledge-modal-header > div > div:first-child') || modal.querySelector('.knowledge-modal-title')?.parentNode?.parentNode;
     var titleText = modal.querySelector('.knowledge-modal-title');
     if (catRow && titleText) {
         catRow._kbOrigParent = catRow.parentNode;
@@ -65211,12 +65210,21 @@ function _kbInitSplitEditor() {
         catRow.style.marginBottom = '0';
         catRow.style.flex = '0 0 auto';
         catRow.style.gap = '4px';
-        // 将分类行的 flex:1 改成 auto，紧凑显示
         Array.from(catRow.children).forEach(function (c) { c.style.flex = '0 0 auto'; });
         titleText.parentNode.insertBefore(catRow, titleText.nextSibling);
     }
 
-    // ===== 2. 把添加餐厅按钮 move 到底部按钮栏 =====
+    // ===== 2. 标题 label → "原标题"，输入框缩短 =====
+    var titleInput = document.getElementById('newKnowledgeTitle');
+    var titleLabelWrap = titleInput ? titleInput.parentNode : null;
+    if (titleInput) {
+        var label = titleInput.previousElementSibling;
+        if (label && label.textContent.indexOf('标题') !== -1) label.textContent = '原标题';
+        titleInput.style.maxWidth = '180px';
+        titleInput.style.flex = '0 0 auto';
+    }
+
+    // ===== 3. 添加餐厅按钮 → 底部按钮栏 =====
     var restaurantBtn = modal.querySelector('button[onclick*="restaurantModalTarget"]');
     var saveBtn = document.getElementById('knowledgeModalSave');
     if (restaurantBtn && saveBtn) {
@@ -65224,16 +65232,15 @@ function _kbInitSplitEditor() {
         restaurantBtn._kbOrigNext = restaurantBtn.nextSibling;
         restaurantBtn.setAttribute('data-kb-moved', '1');
         saveBtn.parentNode.insertBefore(restaurantBtn, saveBtn);
-        // 去掉保存按钮的 margin-left:auto，三个按钮紧挨着
         saveBtn.style.marginLeft = '0';
     }
 
-    // ===== 3. 构建分栏编辑器（左原文+图片，右图片粘贴+AI结果） =====
+    // ===== 4. 构建分栏编辑器 =====
     var editor = document.createElement('div');
     editor.id = 'kbSplitEditor';
     editor.style.cssText = 'display:flex;gap:12px;flex:1;min-height:420px;';
 
-    // ---- 左栏：原文粘贴 ----
+    // ---- 左栏：原文粘贴 + 下两块图片粘贴 ----
     var leftCol = document.createElement('div');
     leftCol.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border:1px solid #F3F4F6;border-radius:10px;padding:10px;background:#FAFAFA;gap:6px;';
 
@@ -65241,25 +65248,22 @@ function _kbInitSplitEditor() {
     leftTa.id = 'kbLeft';
     leftTa.value = origArea.value || '';
     leftTa.placeholder = '粘贴原文（Ctrl+V 可贴图片预览）';
-    leftTa.style.cssText = 'flex:1;min-height:260px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13.5px;line-height:1.7;font-family:inherit;background:white;';
+    leftTa.style.cssText = 'flex:1;min-height:220px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13.5px;line-height:1.7;font-family:inherit;background:white;';
     leftTa.addEventListener('input', function () { origArea.value = leftTa.value; });
     leftCol.appendChild(leftTa);
 
     var imgPrev = document.createElement('div');
     imgPrev.id = 'kbImgPrev';
-    imgPrev.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;min-height:40px;';
+    imgPrev.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;min-height:20px;';
     leftTa.addEventListener('paste', function (e) { _kbHandlePaste(e, imgPrev); });
     leftCol.appendChild(imgPrev);
 
-    // ---- 右栏：两块图片粘贴 + AI 改写结果 ----
-    var rightCol = document.createElement('div');
-    rightCol.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border:1px solid #F3F4F6;border-radius:10px;padding:10px;background:#FAFAFA;gap:6px;';
-
+    // 两块图片粘贴区（移到左栏下方）
     var imgRow = document.createElement('div');
     imgRow.style.cssText = 'display:flex;gap:6px;';
     var makeDropZone = function () {
         var box = document.createElement('div');
-        box.style.cssText = 'flex:1;border:2px dashed #D1D5DB;border-radius:8px;padding:6px;min-height:60px;background:white;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;position:relative;';
+        box.style.cssText = 'flex:1;border:2px dashed #D1D5DB;border-radius:8px;padding:6px;min-height:56px;background:white;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;position:relative;';
         var hint = document.createElement('div');
         hint.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:11px;color:#9CA3AF;pointer-events:none;';
         hint.textContent = 'Ctrl+V 粘贴图片';
@@ -65272,11 +65276,27 @@ function _kbInitSplitEditor() {
     var dropA = makeDropZone(); dropA.id = 'kbDropImgA';
     var dropB = makeDropZone(); dropB.id = 'kbDropImgB';
     imgRow.appendChild(dropA); imgRow.appendChild(dropB);
-    rightCol.appendChild(imgRow);
+    leftCol.appendChild(imgRow);
 
+    // ---- 右栏：顶AI改写标题框 + 下AI改写正文 ----
+    var rightCol = document.createElement('div');
+    rightCol.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border:1px solid #F3F4F6;border-radius:10px;padding:10px;background:#FAFAFA;gap:6px;';
+
+    // 标题改写区
+    var titleRow = document.createElement('div');
+    titleRow.style.cssText = 'display:flex;align-items:center;gap:6px;';
+    titleRow.innerHTML = '<label style="white-space:nowrap;font-size:13px;color:#6B7280;font-weight:600;">现标题</label>';
+    var titleTa = document.createElement('textarea');
+    titleTa.id = 'kbTitleRight';
+    titleTa.placeholder = 'AI 改写的标题会显示在这里';
+    titleTa.style.cssText = 'flex:1;height:36px;min-height:36px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:6px 10px;font-size:13.5px;line-height:1.5;font-family:inherit;background:white;overflow:hidden;';
+    titleRow.appendChild(titleTa);
+    rightCol.appendChild(titleRow);
+
+    // AI 正文改写区
     var rightTa = document.createElement('textarea');
     rightTa.id = 'kbRight';
-    rightTa.placeholder = 'AI 改写结果会显示在这里';
+    rightTa.placeholder = 'AI 改写后的正文会显示在这里';
     rightTa.style.cssText = 'flex:1;min-height:260px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13.5px;line-height:1.7;font-family:inherit;background:white;';
     rightCol.appendChild(rightTa);
 
@@ -65285,7 +65305,7 @@ function _kbInitSplitEditor() {
     origArea.parentNode.insertBefore(editor, origArea);
     origArea.dataset._kbSplitMode = '1';
 
-    // ===== 4. 在底部按钮栏插入 spacer + AI 改写按钮（都靠右）=====
+    // ===== 5. 底部按钮栏：spacer + AI改写 + 添加餐厅 + 保存知识 =====
     var spacer = document.createElement('div');
     spacer.style.cssText = 'flex:1;';
     spacer.id = 'kbBottomSpacer';
@@ -65370,32 +65390,47 @@ function _kbHandlePaste(e, container) {
     };
 })();
 
-// V711d: 左栏原文 → 右栏 AI 改写 → 同步到保存内容
+// V711g: AI 同时产出改写标题 + 改写正文
 async function kbSplitAIRewrite() {
     var left = document.getElementById('kbLeft');
     var right = document.getElementById('kbRight');
+    var titleRight = document.getElementById('kbTitleRight');
     var origArea = document.getElementById('newKnowledgeContent');
+    var origTitle = document.getElementById('newKnowledgeTitle');
     var btn = document.getElementById('kbRewriteBtn');
     if (!left || !right || !origArea || !btn) return;
     var body = left.value.trim();
     if (!body) { showToast('请先在左栏粘贴原文'); return; }
-    var title = ((document.getElementById('newKnowledgeTitle') || {}).value || '').trim();
+    var title = (origTitle && origTitle.value ? origTitle.value.trim() : '') || '（无）';
     var mainCatSel = document.getElementById('newKnowledgeMainCategory');
     var mainCat = mainCatSel ? mainCatSel.value : '';
     var catNames = { ingredient: '食材', recipe: '食谱', cooking: '烹饪', article: '食文', shiyang: '食方', 'dining-out': '在外就餐' };
     var srcText = body.length > 12000 ? body.slice(0, 12000) : body;
-    var prompt = '对以下原文做精炼重组：\n1) 删除所有图片引用/占位/图注；\n2) 只留干货（核心观点、做法步骤、经验提示）；\n3) 去闲聊/引流；\n4) 条目化，语言精炼，不虚构；\n5) 只输出正文。\n标题：' + (title || '（无）') + '\n分类：' + (catNames[mainCat] || '饮食知识') + '\n原文：\n' + srcText;
+    var prompt = '请对以下原文进行改写，产出两项结果：\n'
+        + '【1. 新标题】：简洁专业，15字以内，突出核心关键词；\n'
+        + '【2. 新正文】：删除所有图片引用/占位/图注，只留干货，条目化，语言精炼；\n'
+        + '严格按以下格式输出，不要其他内容：\n'
+        + '===标题===\n（新标题文字）\n===正文===\n（新正文）\n'
+        + '原标题：' + title + '\n分类：' + (catNames[mainCat] || '饮食知识') + '\n原文：\n' + srcText;
     var oldLabel = btn.textContent;
     btn.disabled = true; btn.textContent = '改写中…';
     try {
         var result = await aiChatMultiProvider(
             '你是家庭膳食知识编辑，擅长把网文长文精炼重组为条目清晰的知识文章，只留干货、不丢要点。',
             prompt, { maxTokens: 6000, temperature: 0.3, taskType: 'knowledge' });
-        var reply = (result.choices && result.choices[0] && result.choices[0].message) ? result.choices[0].message.content.trim() : '';
+        var reply = (result.choices && result.choices[0] && result.choices[0].message) ? String(result.choices[0].message.content || '').trim() : '';
         if (reply) {
-            right.value = reply;
-            origArea.value = reply;
-            showToast('✅ AI 改写完成（已同步到保存内容）');
+            // 解析 ===标题=== 和 ===正文=== 分隔
+            var mTitle = reply.match(/===标题===\s*([\s\S]*?)\s*===正文===/);
+            var mBody = reply.match(/===正文===\s*([\s\S]*)$/);
+            var newTitle = (mTitle && mTitle[1] ? mTitle[1].trim() : '').replace(/^[#*>\-\s]+/, '');
+            var newBody = (mBody && mBody[1] ? mBody[1].trim() : reply);
+            // 回填
+            if (newTitle && titleRight) titleRight.value = newTitle;
+            if (newTitle && origTitle && !origTitle.value.trim()) origTitle.value = newTitle;
+            right.value = newBody;
+            origArea.value = newBody;
+            showToast('✅ AI 改写完成（标题+' + newBody.length + '字正文）');
         } else showToast('AI 未返回内容');
     } catch (e) {
         showToast('改写失败：' + (e.message || '网络错误'));
