@@ -65176,7 +65176,7 @@ function openAddKnowledgeModal() {
     _kbInitSplitEditor();
 }
 
-// V711e: 上传文章专用——大弹窗 + 左栏收标题+分类+原文+图片，右栏上两块图片粘贴+下AI改写结果
+// V711f: 弹窗布局大改版——分类移到标题行右边；底部按钮栏：AI改写|添加餐厅|保存知识
 function _kbInitSplitEditor() {
     var overlay = document.getElementById('knowledgeModalOverlay');
     var modal = overlay ? overlay.querySelector('.knowledge-modal') : null;
@@ -65196,106 +65196,107 @@ function _kbInitSplitEditor() {
     modal.classList.add('is-wide');
     origArea.style.display = 'none';
 
-    // ========== 1. 把顶部横跨的分类+标题 move 到左栏上方 ==========
-    var moveIds = ['newKnowledgeMainCategory', 'newKnowledgeSubCategory', 'newKnowledgeSubCategory3', 'newKnowledgeSource', 'newKnowledgeTitle'];
-    var moved = [];
-    moveIds.forEach(function (id) {
-        var el = document.getElementById(id);
-        if (el && el.parentNode) {
-            var row = el.parentNode;
-            while (row && row.style && row.style.display !== 'flex' && row !== origArea && row.id !== 'sourceManual') {
-                row = row.parentNode;
-            }
-            if (row && moved.indexOf(row) === -1) {
-                row._kbOrigParent = row.parentNode;  // 保存原父节点，关闭时归位
-                row._kbOrigNext = row.nextSibling;   // 保存原位
-                row.setAttribute('data-kb-moved', '1');
-                moved.push(row);
-            }
-        }
-    });
+    // ===== 1. 把分类行 move 到标题行右边 =====
+    var catRow = document.getElementById('newKnowledgeMainCategory');
+    if (catRow && catRow.parentNode) {
+        catRow = catRow.parentNode;
+        while (catRow && catRow.style && catRow.style.display !== 'flex') catRow = catRow.parentNode;
+    }
+    var titleBar = modal.querySelector('.knowledge-modal-header > div > div:first-child') || modal.querySelector('.knowledge-modal-title')?.parentNode?.parentNode;
+    var titleText = modal.querySelector('.knowledge-modal-title');
+    if (catRow && titleText) {
+        catRow._kbOrigParent = catRow.parentNode;
+        catRow._kbOrigNext = catRow.nextSibling;
+        catRow.setAttribute('data-kb-moved', '1');
+        catRow.style.marginBottom = '0';
+        catRow.style.flex = '0 0 auto';
+        catRow.style.gap = '4px';
+        // 将分类行的 flex:1 改成 auto，紧凑显示
+        Array.from(catRow.children).forEach(function (c) { c.style.flex = '0 0 auto'; });
+        titleText.parentNode.insertBefore(catRow, titleText.nextSibling);
+    }
 
+    // ===== 2. 把添加餐厅按钮 move 到底部按钮栏 =====
+    var restaurantBtn = modal.querySelector('button[onclick*="restaurantModalTarget"]');
+    var saveBtn = document.getElementById('knowledgeModalSave');
+    if (restaurantBtn && saveBtn) {
+        restaurantBtn._kbOrigParent = restaurantBtn.parentNode;
+        restaurantBtn._kbOrigNext = restaurantBtn.nextSibling;
+        restaurantBtn.setAttribute('data-kb-moved', '1');
+        saveBtn.parentNode.insertBefore(restaurantBtn, saveBtn);
+        // 去掉保存按钮的 margin-left:auto，三个按钮紧挨着
+        saveBtn.style.marginLeft = '0';
+    }
+
+    // ===== 3. 构建分栏编辑器（左原文+图片，右图片粘贴+AI结果） =====
     var editor = document.createElement('div');
     editor.id = 'kbSplitEditor';
     editor.style.cssText = 'display:flex;gap:12px;flex:1;min-height:420px;';
 
-    // ========== 左栏 ==========
+    // ---- 左栏：原文粘贴 ----
     var leftCol = document.createElement('div');
     leftCol.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border:1px solid #F3F4F6;border-radius:10px;padding:10px;background:#FAFAFA;gap:6px;';
 
-    // 1a. 紧凑标题+分类区
-    var headerBox = document.createElement('div');
-    headerBox.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:8px;background:white;border:1px solid #E5E7EB;border-radius:8px;';
-    moved.forEach(function (row) {
-        row.style.marginBottom = '0';
-        row.style.flexWrap = 'wrap';
-        headerBox.appendChild(row);  // move 不是 copy，原位置自动消失
-    });
-    leftCol.appendChild(headerBox);
-
-    // 1b. 原文粘贴 textarea
     var leftTa = document.createElement('textarea');
     leftTa.id = 'kbLeft';
     leftTa.value = origArea.value || '';
     leftTa.placeholder = '粘贴原文（Ctrl+V 可贴图片预览）';
-    leftTa.style.cssText = 'flex:1;min-height:240px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13.5px;line-height:1.7;font-family:inherit;background:white;';
+    leftTa.style.cssText = 'flex:1;min-height:260px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13.5px;line-height:1.7;font-family:inherit;background:white;';
     leftTa.addEventListener('input', function () { origArea.value = leftTa.value; });
     leftCol.appendChild(leftTa);
 
-    // 1c. 左栏图片预览
     var imgPrev = document.createElement('div');
     imgPrev.id = 'kbImgPrev';
     imgPrev.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;min-height:40px;';
     leftTa.addEventListener('paste', function (e) { _kbHandlePaste(e, imgPrev); });
     leftCol.appendChild(imgPrev);
 
-    // ========== 右栏 ==========
+    // ---- 右栏：两块图片粘贴 + AI 改写结果 ----
     var rightCol = document.createElement('div');
     rightCol.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border:1px solid #F3F4F6;border-radius:10px;padding:10px;background:#FAFAFA;gap:6px;';
 
-    // 2a. 两块图片粘贴区（并排）
     var imgRow = document.createElement('div');
     imgRow.style.cssText = 'display:flex;gap:6px;';
-    var makeDropZone = function (label) {
+    var makeDropZone = function () {
         var box = document.createElement('div');
         box.style.cssText = 'flex:1;border:2px dashed #D1D5DB;border-radius:8px;padding:6px;min-height:60px;background:white;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;position:relative;';
         var hint = document.createElement('div');
         hint.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:11px;color:#9CA3AF;pointer-events:none;';
         hint.textContent = 'Ctrl+V 粘贴图片';
         box.appendChild(hint);
-        box.addEventListener('paste', function (e) {
-            _kbHandlePaste(e, box);
-        });
-        // 点击也能聚焦粘贴
+        box.addEventListener('paste', function (e) { _kbHandlePaste(e, box); });
         box.addEventListener('click', function () { box.focus(); });
         box.tabIndex = 0;
         return box;
     };
-    var dropA = makeDropZone('图片A');
-    var dropB = makeDropZone('图片B');
-    dropA.id = 'kbDropImgA';
-    dropB.id = 'kbDropImgB';
-    imgRow.appendChild(dropA);
-    imgRow.appendChild(dropB);
+    var dropA = makeDropZone(); dropA.id = 'kbDropImgA';
+    var dropB = makeDropZone(); dropB.id = 'kbDropImgB';
+    imgRow.appendChild(dropA); imgRow.appendChild(dropB);
     rightCol.appendChild(imgRow);
 
-    // 2b. AI 改写结果 textarea
     var rightTa = document.createElement('textarea');
     rightTa.id = 'kbRight';
     rightTa.placeholder = 'AI 改写结果会显示在这里';
-    rightTa.style.cssText = 'flex:1;min-height:240px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13.5px;line-height:1.7;font-family:inherit;background:white;';
+    rightTa.style.cssText = 'flex:1;min-height:260px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13.5px;line-height:1.7;font-family:inherit;background:white;';
     rightCol.appendChild(rightTa);
-
-    // 2c. AI 改写按钮
-    var btnBar = document.createElement('div');
-    btnBar.style.cssText = 'display:flex;justify-content:flex-end;';
-    btnBar.innerHTML = '<button type="button" id="kbRewriteBtn" onclick="kbSplitAIRewrite()" style="padding:6px 16px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:white;border:none;border-radius:14px;font-size:13px;font-weight:600;cursor:pointer;">✨ AI 改写</button>';
-    rightCol.appendChild(btnBar);
 
     editor.appendChild(leftCol);
     editor.appendChild(rightCol);
     origArea.parentNode.insertBefore(editor, origArea);
     origArea.dataset._kbSplitMode = '1';
+
+    // ===== 4. 在底部按钮栏插入 spacer + AI 改写按钮（都靠右）=====
+    var spacer = document.createElement('div');
+    spacer.style.cssText = 'flex:1;';
+    spacer.id = 'kbBottomSpacer';
+    restaurantBtn.parentNode.insertBefore(spacer, restaurantBtn);
+    var aiBtn = document.createElement('button');
+    aiBtn.id = 'kbRewriteBtn';
+    aiBtn.type = 'button';
+    aiBtn.onclick = kbSplitAIRewrite;
+    aiBtn.textContent = '✨ AI 改写';
+    aiBtn.style.cssText = 'padding:6px 14px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:white;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;flex-shrink:0;';
+    restaurantBtn.parentNode.insertBefore(aiBtn, restaurantBtn);
 }
 
 // V711e: 通用粘贴处理 → 追加图片缩略图到目标容器
@@ -65328,20 +65329,30 @@ function _kbHandlePaste(e, container) {
     }
 }
 
-// V224: 关闭弹窗时清理 split 状态，恢复原 textarea + 归位 move 的 DOM 节点
+// V224: 关闭弹窗时清理 split 状态，归位所有 move 的 DOM 节点
 (function() {
     var _origClose = window.closeAddKnowledgeModal;
     window.closeAddKnowledgeModal = function() {
-        // 归位被 move 到左栏的分类+标题行
+        // 归位所有被 move 的元素（分类行、添加餐厅按钮）
         var movedBack = document.querySelectorAll('[data-kb-moved="1"]');
         movedBack.forEach(function (row) {
             var p = row._kbOrigParent;
             var n = row._kbOrigNext;
             if (p) p.insertBefore(row, n);
+            // 清除 V711f 加的 inline 样式
             row.style.marginBottom = '';
-            row.style.flexWrap = '';
+            row.style.flex = '';
+            row.style.gap = '';
             row.removeAttribute('data-kb-moved');
         });
+        // 恢复保存按钮的 margin-left:auto
+        var saveBtn = document.getElementById('knowledgeModalSave');
+        if (saveBtn) saveBtn.style.marginLeft = '';
+        // 清理动态插入的 spacer 和 AI 按钮
+        var spacer = document.getElementById('kbBottomSpacer');
+        if (spacer) spacer.remove();
+        var aiBtn = document.getElementById('kbRewriteBtn');
+        if (aiBtn) aiBtn.remove();
         var overlay = document.getElementById('knowledgeModalOverlay');
         if (overlay) {
             overlay.classList.remove('is-wide');
