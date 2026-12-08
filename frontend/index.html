@@ -65176,12 +65176,11 @@ function openAddKnowledgeModal() {
     _kbInitSplitEditor();
 }
 
-// V224: 上传文章专用——大弹窗 + 左右分栏编辑器
+// V711c: 上传文章专用——大弹窗 + 极简单栏（AI改写按钮+粘贴图片）
 function _kbInitSplitEditor() {
     var overlay = document.getElementById('knowledgeModalOverlay');
     var modal = overlay ? overlay.querySelector('.knowledge-modal') : null;
     if (!overlay || !modal) return;
-    // 先清理旧的 split 状态（close 后重开）
     overlay.classList.remove('is-wide');
     modal.classList.remove('is-wide');
     var old = document.getElementById('kbSplitEditor');
@@ -65190,46 +65189,42 @@ function _kbInitSplitEditor() {
     if (!origArea) return;
 
     if (window._kbUploadCtx !== 'public') {
-        // 普通家庭添加入口 → 保持原样
         origArea.style.display = '';
         return;
     }
-    // 上传文章入口 → 大弹窗 + 分栏
+    // 大弹窗居中，但单栏布局
     overlay.classList.add('is-wide');
     modal.classList.add('is-wide');
     origArea.style.display = 'none';
 
     var editor = document.createElement('div');
     editor.id = 'kbSplitEditor';
-    editor.className = 'kb-split-editor';
-    editor.innerHTML =
-        '<div class="kb-split-col">'
-            + '<div class="kb-split-col-title">📋 原文粘贴 <span class="hint">Ctrl+V 可直接粘贴图片，AI 自动清洗</span></div>'
-            + '<textarea id="kbSplitLeft" placeholder="从网文/笔记/朋友圈复制粘贴原文（Ctrl+V 也能贴图片预览）——AI 会删图片、条目化整理"></textarea>'
-            + '<div class="kb-img-prev" id="kbSplitImgPrev"></div>'
-            + '<div style="margin-top:6px;display:flex;gap:6px;">'
-                + '<input type="file" id="kbSplitImgInput" accept="image/*" multiple style="display:none" onchange="kbSplitAddImages(this)" />'
-                + '<button type="button" onclick="document.getElementById(\'kbSplitImgInput\').click()" style="padding:4px 10px;border:1px dashed #F97316;border-radius:12px;background:#FFF7ED;color:#C2410C;font-size:12px;cursor:pointer;">📷 选图片</button>'
-                + '<button type="button" onclick="kbSplitClear()" style="padding:4px 10px;border:1px solid #E5E7EB;border-radius:12px;background:#fff;color:#6B7280;font-size:12px;cursor:pointer;">清空</button>'
-            + '</div>'
-        + '</div>'
-        + '<div class="kb-split-col">'
-            + '<div class="kb-split-col-title">✨ AI 结果 <span class="hint">左栏空→生成；有内容→重组去图</span></div>'
-            + '<textarea id="kbSplitRight" placeholder="先填标题+选分类，左栏可粘贴原文→点 ✨ AI 整理；若左栏为空则从零生成"></textarea>'
-            + '<div class="kb-right-bar">'
-                + '<button type="button" class="kb-btn-ai" id="kbSplitRewriteBtn" onclick="kbSplitAIRewrite()">✨ AI 整理/生成</button>'
-                + '<button type="button" class="kb-btn-clear" onclick="document.getElementById(\'kbSplitRight\').value=\'\'">清除</button>'
-            + '</div>'
-        + '</div>';
-    // 插入到 textarea 原位之前，并隐藏原 textarea
-    origArea.parentNode.insertBefore(editor, origArea);
-    // 左右同步：左栏 → 原始 textarea → 保存逻辑就读到了
-    var left = document.getElementById('kbSplitLeft');
-    var right = document.getElementById('kbSplitRight');
-    left.value = origArea.value || '';
-    left.addEventListener('input', function () { origArea.value = left.value; });
-    // V711: 粘贴图片直接进左栏预览（微信/浏览器复制的图片均可）
-    left.addEventListener('paste', function (e) {
+    editor.style.display = 'flex';
+    editor.style.flexDirection = 'column';
+    editor.style.flex = '1';
+    editor.style.minHeight = '420px';
+
+    // AI 改写按钮 + textarea（单栏）
+    var btnBar = document.createElement('div');
+    btnBar.style.display = 'flex';
+    btnBar.style.justifyContent = 'flex-end';
+    btnBar.style.marginBottom = '6px';
+    btnBar.innerHTML = '<button type="button" id="kbRewriteBtn" onclick="kbSplitAIRewrite()" style="padding:6px 16px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:white;border:none;border-radius:14px;font-size:13px;font-weight:600;cursor:pointer;">✨ AI 改写</button>';
+
+    var ta = document.createElement('textarea');
+    ta.id = 'kbContent';
+    ta.value = origArea.value || '';
+    ta.placeholder = '粘贴原文（Ctrl+V 也能贴图片预览）→ 点 ✨ AI 改写自动清洗图片、条目化整理';
+    ta.style.cssText = 'flex:1;min-height:320px;resize:none;border:1px solid #E5E7EB;border-radius:10px;padding:12px;font-size:14px;line-height:1.7;font-family:inherit;background:#FAFAFA;';
+    ta.addEventListener('input', function () { origArea.value = ta.value; });
+
+    // 图片预览（粘贴自动进）
+    var imgPrev = document.createElement('div');
+    imgPrev.id = 'kbImgPrev';
+    imgPrev.style.cssText = 'margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;';
+
+    // 粘贴图片
+    ta.addEventListener('paste', function (e) {
         var items = (e.clipboardData && e.clipboardData.items) || [];
         var imgs = [];
         for (var i = 0; i < items.length; i++) {
@@ -65240,26 +65235,25 @@ function _kbInitSplitEditor() {
         }
         if (imgs.length) {
             e.preventDefault();
-            var prev = document.getElementById('kbSplitImgPrev');
             imgs.forEach(function (f) {
                 var r = new FileReader();
                 r.onload = function (ev) {
                     var img = document.createElement('img');
                     img.src = ev.target.result;
                     img.title = f.name || '粘贴图片';
-                    img.style.maxWidth = '80px';
-                    img.style.maxHeight = '80px';
-                    img.style.borderRadius = '6px';
-                    img.style.marginRight = '4px';
-                    img.style.cursor = 'pointer';
-                    prev.appendChild(img);
+                    img.style.cssText = 'max-width:96px;max-height:96px;border-radius:8px;border:1px solid #E5E7EB;cursor:pointer;';
+                    imgPrev.appendChild(img);
                 };
                 r.readAsDataURL(f);
             });
             showToast('已粘贴 ' + imgs.length + ' 张图片到预览区');
         }
     });
-    // 拦截保存：采用右栏内容如果用户没手动同步
+
+    editor.appendChild(btnBar);
+    editor.appendChild(ta);
+    editor.appendChild(imgPrev);
+    origArea.parentNode.insertBefore(editor, origArea);
     origArea.dataset._kbSplitMode = '1';
 }
 
@@ -65284,96 +65278,49 @@ function _kbInitSplitEditor() {
     };
 })();
 
-// V711: 智能双模式——左栏空→按标题/分类从零生成；左栏有内容→精炼重组（去图片+条目化）
+// V711c: 单栏 AI 改写——直接替换 textarea 内容
 async function kbSplitAIRewrite() {
-    var left = document.getElementById('kbSplitLeft');
-    var right = document.getElementById('kbSplitRight');
+    var ta = document.getElementById('kbContent');
     var origArea = document.getElementById('newKnowledgeContent');
-    if (!left || !right || !origArea) return;
-    var body = left.value.trim();
+    var btn = document.getElementById('kbRewriteBtn');
+    if (!ta || !origArea || !btn) return;
+    var body = ta.value.trim();
     var title = ((document.getElementById('newKnowledgeTitle') || {}).value || '').trim();
     var mainCatSel = document.getElementById('newKnowledgeMainCategory');
     var mainCat = mainCatSel ? mainCatSel.value : '';
     var catNames = { ingredient: '食材', recipe: '食谱', cooking: '烹饪', article: '食文', shiyang: '食方', 'dining-out': '在外就餐' };
-    var btn = document.getElementById('kbSplitRewriteBtn');
-    var btnLabel = btn ? btn.textContent : '';
     var isOrganize = !!body;
     var prompt;
     if (isOrganize) {
-        var srcText = body;
-        if (srcText.length > 12000) srcText = srcText.slice(0, 12000);
-        prompt = '对以下原文做精炼重组，产出条目清晰的知识文章：\n'
-            + '1) 删除所有图片引用（Markdown/HTML/裸直链/占位描述/图注行）；\n'
-            + '2) 只留干货：核心观点、食材用料、做法步骤、经验提示；\n'
-            + '3) 去闲聊/引流/重复导语；\n'
-            + '4) 条目化分节，语言精炼，不虚构；\n'
-            + '5) 只输出正文。\n'
-            + '标题：' + (title || '（无）') + '\n分类：' + (catNames[mainCat] || '饮食知识') + '\n原文：\n' + srcText;
+        var srcText = body.length > 12000 ? body.slice(0, 12000) : body;
+        prompt = '对以下原文做精炼重组：\n1) 删除所有图片引用/占位/图注；\n2) 只留干货（核心观点、做法步骤、经验提示）；\n3) 去闲聊/引流；\n4) 条目化，语言精炼，不虚构；\n5) 只输出正文。\n标题：' + (title || '（无）') + '\n分类：' + (catNames[mainCat] || '饮食知识') + '\n原文：\n' + srcText;
     } else {
-        if (!title) { showToast('请先填标题（或左栏粘贴原文）'); return; }
-        prompt = '请为家庭饮食知识库撰写一条知识内容。\n标题：' + title + '\n分类：' + (catNames[mainCat] || '饮食知识')
-            + '\n【要求】200-400字，实用通俗，面向家庭；可含做法要点或挑选/储存建议；不夸大疗效；只输出正文，不要标题和图片。';
+        if (!title) { showToast('请先填标题或粘贴原文'); return; }
+        prompt = '为家庭饮食知识库撰写一条知识：\n标题：' + title + '\n分类：' + (catNames[mainCat] || '饮食知识')
+            + '\n要求：200-400字，实用通俗；不夸大疗效；只输出正文，不要图片。';
     }
-    if (btn) { btn.disabled = true; btn.textContent = isOrganize ? '整理中…' : '生成中…'; }
+    var oldLabel = btn.textContent;
+    btn.disabled = true; btn.textContent = isOrganize ? '改写中…' : '生成中…';
     try {
         var opts = isOrganize
             ? { maxTokens: 6000, temperature: 0.3, taskType: 'knowledge' }
             : { maxTokens: 800, temperature: 0.7, taskType: 'knowledge' };
         var result = await aiChatMultiProvider(isOrganize
-            ? '你是家庭膳食知识编辑，擅长把网文长文精炼重组为条目清晰的知识文章，只留干货、不丢要点。'
+            ? '你是家庭膳食知识编辑，擅长把网文长文精炼重组为条目清晰的知识文章。'
             : '你是家庭膳食知识编辑，擅长撰写简洁实用的家庭饮食知识。', prompt, opts);
-        var reply = (result.choices && result.choices[0] && result.choices[0].message) ? result.choices[0].message.content : '';
-        reply = reply.trim();
+        var reply = (result.choices && result.choices[0] && result.choices[0].message) ? result.choices[0].message.content.trim() : '';
         if (reply) {
-            right.value = reply;
-            // 自动同步到隐藏的原始 textarea（保存逻辑读它）
+            ta.value = reply;
             origArea.value = reply;
-            origArea.dispatchEvent(new Event('input', { bubbles: true }));
-            // 如果是生成模式，自动回填到左栏
-            if (!isOrganize) left.value = reply;
-            showToast(isOrganize ? '✅ AI 已精炼重组（自动写入保存内容）' : '✅ AI 已生成内容（自动写入保存内容）');
+            showToast(isOrganize ? '✅ AI 改写完成（已替换正文）' : '✅ AI 已生成内容');
         } else showToast('AI 未返回内容');
     } catch (e) {
-        showToast((isOrganize ? '整理失败：' : '生成失败：') + (e.message || '网络错误'));
+        showToast((isOrganize ? '改写' : '生成') + '失败：' + (e.message || '网络错误'));
     }
-    if (btn) { btn.disabled = false; btn.textContent = btnLabel; }
+    btn.disabled = false; btn.textContent = oldLabel;
 }
 
-// V224: 采用右栏结果 → 同步到原始 textarea（保存逻辑读这个）
-function kbSplitAdopt() {
-    var right = document.getElementById('kbSplitRight');
-    var origArea = document.getElementById('newKnowledgeContent');
-    var left = document.getElementById('kbSplitLeft');
-    if (!right || !origArea) return;
-    var v = right.value.trim();
-    if (!v) { showToast('右栏还没有改写结果'); return; }
-    origArea.value = v;
-    if (left) left.value = v;
-    showToast('✅ 已采用 AI 改写结果作为保存内容');
-}
-function kbSplitClear() {
-    var left = document.getElementById('kbSplitLeft');
-    var right = document.getElementById('kbSplitRight');
-    var origArea = document.getElementById('newKnowledgeContent');
-    if (left) left.value = '';
-    if (right) right.value = '';
-    if (origArea) origArea.value = '';
-}
-function kbSplitAddImages(input) {
-    var prev = document.getElementById('kbSplitImgPrev');
-    if (!prev || !input.files) return;
-    Array.from(input.files).forEach(function(f) {
-        var r = new FileReader();
-        r.onload = function(e) {
-            var img = document.createElement('img');
-            img.src = e.target.result;
-            img.title = f.name;
-            prev.appendChild(img);
-        };
-        r.readAsDataURL(f);
-    });
-    input.value = '';
-}
+
 // V633: 去除正文中的图片引用（Markdown 图片语法 / HTML <img> / 裸图片直链），收敛多余空白；保守不动占位文字行
 function _kbStripImageRefs(text) {
     var s = String(text || '');
