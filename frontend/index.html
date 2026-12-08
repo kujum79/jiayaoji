@@ -65195,9 +65195,52 @@ function _kbInitSplitEditor() {
     overlay.classList.add('is-wide');
     modal.classList.add('is-wide');
     origArea.style.display = 'none';
-    // 分类行已直接内联到 header HTML 中（V711h），无需 JS move
 
-    // ===== 1. 标题 label → "原标题"，输入框缩短 =====
+    // ===== 1. move 分类行 → header 标题右边（仅 public 模式）=====
+    // a) 取 header 容器（有 space-between 的那个 flex div）
+    var headerRow = modal.querySelector('.knowledge-modal-header > div');
+    // b) 取标题块（左边那个 div）
+    var titleBlock = modal.querySelector('.knowledge-modal-title').parentNode;
+    // c) 取 body 的分类行
+    var catRow = document.getElementById('kbBodyCatRow');
+    if (headerRow && titleBlock && catRow) {
+        // 保存原位
+        catRow._kbOrigParent = catRow.parentNode;
+        catRow._kbOrigNext = catRow.nextSibling;
+        catRow.setAttribute('data-kb-moved', '1');
+        // header 改 flex-start + spacer 推右边
+        headerRow.style.justifyContent = 'flex-start';
+        var spacer = document.createElement('div');
+        spacer.style.flex = '1';
+        spacer.id = 'kbHeaderSpacer';
+        // move 分类行到标题块之后、添加餐厅之前
+        titleBlock.parentNode.insertBefore(catRow, titleBlock.nextSibling);
+        // 插入 spacer（在添加餐厅按钮之前）
+        var restBtn = modal.querySelector('.knowledge-modal-header button[onclick*="restaurantModalTarget"]');
+        if (restBtn) titleBlock.parentNode.insertBefore(spacer, restBtn);
+        // 分类行紧凑化
+        catRow.style.display = 'flex';
+        catRow.style.gap = '4px';
+        catRow.style.marginBottom = '0';
+        catRow.style.flex = '0 0 auto';
+        catRow.style.flexWrap = 'nowrap';
+        // 每个 select 外层 div + 内层 select 紧凑
+        Array.from(catRow.children).forEach(function (wrap) {
+            wrap.style.flex = '0 0 auto';
+            wrap.style.width = 'auto';
+            var sel = wrap.querySelector('select');
+            if (sel) {
+                sel.style.flex = '0 0 auto';
+                sel.style.width = sel.id === 'newKnowledgeMainCategory' ? '100px'
+                    : sel.id === 'newKnowledgeSubCategory' ? '110px'
+                    : sel.id === 'newKnowledgeLeafCategory' ? '100px'
+                    : sel.id === 'newKnowledgeSubCategory3' ? '90px'
+                    : '80px';
+            }
+        });
+    }
+
+    // ===== 2. 标题 label → "原标题"，输入框缩短 =====
     var titleInput = document.getElementById('newKnowledgeTitle');
     if (titleInput) {
         var label = titleInput.previousElementSibling;
@@ -65331,24 +65374,41 @@ function _kbHandlePaste(e, container) {
     }
 }
 
-// V224: 关闭弹窗时清理 split 状态，归位被 move 的添加餐厅按钮
+// V224: 关闭弹窗时清理 split 状态，归位所有 move 的 DOM
 (function() {
     var _origClose = window.closeAddKnowledgeModal;
     window.closeAddKnowledgeModal = function() {
-        // 归位添加餐厅按钮（分类行已固定在 header，无需归位）
+        // 归位所有被 move 的元素（分类行 + 添加餐厅按钮）
         var movedBack = document.querySelectorAll('[data-kb-moved="1"]');
         movedBack.forEach(function (row) {
             var p = row._kbOrigParent;
             var n = row._kbOrigNext;
             if (p) p.insertBefore(row, n);
+            // 清理分类行的紧凑样式
+            row.style.display = '';
+            row.style.gap = '';
+            row.style.marginBottom = '';
+            row.style.flex = '';
+            row.style.flexWrap = '';
+            row.querySelectorAll ? row.querySelectorAll('select').forEach(function (sel) {
+                sel.style.flex = '';
+                sel.style.width = '';
+            }) : null;
+            row.querySelectorAll ? Array.from(row.children).forEach(function (c) { c.style.flex = ''; c.style.width = ''; }) : null;
             row.removeAttribute('data-kb-moved');
         });
+        // 恢复 header 的 justify-content:space-between
+        var headerRow = document.querySelector('.knowledge-modal-header > div');
+        if (headerRow) headerRow.style.justifyContent = '';
+        // 清 header spacer
+        var hSpacer = document.getElementById('kbHeaderSpacer');
+        if (hSpacer) hSpacer.remove();
         // 恢复保存按钮的 margin-left:auto
         var saveBtn = document.getElementById('knowledgeModalSave');
         if (saveBtn) saveBtn.style.marginLeft = '';
-        // 清理动态插入的 spacer 和 AI 按钮
-        var spacer = document.getElementById('kbBottomSpacer');
-        if (spacer) spacer.remove();
+        // 清底部 spacer 和 AI 按钮
+        var bSpacer = document.getElementById('kbBottomSpacer');
+        if (bSpacer) bSpacer.remove();
         var aiBtn = document.getElementById('kbRewriteBtn');
         if (aiBtn) aiBtn.remove();
         var overlay = document.getElementById('knowledgeModalOverlay');
@@ -92847,42 +92907,12 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
 <div class="knowledge-modal-overlay" id="knowledgeModalOverlay">
     <div class="knowledge-modal">
         <div class="knowledge-modal-header">
-            <div style="display:flex;align-items:center;gap:8px;width:100%;">
-                <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <div style="display:flex;align-items:center;gap:8px;width:100%;justify-content:space-between;">
+                <div style="display:flex;align-items:center;gap:8px;">
                     <button class="knowledge-modal-back" onclick="backFromAddKnowledge()">＜</button>
                     <span class="knowledge-modal-title">添加饮食知识</span>
                 </div>
-                <!-- 分类行直接内联到 header（原本在 body 的 .knowledge-source-form 里已隐藏） -->
-                <div id="kbCatRowHeader" style="display:flex;gap:4px;flex:0 0 auto;flex-wrap:nowrap;align-items:center;">
-                    <div style="flex:0 0 auto;display:flex;align-items:center;gap:4px;">
-                        <select id="newKnowledgeMainCategory" onchange="onMainCategoryChange()" style="flex:0 0 auto;padding:6px 4px;font-size:13px;width:100px;min-width:100px;">
-                            <option value="">主分类</option>
-                            <option value="ingredient">🥬 食材</option>
-                            <option value="recipe">📖 食谱</option>
-                            <option value="solar">🌿 节气</option>
-                            <option value="food-therapy">🍎 食养</option>
-                            <option value="symptom">💊 对症</option>
-                            <option value="cooking">🍳 烹饪</option>
-                            <option value="dining-out">🍽️ 在外就餐</option>
-                        </select>
-                    </div>
-                    <div style="flex:0 0 auto;display:flex;align-items:center;gap:4px;">
-                        <select id="newKnowledgeSubCategory" onchange="onSubCategoryChange()" style="flex:0 0 auto;padding:6px 4px;font-size:13px;width:110px;min-width:110px;">
-                        </select>
-                    </div>
-                    <div style="flex:0 0 auto;display:flex;align-items:center;gap:4px;">
-                        <select id="newKnowledgeLeafCategory" onchange="onLeafCategoryChange()" style="flex:0 0 auto;padding:6px 4px;font-size:13px;width:100px;min-width:100px;">
-                            <option value="">细分类</option>
-                        </select>
-                    </div>
-                    <div id="subCategory3Wrap" style="display:none;flex:0 0 auto;align-items:center;gap:4px;">
-                        <select id="newKnowledgeSubCategory3" onchange="onSubCategory3Change()" style="flex:0 0 auto;padding:6px 4px;font-size:13px;width:90px;min-width:90px;">
-                            <option value="">菜系</option>
-                        </select>
-                    </div>
-                </div>
-                <div style="flex:1;"></div>
-                <button onclick="restaurantModalTarget='';openRestaurantModal()" style="padding:4px 12px;background:#FEF3C7;color:#D97706;border:1px solid #FDE68A;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;">🍽️ 添加餐厅</button>
+                <button onclick="restaurantModalTarget='';openRestaurantModal()" style="padding:4px 12px;background:#FEF3C7;color:#D97706;border:1px solid #FDE68A;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">🍽️ 添加餐厅</button>
             </div>
         </div>
         <div class="knowledge-modal-body">
@@ -92893,8 +92923,7 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
 
             <!-- 手动录入表单 -->
             <div class="knowledge-source-form active" id="sourceManual">
-                <!-- V711h: 分类行已内联到 header，此处整行隐藏（避免 duplicate ID） -->
-                <div id="kbBodyCatRow" style="display:none;">
+                <div id="kbBodyCatRow" style="display:flex;gap:6px;margin-bottom:6px;">
                     <div style="flex:1;display:flex;align-items:center;gap:4px;">
                         <select id="newKnowledgeMainCategory" onchange="onMainCategoryChange()" style="flex:1;padding:6px 4px;font-size:13px;">
                             <option value="">请选择主分类</option>
