@@ -65218,7 +65218,6 @@ function _kbInitSplitEditor() {
             + '<textarea id="kbSplitRight" placeholder="先填标题+选分类，左栏可粘贴原文→点 ✨ AI 整理；若左栏为空则从零生成"></textarea>'
             + '<div class="kb-right-bar">'
                 + '<button type="button" class="kb-btn-ai" id="kbSplitRewriteBtn" onclick="kbSplitAIRewrite()">✨ AI 整理/生成</button>'
-                + '<button type="button" class="kb-btn-adopt" onclick="kbSplitAdopt()">📋 采用结果（→保存）</button>'
                 + '<button type="button" class="kb-btn-clear" onclick="document.getElementById(\'kbSplitRight\').value=\'\'">清除</button>'
             + '</div>'
         + '</div>';
@@ -65289,7 +65288,8 @@ function _kbInitSplitEditor() {
 async function kbSplitAIRewrite() {
     var left = document.getElementById('kbSplitLeft');
     var right = document.getElementById('kbSplitRight');
-    if (!left || !right) return;
+    var origArea = document.getElementById('newKnowledgeContent');
+    if (!left || !right || !origArea) return;
     var body = left.value.trim();
     var title = ((document.getElementById('newKnowledgeTitle') || {}).value || '').trim();
     var mainCatSel = document.getElementById('newKnowledgeMainCategory');
@@ -65326,9 +65326,12 @@ async function kbSplitAIRewrite() {
         reply = reply.trim();
         if (reply) {
             right.value = reply;
-            // 如果是生成模式，自动回填到左栏（用户没贴原文，右栏结果就是最终内容）
+            // 自动同步到隐藏的原始 textarea（保存逻辑读它）
+            origArea.value = reply;
+            origArea.dispatchEvent(new Event('input', { bubbles: true }));
+            // 如果是生成模式，自动回填到左栏
             if (!isOrganize) left.value = reply;
-            showToast(isOrganize ? '✅ AI 已精炼重组（去图片+条目化）' : '✅ AI 已生成内容');
+            showToast(isOrganize ? '✅ AI 已精炼重组（自动写入保存内容）' : '✅ AI 已生成内容（自动写入保存内容）');
         } else showToast('AI 未返回内容');
     } catch (e) {
         showToast((isOrganize ? '整理失败：' : '生成失败：') + (e.message || '网络错误'));
