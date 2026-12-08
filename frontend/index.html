@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V711q-20261208-强制hidden隐藏origArea防重复textarea露出';
+        var APP_VER = 'V711s-20261208-按分类定制AI改写提示词(食谱按食材步骤整理等)';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -65496,6 +65496,42 @@ function _kbHandlePaste(e, container) {
     };
 })();
 
+// V711s: 分类提示词增强——不同分类有不同的改写/标题侧重点
+// 用在 AI 标题（kbSplitAITitle）和 AI 改写（kbSplitAIRewrite）两个按钮里
+var _KB_CATEGORY_HINTS = {
+    ingredient: {
+        name: '食材',
+        titleHint: '突出食材名+核心特点/功效，如"山药的营养价值与选购要点"',
+        rewriteHint: '按「食材简介→营养价值→功效作用→选购储存→食用注意」整理；保留原文信息，用•/①分条；删除网文的抒情/感叹/营销语',
+    },
+    recipe: {
+        name: '食谱',
+        titleHint: '突出菜品名+核心做法/风味，如"家常番茄炒蛋的简单做法"',
+        rewriteHint: '按「食材清单→制作步骤→小贴士/注意事项」整理；食材和步骤必须分条列出（①②③）；删除图片引用、网文中的闲聊/情感表达；保留厨师的关键技巧',
+    },
+    cooking: {
+        name: '烹饪',
+        titleHint: '突出烹饪技法+适用场景，如"焯水的正确时机与技巧"',
+        rewriteHint: '按「技法介绍→操作要点→常见误区→适用食材」整理；关键步骤用①②分条；删除网文跑题内容，保留操作核心',
+    },
+    article: {
+        name: '食文',
+        titleHint: '突出主题+文化/节气/地域特色，如"大雪节气的饮食养生之道"',
+        rewriteHint: '保持原文的文章结构和文风（不要条目化破坏可读性）；只删除图片引用、修正语病、统一标点；保留作者的叙事/论述节奏',
+    },
+    shiyang: {
+        name: '食方',
+        titleHint: '突出食方名+适用体质/功效，如"红枣小米粥——健脾养胃食方"',
+        rewriteHint: '按「出处→食材→制作方法→适宜体质→禁忌人群」整理；用结构化条目（①②③）；删除图片引用、网文中的废话',
+    },
+    'dining-out': {
+        name: '在外就餐',
+        titleHint: '突出场景/餐厅类型+推荐，如"高血压患者在外就餐的点菜技巧"',
+        rewriteHint: '按「场景特点→推荐菜品→点菜技巧→注意事项」整理；用•/①分条；删除无关的餐厅宣传/广告、图片引用',
+    },
+};
+function _kbCatHint(key) { return _KB_CATEGORY_HINTS[key] || { name: '饮食知识', titleHint: '简洁专业', rewriteHint: '轻度润色，条目清晰' }; }
+
 // V711h: 独立 AI 标题按钮 —— 只改标题，不动正文
 async function kbSplitAITitle() {
     var left = document.getElementById('kbLeft');
@@ -65509,11 +65545,10 @@ async function kbSplitAITitle() {
     if (!titleSource) { showToast('请先填写原标题或粘贴原文'); return; }
     var mainCatSel = document.getElementById('newKnowledgeMainCategory');
     var mainCat = mainCatSel ? mainCatSel.value : '';
-    var catNames = { ingredient: '食材', recipe: '食谱', cooking: '烹饪', article: '食文', shiyang: '食方', 'dining-out': '在外就餐' };
-    var prompt = '请根据以下内容，生成一个简洁的饮食知识文章标题：\n'
-        + '要求：15字以内，突出核心食材/做法/功效，不用标点符号结尾，直接返回标题文字，不要任何解释或分隔符。\n'
+    var catHint = _kbCatHint(mainCat);
+    var prompt = '请根据以下内容，生成一个简洁的' + catHint.name + '知识文章标题：\n'
+        + '要求：15字以内，' + catHint.titleHint + '，不用标点符号结尾，直接返回标题文字，不要任何解释或分隔符。\n'
         + (origTitleVal ? '原标题：' + origTitleVal + '\n' : '')
-        + '分类：' + (catNames[mainCat] || '饮食知识') + '\n'
         + (leftVal ? '原文片段：' + leftVal.slice(0, 500) : '');
     var oldLabel = btn.textContent;
     btn.disabled = true; btn.textContent = '生成中…';
@@ -65550,14 +65585,13 @@ async function kbSplitAIRewrite() {
     if (!body) { showToast('请先在左栏粘贴原文'); return; }
     var mainCatSel = document.getElementById('newKnowledgeMainCategory');
     var mainCat = mainCatSel ? mainCatSel.value : '';
-    var catNames = { ingredient: '食材', recipe: '食谱', cooking: '烹饪', article: '食文', shiyang: '食方', 'dining-out': '在外就餐' };
+    var catHint = _kbCatHint(mainCat);
     var srcText = body.length > 12000 ? body.slice(0, 12000) : body;
-    var prompt = '请对以下原文做轻度润色整理，要求：\n'
-        + '1. 改动尽量小——保留原文的段落顺序和核心措辞，不要重写或大幅扩缩；\n'
-        + '2. 条目清晰、操作明了：食材/步骤/要点等天然分条的内容，用"•"/"①"等符号分条列出；\n'
-        + '3. 只做以下修改：删除图片引用/占位/图注、修正语病和错别字、把口语化表述略微书面化、统一标点；\n'
+    var prompt = '请对以下原文做轻度润色整理，按「' + catHint.name + '」的特点改写。要求：\n'
+        + '1. 改动尽量小——保留原文的核心措辞和信息，不要重写或大幅扩缩；\n'
+        + '2. 整理方向：' + catHint.rewriteHint + '；\n'
+        + '3. 通用修改：删除图片引用/占位/图注、修正语病和错别字、统一标点；\n'
         + '4. 不要加原文没有的内容，不要改标题，不要加"以下是整理后"之类的说明。\n'
-        + '分类：' + (catNames[mainCat] || '饮食知识') + '\n'
         + '原文：\n' + srcText;
     var oldLabel = btn.textContent;
     btn.disabled = true; btn.textContent = '改写中…';
