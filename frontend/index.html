@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V711o-20261208-AI改写只管正文轻度润色不动标题';
+        var APP_VER = 'V711p-20261208-AI改写加条目清晰明了+增强错误提示';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -65536,9 +65536,10 @@ async function kbSplitAIRewrite() {
     var catNames = { ingredient: '食材', recipe: '食谱', cooking: '烹饪', article: '食文', shiyang: '食方', 'dining-out': '在外就餐' };
     var srcText = body.length > 12000 ? body.slice(0, 12000) : body;
     var prompt = '请对以下原文做轻度润色整理，要求：\n'
-        + '1. 改动尽量小——保留原文的结构、段落顺序和核心措辞，不要重写或大幅扩缩；\n'
-        + '2. 只做以下修改：删除图片引用/占位/图注、修正明显的语病和错别字、把口语化表述略微书面化（但不要完全变味）、统一标点；\n'
-        + '3. 不要加原文没有的内容，不要改标题，不要加"以下是整理后"之类的说明。\n'
+        + '1. 改动尽量小——保留原文的段落顺序和核心措辞，不要重写或大幅扩缩；\n'
+        + '2. 条目清晰、操作明了：食材/步骤/要点等天然分条的内容，用"•"/"①"等符号分条列出；\n'
+        + '3. 只做以下修改：删除图片引用/占位/图注、修正语病和错别字、把口语化表述略微书面化、统一标点；\n'
+        + '4. 不要加原文没有的内容，不要改标题，不要加"以下是整理后"之类的说明。\n'
         + '分类：' + (catNames[mainCat] || '饮食知识') + '\n'
         + '原文：\n' + srcText;
     var oldLabel = btn.textContent;
@@ -65554,7 +65555,8 @@ async function kbSplitAIRewrite() {
             showToast('✅ AI 改写完成（' + reply.length + '字）');
         } else showToast('AI 未返回内容');
     } catch (e) {
-        showToast('改写失败：' + (e.message || '网络错误'));
+        console.error('kbSplitAIRewrite 失败:', e);
+        showToast('❌ 改写失败：' + (e && e.message ? e.message : e) + '（请查看控制台）');
     }
     btn.disabled = false; btn.textContent = oldLabel;
 }
