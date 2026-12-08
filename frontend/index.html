@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V711n-20261208-原标题输入框flex1撑满左栏';
+        var APP_VER = 'V711o-20261208-AI改写只管正文轻度润色不动标题';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -65522,47 +65522,36 @@ async function kbSplitAITitle() {
     btn.disabled = false; btn.textContent = oldLabel;
 }
 
-// V711g: AI 同时产出改写标题 + 改写正文
+// V711o: AI 改写只管正文（轻度润色，尽量保留原文），不再动标题
 async function kbSplitAIRewrite() {
     var left = document.getElementById('kbLeft');
     var right = document.getElementById('kbRight');
-    var titleRight = document.getElementById('kbTitleRight');
     var origArea = document.getElementById('newKnowledgeContent');
-    var origTitle = document.getElementById('newKnowledgeTitle');
     var btn = document.getElementById('kbRewriteBtn');
     if (!left || !right || !origArea || !btn) return;
     var body = left.value.trim();
     if (!body) { showToast('请先在左栏粘贴原文'); return; }
-    var title = (origTitle && origTitle.value ? origTitle.value.trim() : '') || '（无）';
     var mainCatSel = document.getElementById('newKnowledgeMainCategory');
     var mainCat = mainCatSel ? mainCatSel.value : '';
     var catNames = { ingredient: '食材', recipe: '食谱', cooking: '烹饪', article: '食文', shiyang: '食方', 'dining-out': '在外就餐' };
     var srcText = body.length > 12000 ? body.slice(0, 12000) : body;
-    var prompt = '请对以下原文进行改写，产出两项结果：\n'
-        + '【1. 新标题】：简洁专业，15字以内，突出核心关键词；\n'
-        + '【2. 新正文】：删除所有图片引用/占位/图注，只留干货，条目化，语言精炼；\n'
-        + '严格按以下格式输出，不要其他内容：\n'
-        + '===标题===\n（新标题文字）\n===正文===\n（新正文）\n'
-        + '原标题：' + title + '\n分类：' + (catNames[mainCat] || '饮食知识') + '\n原文：\n' + srcText;
+    var prompt = '请对以下原文做轻度润色整理，要求：\n'
+        + '1. 改动尽量小——保留原文的结构、段落顺序和核心措辞，不要重写或大幅扩缩；\n'
+        + '2. 只做以下修改：删除图片引用/占位/图注、修正明显的语病和错别字、把口语化表述略微书面化（但不要完全变味）、统一标点；\n'
+        + '3. 不要加原文没有的内容，不要改标题，不要加"以下是整理后"之类的说明。\n'
+        + '分类：' + (catNames[mainCat] || '饮食知识') + '\n'
+        + '原文：\n' + srcText;
     var oldLabel = btn.textContent;
     btn.disabled = true; btn.textContent = '改写中…';
     try {
         var result = await aiChatMultiProvider(
-            '你是家庭膳食知识编辑，擅长把网文长文精炼重组为条目清晰的知识文章，只留干货、不丢要点。',
+            '你是一位克制的文字编辑，对文章做最小必要的润色，尊重作者的原文表达。',
             prompt, { maxTokens: 6000, temperature: 0.3, taskType: 'knowledge' });
         var reply = (result.choices && result.choices[0] && result.choices[0].message) ? String(result.choices[0].message.content || '').trim() : '';
         if (reply) {
-            // 解析 ===标题=== 和 ===正文=== 分隔
-            var mTitle = reply.match(/===标题===\s*([\s\S]*?)\s*===正文===/);
-            var mBody = reply.match(/===正文===\s*([\s\S]*)$/);
-            var newTitle = (mTitle && mTitle[1] ? mTitle[1].trim() : '').replace(/^[#*>\-\s]+/, '');
-            var newBody = (mBody && mBody[1] ? mBody[1].trim() : reply);
-            // 回填
-            if (newTitle && titleRight) titleRight.value = newTitle;
-            if (newTitle && origTitle && !origTitle.value.trim()) origTitle.value = newTitle;
-            right.value = newBody;
-            origArea.value = newBody;
-            showToast('✅ AI 改写完成（标题+' + newBody.length + '字正文）');
+            right.value = reply;
+            origArea.value = reply;
+            showToast('✅ AI 改写完成（' + reply.length + '字）');
         } else showToast('AI 未返回内容');
     } catch (e) {
         showToast('改写失败：' + (e.message || '网络错误'));
