@@ -65265,9 +65265,25 @@ function _kbInitSplitEditor() {
     editor.id = 'kbSplitEditor';
     editor.style.cssText = 'display:flex;gap:12px;flex:1;min-height:420px;';
 
-    // ---- 左栏：原文粘贴 + 下两块图片粘贴 ----
+    // ---- 左栏：顶部 move 原标题 + 原文粘贴 + 下两块图片粘贴 ----
     var leftCol = document.createElement('div');
     leftCol.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border:1px solid #F3F4F6;border-radius:10px;padding:10px;background:#FAFAFA;gap:6px;';
+
+    // 左栏顶部：move body 里的"原标题"row
+    var titleRow = document.getElementById('newKnowledgeTitle');
+    if (titleRow && titleRow.parentNode) {
+        titleRow = titleRow.parentNode;  // 那个 display:flex 的包裹 div
+        titleRow._kbOrigParent2 = titleRow.parentNode;
+        titleRow._kbOrigNext2 = titleRow.nextSibling;
+        titleRow.setAttribute('data-kb-moved2', '1');
+        titleRow.style.marginBottom = '0';
+        leftCol.appendChild(titleRow);  // DOM move，自动从 body 消失
+        // 缩短原标题输入框宽度，和右栏现标题 row 高度对齐
+        var ti = document.getElementById('newKnowledgeTitle');
+        if (ti) ti.style.flex = '1';
+        var tl = titleRow.querySelector('label');
+        if (tl) tl.style.fontSize = '13px';
+    }
 
     var leftTa = document.createElement('textarea');
     leftTa.id = 'kbLeft';
@@ -65378,11 +65394,11 @@ function _kbHandlePaste(e, container) {
 (function() {
     var _origClose = window.closeAddKnowledgeModal;
     window.closeAddKnowledgeModal = function() {
-        // 归位所有被 move 的元素（分类行 + 添加餐厅按钮）
-        var movedBack = document.querySelectorAll('[data-kb-moved="1"]');
+        // 归位所有被 move 的元素（分类行 + 添加餐厅 + 原标题row）
+        var movedBack = document.querySelectorAll('[data-kb-moved="1"], [data-kb-moved2="1"]');
         movedBack.forEach(function (row) {
-            var p = row._kbOrigParent;
-            var n = row._kbOrigNext;
+            var p = row._kbOrigParent || row._kbOrigParent2;
+            var n = row._kbOrigNext || row._kbOrigNext2;
             if (p) p.insertBefore(row, n);
             // 清理分类行的紧凑样式
             row.style.display = '';
@@ -65395,7 +65411,13 @@ function _kbHandlePaste(e, container) {
                 sel.style.width = '';
             }) : null;
             row.querySelectorAll ? Array.from(row.children).forEach(function (c) { c.style.flex = ''; c.style.width = ''; }) : null;
+            // 清理原标题 row 的样式
+            var ti = row.querySelector ? row.querySelector('#newKnowledgeTitle') : null;
+            if (ti) ti.style.flex = '';
+            var tl = row.querySelector ? row.querySelector('label') : null;
+            if (tl) tl.style.fontSize = '';
             row.removeAttribute('data-kb-moved');
+            row.removeAttribute('data-kb-moved2');
         });
         // 恢复 header 的 justify-content:space-between
         var headerRow = document.querySelector('.knowledge-modal-header > div');
