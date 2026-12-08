@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V711h-20261208-分类固定header+终版分栏';
+        var APP_VER = 'V711i-20261208-加AI标题独立按钮kbSplitAITitle';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -65335,7 +65335,7 @@ function _kbInitSplitEditor() {
     var rightCol = document.createElement('div');
     rightCol.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border:1px solid #F3F4F6;border-radius:10px;padding:10px;background:#FAFAFA;gap:6px;';
 
-    // 1. 现标题行
+    // 1. 现标题行（右侧带 AI 标题按钮）
     var titleRow = document.createElement('div');
     titleRow.style.cssText = 'display:flex;align-items:center;gap:6px;';
     titleRow.innerHTML = '<label style="white-space:nowrap;font-size:13px;color:#6B7280;font-weight:600;">现标题</label>';
@@ -65344,13 +65344,21 @@ function _kbInitSplitEditor() {
     titleTa.placeholder = 'AI 改写的标题会显示在这里';
     titleTa.style.cssText = 'flex:1;height:36px;min-height:36px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:6px 10px;font-size:13.5px;line-height:1.5;font-family:inherit;background:white;overflow:hidden;';
     titleRow.appendChild(titleTa);
+    // AI 标题按钮（橙色渐变，专门改标题）
+    var aiTitleBtn = document.createElement('button');
+    aiTitleBtn.id = 'kbTitleBtn';
+    aiTitleBtn.type = 'button';
+    aiTitleBtn.onclick = kbSplitAITitle;
+    aiTitleBtn.textContent = '🤖 AI 标题';
+    aiTitleBtn.style.cssText = 'padding:4px 12px;background:linear-gradient(135deg,#F97316,#EF4444);color:white;border:none;border-radius:14px;font-size:12px;font-weight:600;cursor:pointer;flex-shrink:0;white-space:nowrap;';
+    titleRow.appendChild(aiTitleBtn);
     rightCol.appendChild(titleRow);
 
-    // 2. 现内容 label（带 AI 改写按钮在右边）
+    // 2. 现内容 label（带 AI 改写按钮在右边，只管正文）
     var contentHeader = document.createElement('div');
     contentHeader.style.cssText = 'display:flex;align-items:center;gap:6px;';
     contentHeader.innerHTML = '<label style="white-space:nowrap;font-size:13px;color:#6B7280;font-weight:600;">现内容</label>';
-    // AI 改写按钮（从底部移到这里）
+    // AI 改写按钮（蓝紫渐变，只管正文）
     var aiBtn = document.createElement('button');
     aiBtn.id = 'kbRewriteBtn';
     aiBtn.type = 'button';
@@ -65470,6 +65478,49 @@ function _kbHandlePaste(e, container) {
         if (typeof _origClose === 'function') _origClose.apply(this, arguments);
     };
 })();
+
+// V711h: 独立 AI 标题按钮 —— 只改标题，不动正文
+async function kbSplitAITitle() {
+    var left = document.getElementById('kbLeft');
+    var titleRight = document.getElementById('kbTitleRight');
+    var origTitle = document.getElementById('newKnowledgeTitle');
+    var btn = document.getElementById('kbTitleBtn');
+    if (!titleRight || !btn) return;
+    var origTitleVal = (origTitle && origTitle.value ? origTitle.value.trim() : '') || '';
+    var leftVal = left && left.value ? left.value.trim() : '';
+    var titleSource = origTitleVal || leftVal.slice(0, 80) || '';
+    if (!titleSource) { showToast('请先填写原标题或粘贴原文'); return; }
+    var mainCatSel = document.getElementById('newKnowledgeMainCategory');
+    var mainCat = mainCatSel ? mainCatSel.value : '';
+    var catNames = { ingredient: '食材', recipe: '食谱', cooking: '烹饪', article: '食文', shiyang: '食方', 'dining-out': '在外就餐' };
+    var prompt = '请根据以下内容，生成一个简洁的饮食知识文章标题：\n'
+        + '要求：15字以内，突出核心食材/做法/功效，不用标点符号结尾，直接返回标题文字，不要任何解释或分隔符。\n'
+        + (origTitleVal ? '原标题：' + origTitleVal + '\n' : '')
+        + '分类：' + (catNames[mainCat] || '饮食知识') + '\n'
+        + (leftVal ? '原文片段：' + leftVal.slice(0, 500) : '');
+    var oldLabel = btn.textContent;
+    btn.disabled = true; btn.textContent = '生成中…';
+    try {
+        var result = await aiChatMultiProvider(
+            '你是饮食知识编辑，擅长提炼文章核心，生成简洁有力的标题。',
+            prompt, { maxTokens: 80, temperature: 0.3, taskType: 'knowledge' });
+        var reply = (result.choices && result.choices[0] && result.choices[0].message) ? String(result.choices[0].message.content || '').trim() : '';
+        if (reply) {
+            // 清理可能的 markdown 加粗、引号、换行
+            var cleanTitle = reply
+                .replace(/^[#*>\-\s"'「」『』【】\[\]]+/, '')
+                .replace(/[#*>\-\s"'「」『』【】\[\]]+$/, '')
+                .split('\n')[0].trim();
+            if (cleanTitle.length > 30) cleanTitle = cleanTitle.slice(0, 30);
+            titleRight.value = cleanTitle;
+            if (origTitle && !origTitle.value.trim()) origTitle.value = cleanTitle;
+            showToast('✅ AI 标题生成：' + cleanTitle);
+        } else showToast('AI 未返回标题');
+    } catch (e) {
+        showToast('标题生成失败：' + (e.message || '网络错误'));
+    }
+    btn.disabled = false; btn.textContent = oldLabel;
+}
 
 // V711g: AI 同时产出改写标题 + 改写正文
 async function kbSplitAIRewrite() {
