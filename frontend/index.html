@@ -32255,6 +32255,9 @@ function _weatherEmoji(text) {
     return '🌤️';
 }
 // V138: 食记日期导航天气条（随 currentDiaryDate 变动；无地址提示；失败/预报外日期不显示）
+// V223: 重装/清缓存后首次进入，可能 familyHomeAddress 尚未从云端拉回（noCity），
+//       加 3 秒后自动重试一次（等 Supabase 订阅或后续加载把 localStorage 填满）
+var _weatherBarRetried = false;
 async function updateDiaryWeatherBar() {
     var el = document.getElementById('diaryWeatherBar');
     if (!el) return;
@@ -32264,9 +32267,15 @@ async function updateDiaryWeatherBar() {
         if (r.noCity) {
             el.textContent = '🏠 请在【我家】填写家庭住址以获取天气建议';
             el.style.display = '';
+            // V223: 首次 noCity 延迟 3 秒重试
+            if (!_weatherBarRetried) {
+                _weatherBarRetried = true;
+                setTimeout(function () { _weatherBarRetried = false; try { updateDiaryWeatherBar(); } catch (e) {} }, 3000);
+            }
             return;
         }
         if (!r.data) { el.style.display = 'none'; el.textContent = ''; return; } // 获取失败→不显示
+        _weatherBarRetried = false; // 成功后重置
         var d = (r.data.daily || []).filter(function (x) { return x && x.date === dateKey; })[0];
         if (!d) { el.style.display = 'none'; el.textContent = ''; return; } // 预报无此日期（过去/超7天）→不显示
         el.textContent = _weatherEmoji(d.textDay) + ' ' + d.tempMin + '-' + d.tempMax + '°C ' + (d.textDay || '');
