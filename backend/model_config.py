@@ -111,7 +111,9 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         # 导致 content 为空（finish_reason=length，reasoning_tokens=8192/text_tokens=0）。
         # 压制到 low 后 reasoning_tokens≈75，正文正常输出（实测 4 种参数变体均有效，此参数最省额度）。
         "chat_extra": {"reasoning_effort": "low"},
-        "priority": 1,
+        # V711r: agnes 近期全挂（All connection attempts failed），priority 从 1 降到 99 作为绝对兜底
+        # 之前作为首选每次请求先白等 agnes 多次超时再降级，叠加超过 nginx 180s → 504
+        "priority": 99,
         "cost": 0,  # 免费
     },
     "siliconflow": {
@@ -121,7 +123,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
             "text": "deepseek-ai/DeepSeek-V4-Pro",
             "text_fast": "deepseek-ai/DeepSeek-V4-Flash",
         },
-        "priority": 2,
+        # V711r: 提到首位（priority=1）——硅基流动 deepseek 实测稳定可用、速度快
+        "priority": 1,
         "cost": 0.0000001,  # 约 0.1元/百万token
     },
     "dashscope": {
