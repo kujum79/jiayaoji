@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V711p-20261208-AI改写加条目清晰明了+增强错误提示';
+        var APP_VER = 'V711q-20261208-强制hidden隐藏origArea防重复textarea露出';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
@@ -65195,6 +65195,16 @@ function _kbInitSplitEditor() {
     overlay.classList.add('is-wide');
     modal.classList.add('is-wide');
     origArea.style.display = 'none';
+    origArea.hidden = true;
+    // 保险：也隐藏 origArea 周围可能露出来的兄弟节点（如果有的话）
+    var origSibs = origArea.parentNode ? Array.from(origArea.parentNode.children) : [];
+    origSibs.forEach(function (el) {
+        if (el !== origArea && el.tagName === 'TEXTAREA' && el.id !== 'kbLeft' && el.id !== 'kbRight' && el.id !== 'kbTitleRight') {
+            el.style.display = 'none';
+            el.hidden = true;
+            if (!el.id) el.setAttribute('data-kb-hidden', '1');
+        }
+    });
 
     // ===== 1. move 分类行 → header 标题右边（仅 public 模式）=====
     // a) 取 header 容器（有 space-between 的那个 flex div）
@@ -65473,8 +65483,15 @@ function _kbHandlePaste(e, container) {
         var origArea = document.getElementById('newKnowledgeContent');
         if (origArea) {
             origArea.style.display = '';
+            origArea.hidden = false;
             origArea.dataset._kbSplitMode = '';
         }
+        // 归位所有 hidden 的兄弟节点
+        document.querySelectorAll('[data-kb-hidden="1"]').forEach(function (el) {
+            el.style.display = '';
+            el.hidden = false;
+            el.removeAttribute('data-kb-hidden');
+        });
         if (typeof _origClose === 'function') _origClose.apply(this, arguments);
     };
 })();
