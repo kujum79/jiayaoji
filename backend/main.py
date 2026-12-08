@@ -854,10 +854,10 @@ async def plan(req: PlanRequest) -> Dict[str, str]:
         if sub_plan and sub_plan in _SUBSCRIPTION_PROMPT_SEGMENTS:
             system_content += _SUBSCRIPTION_PROMPT_SEGMENTS[sub_plan] + "\n\n"
     system_content += req.system_prompt
-    # V350: 三餐级计划（max_tokens<=3000）单服务商只等 35s——任一服务商卡死时立即降级下一家，
-    # 整条链路必须在前端 90s 超时前给出结果；7 天级长计划（10k+ token）仍保留 150s
+    # V711r: 统一放宽 /plan timeout——小 token（标题类）45s，大 token（改写/长文）180s
+    # 之前小 token 只给 35s，豆包偶发慢 + agnes 兜底全挂 → 直接 504
     _max_tok = int(req.max_tokens or 8000)
-    _plan_timeout = 35.0 if _max_tok <= 3000 else 150.0
+    _plan_timeout = 45.0 if _max_tok <= 3000 else 180.0
     content = await call_qwen(
         [
             {"role": "system", "content": system_content},
