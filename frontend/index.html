@@ -63966,11 +63966,11 @@ function _toggleFangStructuredFields(on) {
     var wrap = document.getElementById('fangStructuredFields');
     var label = document.getElementById('newKnowledgeContentLabel');
     var contentEl = document.getElementById('newKnowledgeContent');
-    var aiBtn = document.getElementById('aiGenerateBtn');
+    var polishBtn = document.getElementById('kbReviewPolishBtn');
     if (wrap) wrap.style.display = on ? 'block' : 'none';
     if (label) label.style.display = on ? 'none' : '';
     if (contentEl) contentEl.style.display = on ? 'none' : '';
-    if (aiBtn) aiBtn.style.display = on ? 'none' : (isSuperAdmin() ? 'inline-block' : 'none');
+    if (polishBtn) polishBtn.style.display = on ? 'none' : (isSuperAdmin() ? 'inline-block' : 'none');
 }
 function toggleFangConstitution(btn) {
     if (!btn) return;
@@ -65176,7 +65176,7 @@ function openAddKnowledgeModal() {
     _kbInitSplitEditor();
 }
 
-// V711c: 上传文章专用——大弹窗 + 极简单栏（AI改写按钮+粘贴图片）
+// V711d: 上传文章专用——大弹窗 + 左右分栏极简（左粘贴+图片，右AI改写结果，只留一个按钮）
 function _kbInitSplitEditor() {
     var overlay = document.getElementById('knowledgeModalOverlay');
     var modal = overlay ? overlay.querySelector('.knowledge-modal') : null;
@@ -65192,39 +65192,30 @@ function _kbInitSplitEditor() {
         origArea.style.display = '';
         return;
     }
-    // 大弹窗居中，但单栏布局
     overlay.classList.add('is-wide');
     modal.classList.add('is-wide');
     origArea.style.display = 'none';
 
     var editor = document.createElement('div');
     editor.id = 'kbSplitEditor';
-    editor.style.display = 'flex';
-    editor.style.flexDirection = 'column';
-    editor.style.flex = '1';
-    editor.style.minHeight = '420px';
+    editor.style.cssText = 'display:flex;gap:12px;flex:1;min-height:420px;';
 
-    // AI 改写按钮 + textarea（单栏）
-    var btnBar = document.createElement('div');
-    btnBar.style.display = 'flex';
-    btnBar.style.justifyContent = 'flex-end';
-    btnBar.style.marginBottom = '6px';
-    btnBar.innerHTML = '<button type="button" id="kbRewriteBtn" onclick="kbSplitAIRewrite()" style="padding:6px 16px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:white;border:none;border-radius:14px;font-size:13px;font-weight:600;cursor:pointer;">✨ AI 改写</button>';
+    // ========== 左栏：原文粘贴 + 图片预览 ==========
+    var leftCol = document.createElement('div');
+    leftCol.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border:1px solid #F3F4F6;border-radius:10px;padding:10px;background:#FAFAFA;';
 
-    var ta = document.createElement('textarea');
-    ta.id = 'kbContent';
-    ta.value = origArea.value || '';
-    ta.placeholder = '粘贴原文（Ctrl+V 也能贴图片预览）→ 点 ✨ AI 改写自动清洗图片、条目化整理';
-    ta.style.cssText = 'flex:1;min-height:320px;resize:none;border:1px solid #E5E7EB;border-radius:10px;padding:12px;font-size:14px;line-height:1.7;font-family:inherit;background:#FAFAFA;';
-    ta.addEventListener('input', function () { origArea.value = ta.value; });
+    var leftTa = document.createElement('textarea');
+    leftTa.id = 'kbLeft';
+    leftTa.value = origArea.value || '';
+    leftTa.placeholder = '粘贴原文（Ctrl+V 可贴图片预览）';
+    leftTa.style.cssText = 'flex:1;min-height:280px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13.5px;line-height:1.7;font-family:inherit;background:white;';
+    leftTa.addEventListener('input', function () { origArea.value = leftTa.value; });
 
-    // 图片预览（粘贴自动进）
+    // 粘贴图片 → 预览
     var imgPrev = document.createElement('div');
     imgPrev.id = 'kbImgPrev';
     imgPrev.style.cssText = 'margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;';
-
-    // 粘贴图片
-    ta.addEventListener('paste', function (e) {
+    leftTa.addEventListener('paste', function (e) {
         var items = (e.clipboardData && e.clipboardData.items) || [];
         var imgs = [];
         for (var i = 0; i < items.length; i++) {
@@ -65250,9 +65241,27 @@ function _kbInitSplitEditor() {
         }
     });
 
-    editor.appendChild(btnBar);
-    editor.appendChild(ta);
-    editor.appendChild(imgPrev);
+    leftCol.appendChild(leftTa);
+    leftCol.appendChild(imgPrev);
+
+    // ========== 右栏：AI 改写结果 ==========
+    var rightCol = document.createElement('div');
+    rightCol.style.cssText = 'flex:1;display:flex;flex-direction:column;min-width:0;border:1px solid #F3F4F6;border-radius:10px;padding:10px;background:#FAFAFA;';
+
+    var rightTa = document.createElement('textarea');
+    rightTa.id = 'kbRight';
+    rightTa.placeholder = '点下方「✨ AI 改写」按钮，自动清洗图片、条目化整理';
+    rightTa.style.cssText = 'flex:1;min-height:280px;resize:none;border:1px solid #E5E7EB;border-radius:8px;padding:10px;font-size:13.5px;line-height:1.7;font-family:inherit;background:white;';
+
+    var btnBar = document.createElement('div');
+    btnBar.style.cssText = 'margin-top:8px;display:flex;justify-content:flex-end;';
+    btnBar.innerHTML = '<button type="button" id="kbRewriteBtn" onclick="kbSplitAIRewrite()" style="padding:6px 16px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:white;border:none;border-radius:14px;font-size:13px;font-weight:600;cursor:pointer;">✨ AI 改写</button>';
+
+    rightCol.appendChild(rightTa);
+    rightCol.appendChild(btnBar);
+
+    editor.appendChild(leftCol);
+    editor.appendChild(rightCol);
     origArea.parentNode.insertBefore(editor, origArea);
     origArea.dataset._kbSplitMode = '1';
 }
@@ -65278,44 +65287,35 @@ function _kbInitSplitEditor() {
     };
 })();
 
-// V711c: 单栏 AI 改写——直接替换 textarea 内容
+// V711d: 左栏原文 → 右栏 AI 改写 → 同步到保存内容
 async function kbSplitAIRewrite() {
-    var ta = document.getElementById('kbContent');
+    var left = document.getElementById('kbLeft');
+    var right = document.getElementById('kbRight');
     var origArea = document.getElementById('newKnowledgeContent');
     var btn = document.getElementById('kbRewriteBtn');
-    if (!ta || !origArea || !btn) return;
-    var body = ta.value.trim();
+    if (!left || !right || !origArea || !btn) return;
+    var body = left.value.trim();
+    if (!body) { showToast('请先在左栏粘贴原文'); return; }
     var title = ((document.getElementById('newKnowledgeTitle') || {}).value || '').trim();
     var mainCatSel = document.getElementById('newKnowledgeMainCategory');
     var mainCat = mainCatSel ? mainCatSel.value : '';
     var catNames = { ingredient: '食材', recipe: '食谱', cooking: '烹饪', article: '食文', shiyang: '食方', 'dining-out': '在外就餐' };
-    var isOrganize = !!body;
-    var prompt;
-    if (isOrganize) {
-        var srcText = body.length > 12000 ? body.slice(0, 12000) : body;
-        prompt = '对以下原文做精炼重组：\n1) 删除所有图片引用/占位/图注；\n2) 只留干货（核心观点、做法步骤、经验提示）；\n3) 去闲聊/引流；\n4) 条目化，语言精炼，不虚构；\n5) 只输出正文。\n标题：' + (title || '（无）') + '\n分类：' + (catNames[mainCat] || '饮食知识') + '\n原文：\n' + srcText;
-    } else {
-        if (!title) { showToast('请先填标题或粘贴原文'); return; }
-        prompt = '为家庭饮食知识库撰写一条知识：\n标题：' + title + '\n分类：' + (catNames[mainCat] || '饮食知识')
-            + '\n要求：200-400字，实用通俗；不夸大疗效；只输出正文，不要图片。';
-    }
+    var srcText = body.length > 12000 ? body.slice(0, 12000) : body;
+    var prompt = '对以下原文做精炼重组：\n1) 删除所有图片引用/占位/图注；\n2) 只留干货（核心观点、做法步骤、经验提示）；\n3) 去闲聊/引流；\n4) 条目化，语言精炼，不虚构；\n5) 只输出正文。\n标题：' + (title || '（无）') + '\n分类：' + (catNames[mainCat] || '饮食知识') + '\n原文：\n' + srcText;
     var oldLabel = btn.textContent;
-    btn.disabled = true; btn.textContent = isOrganize ? '改写中…' : '生成中…';
+    btn.disabled = true; btn.textContent = '改写中…';
     try {
-        var opts = isOrganize
-            ? { maxTokens: 6000, temperature: 0.3, taskType: 'knowledge' }
-            : { maxTokens: 800, temperature: 0.7, taskType: 'knowledge' };
-        var result = await aiChatMultiProvider(isOrganize
-            ? '你是家庭膳食知识编辑，擅长把网文长文精炼重组为条目清晰的知识文章。'
-            : '你是家庭膳食知识编辑，擅长撰写简洁实用的家庭饮食知识。', prompt, opts);
+        var result = await aiChatMultiProvider(
+            '你是家庭膳食知识编辑，擅长把网文长文精炼重组为条目清晰的知识文章，只留干货、不丢要点。',
+            prompt, { maxTokens: 6000, temperature: 0.3, taskType: 'knowledge' });
         var reply = (result.choices && result.choices[0] && result.choices[0].message) ? result.choices[0].message.content.trim() : '';
         if (reply) {
-            ta.value = reply;
+            right.value = reply;
             origArea.value = reply;
-            showToast(isOrganize ? '✅ AI 改写完成（已替换正文）' : '✅ AI 已生成内容');
+            showToast('✅ AI 改写完成（已同步到保存内容）');
         } else showToast('AI 未返回内容');
     } catch (e) {
-        showToast((isOrganize ? '改写' : '生成') + '失败：' + (e.message || '网络错误'));
+        showToast('改写失败：' + (e.message || '网络错误'));
     }
     btn.disabled = false; btn.textContent = oldLabel;
 }
@@ -92829,7 +92829,7 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
                     <label style="white-space:nowrap;">标题 *</label>
                     <input type="text" id="newKnowledgeTitle" placeholder="例如：小暑饮食指南" style="flex:1;" />
                 </div>
-                <label id="newKnowledgeContentLabel">内容 * <span style="font-size:13px;color:#9CA3AF;font-weight:normal;">（可从网文、笔记中复制粘贴内容）</span><button type="button" id="aiGenerateBtn" onclick="aiGenerateKnowledgeContent()" style="display:none;margin-left:8px;padding:3px 12px;background:linear-gradient(135deg,#8B5CF6,#6366F1);color:white;border:none;border-radius:12px;font-size:12px;font-weight:600;cursor:pointer;vertical-align:middle;">✨ AI 生成</button><button type="button" id="kbReviewPolishBtn" onclick="kbReviewPolishContent()" style="display:none;margin-left:6px;padding:3px 12px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:white;border:none;border-radius:12px;font-size:12px;font-weight:600;cursor:pointer;vertical-align:middle;">🤖 AI润色</button></label>
+                <label id="newKnowledgeContentLabel">内容 * <span style="font-size:13px;color:#9CA3AF;font-weight:normal;">（可从网文、笔记中复制粘贴内容）</span><button type="button" id="kbReviewPolishBtn" onclick="kbReviewPolishContent()" style="display:none;margin-left:6px;padding:3px 12px;background:linear-gradient(135deg,#0EA5E9,#6366F1);color:white;border:none;border-radius:12px;font-size:12px;font-weight:600;cursor:pointer;vertical-align:middle;">🤖 AI润色</button></label>
                 <textarea id="newKnowledgeContent" placeholder="详细描述这条饮食知识..." onblur="autoScanContentTags()"></textarea>
                 <!-- V379: 食方结构化录入（分类=食方时显示，五项必填，保存为 content JSON） -->
                 <div id="fangStructuredFields" style="display:none;margin:8px 0 4px;padding:12px;background:#FFFBF5;border:1px solid #FDE68A;border-radius:12px;">
