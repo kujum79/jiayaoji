@@ -38842,13 +38842,27 @@ function _fetchWeatherForSimpleCard() {
         return en; // 实在没匹配就返回原文（极少见）
     }
 
-    // —— 固定城市：用户可在"我家"设置，默认上海 ——
-    var _defaultCity = 'Shanghai';
-    var _city = _defaultCity;
+    // —— 城市获取优先级（3 层）——
+    //   1) 用户在"我家"页面手动设 profile.weatherCity（最高优先级）
+    //   2) 家庭住址 familyData.address（用 extractCityFromAddress 提取城市，超管家在武汉就取到武汉）
+    //   3) wttr.in auto（从服务器 IP 推断，比硬编码上海合理）
+    var _city = 'auto'; // 默认 auto，服务器从 IP 推断
     try {
+        // 优先级 1: 手动设置
         var _profile = JSON.parse(localStorage.getItem('family_profile') || localStorage.getItem('userProfile') || 'null');
         if (_profile && _profile.weatherCity) _city = _profile.weatherCity;
     } catch (e) {}
+    if (_city === 'auto') {
+        try {
+            // 优先级 2: 家庭住址里的城市
+            var _familyData = JSON.parse(localStorage.getItem('familyData') || localStorage.getItem('family_data') || 'null');
+            var _addr = (_familyData && _familyData.address) || '';
+            if (_addr && typeof extractCityFromAddress === 'function') {
+                var _c = extractCityFromAddress(_addr);
+                if (_c) _city = _c; // 会拿到"武汉市"这种格式，wttr.in 认
+            }
+        } catch (e) {}
+    }
 
     // cache key 包含 city，切换城市自动刷新
     var _cacheKey = 'weatherCache_simple_' + _city;

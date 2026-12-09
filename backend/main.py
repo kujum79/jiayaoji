@@ -276,9 +276,13 @@ def health() -> Dict[str, str]:
 # 这里代理一下，前端走 /api/weather?city=Shanghai 即可
 # 前端英→中翻译仍在 _fetchWeatherForSimpleCard() 里做，后端只返回原始 wttr.in JSON
 @app.get("/api/weather")
-async def api_weather(city: str = "Shanghai") -> Dict[str, Any]:
+async def api_weather(city: str = "auto") -> Dict[str, Any]:
     try:
-        url = f"https://wttr.in/{city}?format=j1&lang=zh-cn"
+        # city=auto 时 wttr.in 不指定城市，从服务器 IP 推断位置
+        # 服务器 IP 在阿里云杭州节点，auto 会返回杭州天气——比硬编码某个城市更合理
+        # 如果用户有家庭住址，前端会从 familyData.address 提取城市传给这里
+        city_param = "" if city == "auto" else city
+        url = f"https://wttr.in/{city_param}?format=j1&lang=zh-cn"
         # wttr.in 根据 UA 判断返回 JSON 还是 HTML——如果 UA 是 Python/httpx 它会返回 HTML
         # 必须加浏览器 UA 头确保返回 JSON
         headers = {
