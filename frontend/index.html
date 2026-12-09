@@ -13,12 +13,63 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V730-20261209-分餐记录功能开关化(为false隐藏分餐tab)';
+        var APP_VER = 'V740-20261209-回归极简做饭助理(FeatureFlags)';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
-        // V730: 分餐记录功能——未来支持VIP或精细化健康管理时，将此开关设为 true 即可唤醒 UI
+        // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
+        //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
+        //       底层业务代码一律保留，仅 UI 层条件渲染
         window.APP_CONFIG = {
-            ENABLE_SPLIT_RECORD: false  // true = 显示「全家一起吃/分餐记录」tab 切换条；false = 隐藏 tab，默认极简全家模式
+            // —— 核心做饭助理（默认启用，未来不会关） ——
+            ENABLE_CORE: true,
+            // —— 分餐记录（V730）：未来支持 VIP 或精细化健康管理时开启 ——
+            ENABLE_SPLIT_RECORD: false,
+            // —— 社区相关：食邦邻聚 / 公告栏 ——
+            ENABLE_FOOD_COMMUNITY: false,
+            // —— 会员付费：食养会员 / 食神盲盒 / 付费课程 paywall ——
+            ENABLE_MEMBERSHIP: false,
+            // —— 记账能力：采购清单里的单价 / 预估价格 / 实际花费列 ——
+            ENABLE_ACCOUNTING: false,
+            // —— 食养管家：首页顶部「食养管家」按钮（大而复杂的 AI 规划入口） ——
+            ENABLE_ELITE_PLANNER: false,
+            // —— 食养教育：食养堂文章列表 + 课程汇总 ——
+            ENABLE_FOOD_EDUCATION: false,
+            // —— 完整冰箱视图：分类/存期/数量等详细列表（false = 极简 AI 文本输入框模式） ——
+            ENABLE_FULL_FRIDGE_VIEW: false
         };
+
+        // V740: 特性开关启动时机——DOMContentLoaded 之后、所有其他模块之前执行
+        //       对有 data-flag 属性的元素隐藏/显示；支持 AND 多个 flag（逗号分隔）；支持 `!FLAG` 否定
+        window._applyFeatureFlags = function () {
+            var cfg = window.APP_CONFIG || {};
+            try {
+                document.querySelectorAll('[data-flag]').forEach(function (el) {
+                    var key = el.getAttribute('data-flag') || '';
+                    var required = key.split(',').map(function (k) {
+                        k = k.trim();
+                        var negate = k.startsWith('!');
+                        var realKey = negate ? k.slice(1) : k;
+                        var val = cfg[realKey] === true;
+                        return negate ? !val : val;
+                    });
+                    var show = required.length > 0 && required.every(Boolean);
+                    if (!show) {
+                        el.setAttribute('data-flag-hidden', '1');
+                        el.style.display = 'none';
+                        el.setAttribute('aria-hidden', 'true');
+                    } else {
+                        el.removeAttribute('data-flag-hidden');
+                        el.style.display = '';
+                        el.removeAttribute('aria-hidden');
+                    }
+                });
+            } catch (e) { console.warn('_applyFeatureFlags err', e); }
+        };
+        // 早执行：APP_CONFIG 在 <head> 里就已定义，这里 DOM ready 立刻跑一次
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', window._applyFeatureFlags, { once: true });
+        } else {
+            window._applyFeatureFlags();
+        }
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
                 sessionStorage.setItem('_reloadVer', APP_VER);
@@ -4940,7 +4991,9 @@ async function _submitFeedback() {
                     style="flex:1;padding:6px 1px;background:linear-gradient(135deg,#EA580C,#F97316);color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(234,88,12,.25);font-family:inherit;white-space:nowrap;letter-spacing:-1px;line-height:1.1;overflow:hidden;">
                 <nobr>食谱规划</nobr>
             </button>
+            <!-- V740: 食养管家入口隐藏（ENABLE_ELITE_PLANNER=false） -->
             <button onclick="openSpecialPlanBoard()"
+                    data-flag="ENABLE_ELITE_PLANNER"
                     style="flex:1;padding:6px 1px;background:linear-gradient(135deg,#7C3AED,#8B5CF6);color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(124,58,237,.25);font-family:inherit;white-space:nowrap;letter-spacing:-1px;line-height:1.1;overflow:hidden;">
                 <nobr>食养管家</nobr>
             </button>
@@ -5001,10 +5054,20 @@ async function _submitFeedback() {
             <div class="hd-body" id="hdBody"></div>
         </div>
         <!-- V710am: 中部健康管家卡片已移除，入口移至顶部快捷入口 -->
-        <!-- V139: 食养堂·今日一课卡片（食记卡片下方、试问 chips 上方） -->
-        <div class="home-card daily-tip-card" id="homeDailyTipCard"></div>
+        <!-- V740: 食养堂——按 ENABLE_FOOD_EDUCATION 开关切换双版本 -->
+        <!-- 极简版：节气小贴士（ENABLE_FOOD_EDUCATION=false 时显示） -->
+        <div class="home-card" id="homeSolarTipCard" data-flag="!ENABLE_FOOD_EDUCATION" style="padding:12px 14px;background:linear-gradient(135deg,#FFF7ED,#FFEDD5);border:1px solid #FED7AA;border-radius:14px;margin-top:6px;">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+                <span style="font-size:13px;font-weight:700;color:#C2410C;">🌤️ 今日AI节气小贴士</span>
+                <span style="font-size:10px;color:#9CA3AF;">（极简版）</span>
+            </div>
+            <div id="homeSolarTipText" style="font-size:13px;color:#7C2D12;line-height:1.65;">正在生成今日节气提示…</div>
+        </div>
+        <!-- 完整版：食养堂文章卡片（ENABLE_FOOD_EDUCATION=true 时显示） -->
+        <div class="home-card daily-tip-card" id="homeDailyTipCard" data-flag="ENABLE_FOOD_EDUCATION"></div>
         <!-- V246: 食邦邻聚·公告栏（食养堂卡片下方） -->
-        <div class="home-card community-bar-card" id="homeCommunityBar" onclick="openCommunityPage()"></div>
+        <!-- V740: 食邦邻聚公告栏隐藏（ENABLE_FOOD_COMMUNITY=false） -->
+        <div class="home-card community-bar-card" id="homeCommunityBar" data-flag="ENABLE_FOOD_COMMUNITY" onclick="openCommunityPage()"></div>
         </div><!-- /home-scroll -->
         <div style="width:100%; padding:0 4px 6px;">
             <div class="input-row">
@@ -23263,6 +23326,8 @@ function renderFridgeRecView() {
     const content = document.getElementById('recContent');
     if (!content) return;
     try {
+    // V740: 记账功能开关——false → 采购清单变成纯 Checklist，隐藏单价/预估/实际花费三列
+    var _acctOn = !!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_ACCOUNTING);
     const prep = window._prep;
     if (!prep.overrides) prep.overrides = {};
     if (!prep.deleted) prep.deleted = {};
@@ -23372,7 +23437,8 @@ function renderFridgeRecView() {
     // buyKinds 减去 deleted 中原来 counted 的部分（粗略保持一致：上面循环已经跳过deleted，所以 buyKinds 是正确值）
 
     if (rowsRendered.length === 0) {
-        listHtml = `<tr><td colspan="6" style="padding:30px 12px;text-align:center;color:#9CA3AF;font-size:14px;">暂无可计算食材，请先确认食谱计划</td></tr>`;
+        // V740: colspan 跟随是否开启记账列
+        listHtml = `<tr><td colspan="${_acctOn ? 6 : 3}" style="padding:30px 12px;text-align:center;color:#9CA3AF;font-size:14px;">暂无可计算食材，请先确认食谱计划</td></tr>`;
     } else {
         // V710b: 预统计每个分类的需购食材数（用于分类标题的徽章显示）
         const catNeedCount = {};
@@ -23427,7 +23493,7 @@ function renderFridgeRecView() {
                 const _emoji = CAT_EMOJI[_catName] || '📦';
                 const _cCount = catNeedCount[_catName] || 0;
                 listHtml += `<tr class="prep-shop-cat-row" onclick="togglePrepCat('${_catName}')">
-                    <td colspan="6" style="cursor:pointer;">${_emoji} <b>${escapeHtml(_catName)}</b>${_cCount > 0 ? ` <span style="background:#FEF3C7;color:#92400E;font-size:11px;border-radius:8px;padding:0 6px;margin-left:4px;">需购 ${_cCount}</span>` : ''} <span class="prep-cat-arrow" id="prepCatArrow_${_catName}" style="float:right;font-size:11px;color:#9CA3AF;">▼</span></td></tr>`;
+                    <td colspan="${_acctOn ? 6 : 3}" style="cursor:pointer;">${_emoji} <b>${escapeHtml(_catName)}</b>${_cCount > 0 ? ` <span style="background:#FEF3C7;color:#92400E;font-size:11px;border-radius:8px;padding:0 6px;margin-left:4px;">需购 ${_cCount}</span>` : ''} <span class="prep-cat-arrow" id="prepCatArrow_${_catName}" style="float:right;font-size:11px;color:#9CA3AF;">▼</span></td></tr>`;
                 lastCat = r.category;
             }
             const haveClass = r.alreadyHave ? ' prep-row-have' : '';
@@ -23475,10 +23541,10 @@ function renderFridgeRecView() {
             listHtml += `<tr class="${haveClass}"${_catHideClass}>
                 <td style="width:32px;text-align:center;"><input type="checkbox" ${cbDisabled}${checked} onchange="onTogglePrepItem('${n.replace(/'/g,'\\\'')}', this.checked)"></td>
                 <td style="font-weight:600;">${nameDisplay}${partialOwnedHint}</td>
+                <td>${needCell}</td>${_acctOn ? `
                 <td>${unitCell}</td>
-                <td>${needCell}</td>
                 <td style="text-align:left;">${priceCell}</td>
-                <td style="text-align:left;">${actualCell}</td>
+                <td style="text-align:left;">${actualCell}</td>` : ''}
             </tr>`;
         }
     }
@@ -23627,17 +23693,23 @@ function renderFridgeRecView() {
             html += `<div style="margin-top:8px;padding:7px 10px;background:#FAFAF9;border:1px solid #E7E5E4;border-radius:10px;font-size:12px;color:#57534E;line-height:1.7;">🧂 顺路带：${_singleCols.other.map(function (it) { return escapeHtml(it.r.name) + ' ' + escapeHtml(_fmtQty(it.qty) + (it.unit || '')); }).join('、')}</div>`;
         }
     } else {
-        html += `<table class="prep-shop-table">
-            <thead>
-                <tr>
+        // V740: header 跟随是否开启记账列
+        var _headCols = _acctOn
+            ? `<tr>
                     <th style="width:28px;">☑</th>
                     <th style="width:62px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">食材</th>
                     <th style="width:50px;text-align:left;">单价</th>
                     <th style="width:54px;text-align:left;">购量</th>
                     <th style="width:56px;text-align:left;">预估</th>
                     <th style="width:60px;text-align:left;">实际</th>
-                </tr>
-            </thead>
+                </tr>`
+            : `<tr>
+                    <th style="width:28px;">☑</th>
+                    <th style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">食材</th>
+                    <th style="width:70px;text-align:left;">购量</th>
+                </tr>`;
+        html += `<table class="prep-shop-table">
+            <thead>${_headCols}</thead>
             <tbody>
                 ${listHtml}
             </tbody>
@@ -23649,7 +23721,7 @@ function renderFridgeRecView() {
                 <button type="button" onclick="prepSelectAllShopping(true)" style="padding:8px 12px;border:1px solid #FDBA74;background:#fff;color:#C2410C;border-radius:10px;font-size:13px;cursor:pointer;">全选</button>
             </span>
             <button class="prep-btn-confirm prep-btn-confirm-2line" onclick="openPrepConfirmModal()">
-                <span style="font-size:13px;font-weight:700;opacity:0.95;">确认采购 ¥${selectedTotal.toFixed(1)}${selectedActualCount > 0 ? '(实)' : '(估)'}</span>
+                <span style="font-size:13px;font-weight:700;opacity:0.95;">${_acctOn ? ('确认采购 ¥' + selectedTotal.toFixed(1) + (selectedActualCount > 0 ? '(实)' : '(估)')) : ('确认采购 ' + selectedCount + ' 项')}</span>
                 <span style="font-size:11px;font-weight:600;opacity:0.9;">一键入库</span>
             </button>
         </div>
@@ -29734,10 +29806,80 @@ function showFoodDetailHtml(innerHtml) {
 // 扩展 closeFoodDetail 以支持新弹窗
 const _origCloseFoodDetail = typeof closeFoodDetail === 'function' ? closeFoodDetail : null;
 
+// V740: 极简冰箱视图——用户把家里剩下的食材用一段话告诉 AI，自动解析并合并到食材库
+//       底层保留完整的 renderFridgeCategoryView 实现；此函数是 ENABLE_FULL_FRIDGE_VIEW=false 时的替代入口
+function _fridgeAiAddFromText() {
+    var ta = document.getElementById('fridgeAiInput');
+    if (!ta) return;
+    var raw = String(ta.value || '').trim();
+    if (!raw) { showToast('请先写点什么～'); return; }
+    // 简单分词：按中文顿号/逗号/分号/换行/空格拆分；忽略纯数字/标点
+    var tokens = raw.split(/[、，,；;\n\s]+/).filter(function (t) { return t && t.length >= 1 && !/^[\d\.\/]+$/.test(t); });
+    if (!tokens.length) { showToast('没能识别出食材名呢'); return; }
+    var fridge = JSON.parse(lsGet('fridgeItems') || '[]');
+    var added = 0; var merged = 0;
+    tokens.forEach(function (t) {
+        // 食材名里可能带数量（如"胡萝卜2根"），尽量提取名称和数量
+        var m = t.match(/^([\u4e00-\u9fa5A-Za-z]+)(\d+([\u4e00-\u9fa5a-zA-Z]*)?)?$/);
+        var name = m ? m[1] : t;
+        var qtyStr = (m && m[2]) ? m[2] : '';
+        var qty = '';
+        if (qtyStr) {
+            var n = qtyStr.match(/[\d\.]+/);
+            var u = qtyStr.replace(/[\d\.]+/, '').trim();
+            if (n) qty = Number(n[0]) + (u ? u : '');
+        }
+        // 去重合并：同名食材累加数量
+        var dup = fridge.find(function (f) { return f.name === name; });
+        if (dup) {
+            if (qty && dup.quantity) {
+                try { dup.quantity = (Number(qty) + Number(dup.quantity)) + (qty.match(/[\u4e00-\u9fa5a-zA-Z]+$/) ? qty.match(/[\u4e00-\u9fa5a-zA-Z]+$/)[0] : ''); } catch (e) {}
+            }
+            merged++;
+        } else {
+            var cat = _guessCategoryByName(name) || '蔬菜';
+            fridge.push({ name: name, category: cat, quantity: qty || '', quantityValue: Number(qty) || 0, storage: '冷藏', addedAt: Date.now(), status: 'active' });
+            added++;
+        }
+    });
+    lsSet('fridgeItems', JSON.stringify(fridge));
+    ta.value = '';
+    showToast('✅ 新增 ' + added + ' 种，合并 ' + merged + ' 处');
+    // 通知首页卡 + 当前视图刷新
+    try { renderFridgeCategoryView(); } catch (e) {}
+    try { renderHomeCards(); } catch (e) {}
+}
+
+// 简单按名称猜分类（极简版，不是 AI，靠常见词覆盖大部分场景）
+function _guessCategoryByName(name) {
+    var rules = [
+        ['蔬菜', /萝卜|白菜|菜|油麦|菠菜|葱|蒜|姜|豆芽|豆角|青椒|辣椒|茄子|黄瓜|丝瓜|冬瓜|南瓜|苦瓜|莴笋|茭白|芹菜|木耳|香菇|韭菜|土豆|番茄|西红柿/],
+        ['水果', /苹果|香蕉|橙|橘|梨|葡萄|草莓|蓝莓|猕猴桃|芒果|桃|杏|李子|菠萝|火龙果|西瓜|哈密瓜|木瓜|柠檬/],
+        ['肉蛋奶', /肉|鸡|鸭|鹅|牛|猪|羊|排骨|鸡腿|鸡翅|鸡爪|火腿|培根|香肠|蛋|奶|奶酪|芝士|海鲜|虾|蟹|鱼|贝类|鱿鱼|章鱼/],
+        ['主粮', /米|面|馒头|包子|饺子|面条|挂面|粉|玉米|燕麦|芝麻|豆|豆腐/],
+        ['调味品', /盐|糖|酱油|醋|酱|油|蒜|八角|花椒|胡椒|辣椒面|料酒|蚝油|香油|鸡精|味精|生抽|老抽/]
+    ];
+    for (var i = 0; i < rules.length; i++) if (rules[i][1].test(name)) return rules[i][0];
+    return null;
+}
+
 // 渲染分类管理模式
 function renderFridgeCategoryView() {
     const body = document.getElementById('fridgeCategoryBody');
     if (!body) return;
+    // V740: 极简模式——用 AI 文本输入代替完整的食材详细列表（复杂分组/存期/数量等）
+    if (!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_FULL_FRIDGE_VIEW)) {
+        body.innerHTML = `<div style="padding:16px;">
+            <div style="font-size:13px;color:#6B7280;margin-bottom:8px;">🧠 家里还剩什么食材？告诉AI</div>
+            <textarea id="fridgeAiInput" placeholder="例如：胡萝卜 2 根、土豆 3 个、半把菠菜...&#10;按回车提交，AI 自动更新家中食材"
+                style="width:100%;min-height:90px;padding:12px;border:1px solid #FED7AA;border-radius:10px;font-size:14px;box-sizing:border-box;background:#FFFBEB;color:#1F2937;resize:vertical;outline:none;font-family:inherit;"></textarea>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+                <button onclick="_fridgeAiAddFromText()" style="flex:1;padding:10px;background:linear-gradient(135deg,#F97316,#EA580C);color:white;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;">✅ 更新家中食材</button>
+            </div>
+            <div style="font-size:11px;color:#9CA3AF;margin-top:8px;line-height:1.6;">提示：一句话说完也行，比如「家里有西红柿鸡蛋黄瓜」——AI 会自动识别并合并到食材库。</div>
+        </div>`;
+        return;
+    }
     fridgeItems = _fridgeLoadV553();
     let hasAny = fridgeItems.length > 0;
     if (!hasAny) {
@@ -37304,13 +37446,17 @@ function _dtRenderCard(tip) {
     }
     var _subState = (typeof _subTierState === 'function') ? _subTierState() : 'none';
     var _subMeta = (typeof _subBtnMeta === 'function') ? _subBtnMeta(_subState) : { text: '订阅', style: '' };
-    var subBtnHtml = '<button class="dt-btn" data-substate="' + _subState + '" style="white-space:nowrap;line-height:1.3;font-size:11px;padding:3px 9px;border-radius:9px;margin-left:4px;' + _subMeta.style + '"'
-        + ' onclick="event.stopPropagation(); openSubscriptionModal(\'' + _subState + '\')">' + _subMeta.text + '</button>';
+    // V740: ENABLE_MEMBERSHIP=false → 隐藏食养会员订阅按钮
+    var _memOn = !!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_MEMBERSHIP);
+    var subBtnHtml = _memOn ? ('<button class="dt-btn" data-substate="' + _subState + '" style="white-space:nowrap;line-height:1.3;font-size:11px;padding:3px 9px;border-radius:9px;margin-left:4px;' + _subMeta.style + '"'
+        + ' onclick="event.stopPropagation(); openSubscriptionModal(\'' + _subState + '\')">' + _subMeta.text + '</button>') : '';
     var isMember = (typeof isFoodMember === 'function') ? isFoodMember() : false;
+    // V740: ENABLE_MEMBERSHIP=false → 隐藏「食神盲盒」按钮
+    var _quizBtnHtml = _memOn ? '<button class="dt-quiz-btn" onclick="openFoodGodQuiz()" title="每日食神问答">🎮 食神盲盒</button>' : '';
     var headHtml = '<div class="dt-head"><span onclick="_fhOpenHall()" style="cursor:pointer;">📚 食养堂<span style="color:#9CA3AF;font-weight:600;margin-left:3px;">›</span></span>' /* V684: 标题可点+灰色小箭头，跳食养堂专属页；右侧按钮区 stopPropagation 互不冲突 */
         + '<span class="dt-head-btns" onclick="event.stopPropagation()">'
         + adminCtl
-        + '<button class="dt-quiz-btn" onclick="openFoodGodQuiz()" title="每日食神问答">🎮 食神盲盒</button>'
+        + _quizBtnHtml
         + subBtnHtml
         + '</span></div>';
     // V405: 分时段单卡——06:00-16:29 展示饮食文章；16:30-23:59 展示「🌍 寻味天下」标题与诱人大图
@@ -38410,7 +38556,31 @@ async function _fetchDailyTip(variant, timeoutMs) {
         if (timer) clearTimeout(timer);
     }
 }
+
+// V740: 极简节气小贴士——当 ENABLE_FOOD_EDUCATION=false 时替代完整食养堂文章
+//       只输出一两行本节气/季节的朴素饮食提示，不调用任何 AI / 文章接口
+function _getMinimalSolarTip() {
+    try {
+        var d = new Date();
+        var m = d.getMonth() + 1;
+        var day = d.getDate();
+        var season, tip = '';
+        if (m >= 3 && m <= 5) { season = '春'; tip = '春季养肝脾，饮食清淡宜多时令蔬菜。'; }
+        else if (m >= 6 && m <= 8) { season = '夏'; tip = '夏季养心胃，多喝绿豆汤，少油腻。'; }
+        else if (m >= 9 && m <= 11) { season = '秋'; tip = '秋季润肺，吃梨、山药、银耳这类白色食材。'; }
+        else { season = '冬'; tip = '冬季温补，多喝羊肉萝卜汤，注意保暖。'; }
+        var dow = ['日','一','二','三','四','五','六'][d.getDay()];
+        return '今天是' + m + '月' + day + '日，星期' + dow + '，' + season + '季。' + tip;
+    } catch (e) { return '今日小贴士：三餐按时吃，多喝水，适量运动～'; }
+}
+
 async function renderHomeDailyTipCard(force) {
+    // V740: ENABLE_FOOD_EDUCATION=false → 极简节气小贴士替代食养堂文章卡片
+    if (!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_FOOD_EDUCATION)) {
+        var simpleTipEl = document.getElementById('homeSolarTipText');
+        if (simpleTipEl) simpleTipEl.textContent = _getMinimalSolarTip();
+        return;  // 跳过所有复杂的食养堂接口请求
+    }
     var el = document.getElementById('homeDailyTipCard');
     if (!el) return;
     var ck = (getFamilyId() || 'default') + '|' + _dtTodayKey() + '|' + _dtSubPlan();
@@ -44969,21 +45139,29 @@ function renderFamily() {
                 + '</div>';
         }
         // V445: 「我的专属课堂」「少年食趣」已迁入食养堂 → 食养教育；此处只留三个一层入口并排一行
+        // V740: ENABLE_MEMBERSHIP=false → 隐藏我的积分；ENABLE_FOOD_EDUCATION=false → 隐藏我的创作
+        var _cardDiary = card('', '膳食日记', '本周已记 ' + weekCnt + ' 篇', 'openDiaryTimeline()');
+        var _cardPoints = (window.APP_CONFIG && window.APP_CONFIG.ENABLE_MEMBERSHIP)
+            ? card('', '我的积分', (function(){ var t = 0; try { t = _pointsGetTotal(); } catch(e) {} return t ? ('当前 ' + t + ' 积分' + (_pointsCheckedToday() ? ' · 今日已打卡' : ' · 打卡 +2')) : '+2 积分'; })(), 'openPointsCenter()')
+            : '';
+        var _cardWorks = (window.APP_CONFIG && window.APP_CONFIG.ENABLE_FOOD_EDUCATION)
+            ? card('', '我的创作', worksCnt ? worksCnt + ' 个作品' : '记录私房创作', 'openMyWorksPage()')
+            : '';
         familyList.insertAdjacentHTML('beforeend', `
             <div style="display:flex;gap:8px;margin-bottom:12px;">
-                ${card('', '膳食日记', '本周已记 ' + weekCnt + ' 篇', 'openDiaryTimeline()')}
-                ${card('', '我的积分', (function(){ var t = 0; try { t = _pointsGetTotal(); } catch(e) {} return t ? ('当前 ' + t + ' 积分' + (_pointsCheckedToday() ? ' · 今日已打卡' : ' · 打卡 +2')) : '+2 积分'; })(), 'openPointsCenter()')}
-                ${card('', '我的创作', worksCnt ? worksCnt + ' 个作品' : '记录私房创作', 'openMyWorksPage()')}
+                ${_cardDiary}${_cardPoints}${_cardWorks}
             </div>
         `);
         // V163: 超管专属快捷条（仅超管可见）—— 食养管理/文库管理/课程汇总/系统监控，一级直达
         if (typeof isSuperAdmin === 'function' && isSuperAdmin()) {
             var _sBtn = 'flex:1 1 0;min-width:0;box-sizing:border-box;padding:9px 4px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;font-size:12px;font-weight:600;color:#9A3412;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;line-height:1.3;white-space:nowrap;';
+            // V740: 课程汇总按钮跟随 ENABLE_FOOD_EDUCATION 开关
+            var _sBtnCourse = (window.APP_CONFIG && window.APP_CONFIG.ENABLE_FOOD_EDUCATION) ? '<button type="button" onclick="_openCourseLibraryPanel()" style="' + _sBtn + '">课程汇总</button>' : '';
             familyList.insertAdjacentHTML('beforeend', `
                 <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:nowrap;">
                     <button type="button" onclick="_openFoodHallMgr()" style="${_sBtn}">食养管理</button>
                     <button type="button" id="superLibMgrBtn" style="${_sBtn}">文库管理</button>
-                    <button type="button" onclick="_openCourseLibraryPanel()" style="${_sBtn}">课程汇总</button>
+                    ${_sBtnCourse}
                     <button type="button" onclick="_openSystemMonitor()" style="${_sBtn}position:relative;">
                         系统监控<span id="monitorBadge" style="display:none;position:absolute;top:-6px;right:-4px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;background:#DC2626;color:#fff;border-radius:9px;font-size:11px;font-weight:700;line-height:18px;text-align:center;">0</span>
                     </button>
