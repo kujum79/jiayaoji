@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V740-20261209-回归极简做饭助理(FeatureFlags)';
+        var APP_VER = 'V740d3-20261209-极简首页(justify:flex-start+视频hidden重置)';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -78,10 +78,14 @@
                 localStorage.setItem('_appVer', APP_VER);
                 // V138: 升级时清除旧版自定义使用说明，让新版 MANUAL_SECTIONS 生效
                 localStorage.removeItem('usageGuideCustom');
+                // V740d3: 升级时清除旧版视频卡隐藏标记——极简模式下视频滚到底显示，不应该被旧的关闭按钮记忆隐藏
+                localStorage.removeItem('homeVideoCardHidden');
                 location.reload(true);
             } else if (localStorage.getItem('_appVer') !== APP_VER) {
                 localStorage.setItem('_appVer', APP_VER);
                 localStorage.removeItem('usageGuideCustom');
+                // V740d3: 同版本号首次访问也清除一次（比如用户手动刷新）
+                localStorage.removeItem('homeVideoCardHidden');
             }
         } catch (e) {}
     })();
@@ -344,7 +348,9 @@
             background: linear-gradient(180deg, #FF6A00 0%, #FFA236 70px, #FFF7ED 130px) #FFF7ED; /* V678: 还原t2图标并将顶部渐变再适度加深 */
             display: flex;
             flex-direction: column;
-            justify-content: center;
+            /* V740d3: justify-content 从 center 改成 flex-start —— 极简模式下所有卡片自然排列，
+               不再把 homeTopNav 挤出视口顶部（之前 homeScroll flex-shrink:0 撑高后 center 把顶向上顶飞了） */
+            justify-content: flex-start;
             align-items: center;
             z-index: 20;
             transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.5s ease;
