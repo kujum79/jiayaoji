@@ -34,7 +34,9 @@
             // —— 食养教育：食养堂文章列表 + 课程汇总 ——
             ENABLE_FOOD_EDUCATION: false,
             // —— 完整冰箱视图：分类/存期/数量等详细列表（false = 极简 AI 文本输入框模式） ——
-            ENABLE_FULL_FRIDGE_VIEW: false
+            ENABLE_FULL_FRIDGE_VIEW: false,
+            // —— 极简首页：三版块重构（冰箱库存 / AI配餐 / 节气小贴士+视频+输入框） ——
+            ENABLE_SIMPLIFIED_HOME: true
         };
 
         // V740: 特性开关启动时机——DOMContentLoaded 之后、所有其他模块之前执行
@@ -4982,7 +4984,7 @@ async function _submitFeedback() {
         </script>
         <!-- V710bo: 还原原版快捷入口按钮（渐变色圆角矩形） -->
         <!-- V710bd: <nobr>原生不换行 -->
-        <div class="quick-entry-bar" style="display:flex;gap:4px;margin:6px 0 0;padding:0;width:100%;box-sizing:border-box;">
+        <div class="quick-entry-bar" data-flag="!ENABLE_SIMPLIFIED_HOME" style="display:flex;gap:4px;margin:6px 0 0;padding:0;width:100%;box-sizing:border-box;">
             <button onclick="document.getElementById('pageHome').classList.add('slide-up');document.querySelector('.main-app').style.display='flex';switchTab('fridge');"
                     style="flex:1;padding:6px 1px;background:linear-gradient(135deg,#16A34A,#22C55E);color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(22,163,74,.25);font-family:inherit;white-space:nowrap;letter-spacing:-1px;line-height:1.1;overflow:hidden;">
                 <nobr>家中食材</nobr>
@@ -4998,26 +5000,10 @@ async function _submitFeedback() {
                 <nobr>食养管家</nobr>
             </button>
         </div>
-        <!-- V710q: 视频横幅卡容器（video-banner.js 独立加载） -->
-        <div class="home-card" id="homeVideoCard" style="padding:0;border:0;background:linear-gradient(135deg,#FFF7ED 0%,#FEF3C7 100%);position:relative;margin-top:6px;overflow:hidden;">
-            <button onclick="document.getElementById('homeVideoCard').style.display='none';try{localStorage.setItem('homeVideoCardHidden','1');}catch(e){}" style="position:absolute;top:6px;right:6px;z-index:10;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,0.25);color:#fff;border:none;font-size:14px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">✕</button>
-            <video id="homeVideoEl" autoplay muted loop playsinline preload="metadata"
-                   disablepictureinpicture
-                   controlslist="nodownload nofullscreen noremoteplayback"
-                   onclick="var v=this;if(v.paused){v.play();}else{v.pause();}"
-                   style="width:100%;height:160px;object-fit:cover;cursor:pointer;display:block;" translate="no">
-                <source src="/videos/intro_1.mp4?v=20261202b" type="video/mp4">
-            </video>
-            <div style="padding:10px 12px;display:flex;align-items:center;gap:8px;">
-                <span style="font-size:14px;font-weight:700;color:#9A3412;" translate="no">🎬 家肴记</span>
-                <span style="font-size:12px;color:#78350F;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" translate="no">让每天吃饭都很温暖 · 15秒快速了解</span>
-                <button onclick="_openVideoPlayer(0)" style="flex-shrink:0;border:1px solid #F97316;background:#FFF;color:#EA580C;font-size:11px;font-weight:700;border-radius:999px;padding:3px 10px;cursor:pointer;">看完整版</button>
-            </div>
-        </div>
         <!-- 内容滚动区（V38）：食材卡/食记卡，固定高度内滚动，不与输入框/底部导航重叠 -->
         <div class="home-scroll" id="homeScroll">
-        <!-- 食材卡片（V45）：标题+食谱推荐下拉（替代三按钮）+ 纯文本食材列表（数据源 fridgeItems） -->
-        <div class="home-card" id="homeFridgeCard" style="margin-top:6px;">
+        <!-- V740c: 旧版复杂食材卡（做法/采购/残局/＋等），极简模式隐藏 -->
+        <div class="home-card" id="homeFridgeCard" data-flag="!ENABLE_SIMPLIFIED_HOME" style="margin-top:6px;">
             <div class="home-card-title" style="display:flex;align-items:center;gap:4px;">
                 <span>家中食材</span>
                 <!-- V463: ＋ 移到「家中食材」标题右侧 -->
@@ -5035,40 +5021,76 @@ async function _submitFeedback() {
             </div>
             <div class="home-ingr-text" id="homeIngrTags"></div>
         </div>
-        <!-- 食记卡片（V56）：◀ 晚餐 ▶ 日期 [2人▼][＋][计划确认] + 计划区/实际区（外出就餐已移出） -->
-        <div class="home-card" id="homeDiaryCard">
+        <!-- V740c: 极简版冰箱库存大卡——🧊 标题 + 前3食材 + 查看全部 > + 整卡可跳食材页 -->
+        <div class="home-card" id="homeFridgeSimpleCard" data-flag="ENABLE_SIMPLIFIED_HOME"
+             style="margin-top:6px;padding:14px 16px;background:linear-gradient(135deg,#F0FDF4,#ECFDF5);border:1px solid #BBF7D0;border-radius:14px;cursor:pointer;"
+             onclick="document.getElementById('pageHome').classList.add('slide-up');document.querySelector('.main-app').style.display='flex';switchTab('fridge');">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+                <span style="font-size:16px;font-weight:800;color:#065F46;">🧊 冰箱里有什么？</span>
+                <span style="font-size:12px;color:#16A34A;font-weight:600;white-space:nowrap;">查看全部 ›</span>
+            </div>
+            <div id="homeFridgeSimpleContent" style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;"></div>
+        </div>
+        <!-- V740c: 旧版食记卡（◀▶箭头+日期器等），极简模式隐藏 -->
+        <div class="home-card" id="homeDiaryCard" data-flag="!ENABLE_SIMPLIFIED_HOME">
             <div class="hd-head">
                 <button class="hd-arrow-plain" onclick="_hdShift(-1)" title="上一餐">◀</button>
                 <span class="hd-meal" id="hdMealName">午餐</span>
                 <button class="hd-arrow-plain" onclick="_hdShift(1)" title="下一餐">▶</button>
                 <span class="hd-date" id="hdDateLine"></span>
-                <!-- V111: 状态标签（与三餐计划页餐次标签同款）；V121: 移到日期（周二）右侧，间距由 hd-head gap:8px 承担 -->
                 <span id="hdStatusBadge" style="display:inline-flex;align-items:center;"></span>
-                <!-- 就餐人（V371: 首页仅只读展示人数，选择器只在食记页可点） -->
                 <button class="hd-plus-btn" onclick="openMealPlanPage()" title="规划食谱">＋</button>
                 <span id="homeDiaryDiningSlot" style="display:inline-flex;align-items:center;"><span id="homeDiaryDiningReadonly" style="font-size:12px;color:#F97316;font-weight:600;white-space:nowrap;"></span></span>
-                <!-- V463: ＋ 已移到「N人」左侧；V439: 去掉首页重复的「确认」入口，确认统一在食记页 -->
-                <!-- V442: 记录入口移到 ＋ 右侧，首页正文只展示计划与成本 -->
                 <button class="hd-pill-btn" onclick="_hdRecordCurrent()" title="记录本餐实际吃了什么">记录</button>
             </div>
             <div class="hd-body" id="hdBody"></div>
+        </div>
+        <!-- V740c: 极简版 AI配餐大卡——三餐大按钮横排(时间段高亮) + 菜品横排+大勾选框(视觉标记) -->
+        <div class="home-card" id="homeDiarySimpleCard" data-flag="ENABLE_SIMPLIFIED_HOME" style="margin-top:6px;">
+            <!-- 头：🤔 今天吃什么？ + 三餐大按钮横排 + 保留小按钮 -->
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+                <span style="font-size:15px;font-weight:800;color:#9A3412;white-space:nowrap;">🤔 今天吃什么？</span>
+                <div style="display:flex;gap:6px;flex:1;min-width:0;">
+                    <button id="simpleMealBtnBreakfast" type="button" onclick="_simpleSwitchMeal('breakfast')" title="5:00-10:00"
+                            style="flex:1;padding:6px 0;border-radius:10px;font-size:13px;font-weight:700;border:1px solid;cursor:pointer;white-space:nowrap;transition:all .15s;">🌅 早餐</button>
+                    <button id="simpleMealBtnLunch" type="button" onclick="_simpleSwitchMeal('lunch')" title="10:00-15:00"
+                            style="flex:1;padding:6px 0;border-radius:10px;font-size:13px;font-weight:700;border:1px solid;cursor:pointer;white-space:nowrap;transition:all .15s;">☀️ 午餐</button>
+                    <button id="simpleMealBtnDinner" type="button" onclick="_simpleSwitchMeal('dinner')" title="15:00-次日5:00"
+                            style="flex:1;padding:6px 0;border-radius:10px;font-size:13px;font-weight:700;border:1px solid;cursor:pointer;white-space:nowrap;transition:all .15s;">🌙 晚餐</button>
+                </div>
+            </div>
+            <!-- 第二行小按钮：规划食谱 + 就餐人数 + 记录 -->
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+                <button class="hd-plus-btn" onclick="openMealPlanPage()" title="规划食谱">＋</button>
+                <span id="homeDiaryDiningSlot2" style="display:inline-flex;align-items:center;"><span id="homeDiaryDiningReadonly2" style="font-size:12px;color:#F97316;font-weight:600;white-space:nowrap;"></span></span>
+                <button class="hd-pill-btn" onclick="_hdRecordCurrent()" title="记录本餐实际吃了什么">记录</button>
+                <span style="flex:1;"></span>
+                <span id="simpleMealStatus" style="font-size:11px;color:#9CA3AF;"></span>
+            </div>
+            <!-- 菜品横排 + 大勾选框 -->
+            <div id="simpleMealDishList" style="display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;"></div>
         </div>
         <!-- V710am: 中部健康管家卡片已移除，入口移至顶部快捷入口 -->
         <!-- V740: 食养堂——按 ENABLE_FOOD_EDUCATION 开关切换双版本 -->
         <!-- 极简版：节气小贴士（ENABLE_FOOD_EDUCATION=false 时显示） -->
         <div class="home-card" id="homeSolarTipCard" data-flag="!ENABLE_FOOD_EDUCATION" style="padding:12px 14px;background:linear-gradient(135deg,#FFF7ED,#FFEDD5);border:1px solid #FED7AA;border-radius:14px;margin-top:6px;">
-            <!-- V740: 食养管家入口移至此处——极简节气小贴士卡右上角，比顶部大按钮低调但仍可达 -->
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
+            <!-- V740: 食养管家入口移至此处——极简节气小贴士卡右上角 -->
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
                 <div style="display:flex;align-items:center;gap:6px;min-width:0;">
                     <span style="font-size:13px;font-weight:700;color:#C2410C;white-space:nowrap;">🌤️ 今日AI节气小贴士</span>
-                    <span style="font-size:10px;color:#9CA3AF;white-space:nowrap;">（极简版）</span>
                 </div>
                 <button onclick="openSpecialPlanBoard()" title="食养管家·智能规划"
                         style="flex:0 0 auto;padding:3px 10px;background:linear-gradient(135deg,#7C3AED,#8B5CF6);color:#fff;border:none;border-radius:10px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;box-shadow:0 2px 4px rgba(124,58,237,.2);">
                     ✨ 食养管家
                 </button>
             </div>
-            <div id="homeSolarTipText" style="font-size:13px;color:#7C2D12;line-height:1.65;">正在生成今日节气提示…</div>
+            <!-- V740c: 日期 + 天气预报 同排显示 -->
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                <span id="homeSolarDateText" style="font-size:12px;font-weight:700;color:#9A3412;"></span>
+                <span id="homeSolarWeatherText" style="font-size:12px;color:#B45309;font-weight:600;"></span>
+            </div>
+            <!-- 节气饮食小贴士另起一行 -->
+            <div id="homeSolarTipContent" style="font-size:13px;color:#7C2D12;line-height:1.65;">正在生成今日节气提示…</div>
         </div>
         <!-- 完整版：食养堂文章卡片（ENABLE_FOOD_EDUCATION=true 时显示） -->
         <div class="home-card daily-tip-card" id="homeDailyTipCard" data-flag="ENABLE_FOOD_EDUCATION"></div>
@@ -5076,6 +5098,22 @@ async function _submitFeedback() {
         <!-- V740: 食邦邻聚公告栏隐藏（ENABLE_FOOD_COMMUNITY=false） -->
         <div class="home-card community-bar-card" id="homeCommunityBar" data-flag="ENABLE_FOOD_COMMUNITY" onclick="openCommunityPage()"></div>
         </div><!-- /home-scroll -->
+        <!-- V740c: 视频卡移到底部（滚到底才看得到） -->
+        <div class="home-card" id="homeVideoCard" style="padding:0;border:0;background:linear-gradient(135deg,#FFF7ED 0%,#FEF3C7 100%);position:relative;margin-top:6px;overflow:hidden;" data-flag="ENABLE_SIMPLIFIED_HOME">
+            <button onclick="document.getElementById('homeVideoCard').style.display='none';try{localStorage.setItem('homeVideoCardHidden','1');}catch(e){}" style="position:absolute;top:6px;right:6px;z-index:10;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,0.25);color:#fff;border:none;font-size:14px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">✕</button>
+            <video id="homeVideoEl" autoplay muted loop playsinline preload="metadata"
+                   disablepictureinpicture
+                   controlslist="nodownload nofullscreen noremoteplayback"
+                   onclick="var v=this;if(v.paused){v.play();}else{v.pause();}"
+                   style="width:100%;height:160px;object-fit:cover;cursor:pointer;display:block;" translate="no">
+                <source src="/videos/intro_1.mp4?v=20261202b" type="video/mp4">
+            </video>
+            <div style="padding:10px 12px;display:flex;align-items:center;gap:8px;">
+                <span style="font-size:14px;font-weight:700;color:#9A3412;" translate="no">🎬 家肴记</span>
+                <span style="font-size:12px;color:#78350F;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" translate="no">让每天吃饭都很温暖 · 15秒快速了解</span>
+                <button onclick="_openVideoPlayer(0)" style="flex-shrink:0;border:1px solid #F97316;background:#FFF;color:#EA580C;font-size:11px;font-weight:700;border-radius:999px;padding:3px 10px;cursor:pointer;">看完整版</button>
+            </div>
+        </div>
         <div style="width:100%; padding:0 4px 6px;">
             <div class="input-row">
                 <!-- V140: 输入提示移入输入框内（浮层）：容器 pointer-events:none 不挡输入框点击，两个文字按钮 auto 可点；聚焦/有文字时隐藏避免重叠 -->
@@ -37136,6 +37174,39 @@ function renderHomeCapsules() {}
 // ====== 首页食材卡片（V38）：食材纯文本列表（数据源 fridgeItems；V48 默认 4 种可折叠） ======
 var _ingrExpanded = false; // V48: 食材列表折叠态（默认收起只显 4 种）
 function renderHomeIngrTags() {
+    // V740c: 极简模式——填充新的冰箱库存大卡（homeFridgeSimpleContent）
+    var _simpleOn = !!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_SIMPLIFIED_HOME);
+    if (_simpleOn) {
+        var simpleBox = document.getElementById('homeFridgeSimpleContent');
+        if (simpleBox) {
+            if (!isLogined()) {
+                simpleBox.innerHTML = '<span style="font-size:13px;color:#6B7280;">登录后查看冰箱 · 点击卡片去食材页</span>';
+            } else {
+                try {
+                    var items = JSON.parse(lsGet('fridgeItems') || '[]') || [];
+                    items = items.filter(function (it) { return it && it.name && it.status !== 'expired' && it.status !== 'used'; });
+                    if (!items.length) {
+                        simpleBox.innerHTML = '<span style="font-size:13px;color:#6B7280;">冰箱空了 · 点击去食材页添加</span>';
+                    } else {
+                        var top3 = items.slice(0, 3);
+                        var rest = items.length - 3;
+                        // emoji 前缀：按 category 猜
+                        var _emojiByCat = { '蔬菜': '🥬', '水果': '🍎', '肉蛋奶': '🥚', '主粮': '🍚', '调味品': '🧂', '海鲜': '🦐', '其他': '📦' };
+                        var fmtSimple = function (it) {
+                            var e = _emojiByCat[it.category] || '📦';
+                            var qty = (it.quantity && String(it.quantity).length) ? ('×' + it.quantity) : '';
+                            return '<span style="display:inline-flex;align-items:center;gap:3px;font-size:13px;color:#065F46;font-weight:600;background:#FFFFFF;border:1px solid #BBF7D0;border-radius:999px;padding:4px 10px;">' + e + ' ' + escapeHtml(it.name) + qty + '</span>';
+                        };
+                        var html = top3.map(fmtSimple).join('');
+                        if (rest > 0) html += '<span style="font-size:12px;color:#16A34A;font-weight:700;">+' + rest + ' 种…</span>';
+                        simpleBox.innerHTML = html;
+                    }
+                } catch (e) { simpleBox.innerHTML = '<span style="font-size:13px;color:#9CA3AF;">加载中…</span>'; }
+            }
+        }
+        // 极简模式下旧卡也可能还被某些路径调用，给个空守卫
+        if (!document.getElementById('homeIngrTags')) return;
+    }
     var box = document.getElementById('homeIngrTags');
     if (!box) return;
     // V126: 未登录浏览模式——家中食材数据为空，登录后才显示
@@ -37250,7 +37321,125 @@ function _hdMealStatusBadgeHtml(dk, mealKey) {
     } catch (e) { return ''; }
 }
 
+// ====== V740c: 极简版 AI配餐大卡 JS ======
+// 当前选中的餐次（用户点击切换覆盖自动时间段判断）
+var _simpleMealOverride = null; // null = 按时间段自动；否则 'breakfast'/'lunch'/'dinner'
+
+// 时间段判断：5-10 早餐 / 10-15 中餐 / 15+ 晚餐
+function _simpleGetCurrentMeal() {
+    var h = new Date().getHours();
+    if (h >= 5 && h < 10) return 'breakfast';
+    if (h >= 10 && h < 15) return 'lunch';
+    return 'dinner'; // 15-24 和 0-5 都算晚餐
+}
+
+function _simpleSwitchMeal(key) {
+    _simpleMealOverride = key;
+    renderSimpleMealCard();
+}
+
+// 更新三餐按钮的高亮样式
+function _simpleUpdateMealButtons(activeKey) {
+    var _activeBg = { background: '#F97316', color: '#fff', border: '1px solid #F97316' };
+    var _idleBg = { background: '#fff', color: '#9CA3AF', border: '1px solid #E5E7EB' };
+    var applyBtn = function (id, active) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        var s = active ? _activeBg : _idleBg;
+        el.style.background = s.background;
+        el.style.color = s.color;
+        el.style.border = s.border;
+        el.style.boxShadow = active ? '0 2px 6px rgba(249,115,22,.25)' : 'none';
+    };
+    applyBtn('simpleMealBtnBreakfast', activeKey === 'breakfast');
+    applyBtn('simpleMealBtnLunch', activeKey === 'lunch');
+    applyBtn('simpleMealBtnDinner', activeKey === 'dinner');
+}
+
+// 视觉勾选框的 localStorage key
+function _simpleCheckKey(mealKey, dishName) {
+    var d = new Date();
+    var ymd = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    return 'mealCheck_' + ymd + '_' + mealKey + '_' + dishName;
+}
+function _simpleIsChecked(mealKey, dishName) {
+    try { return lsGet(_simpleCheckKey(mealKey, dishName)) === '1'; } catch (e) { return false; }
+}
+function _simpleToggleCheck(mealKey, dishName) {
+    var key = _simpleCheckKey(mealKey, dishName);
+    try {
+        if (lsGet(key) === '1') lsSet(key, '0');
+        else lsSet(key, '1');
+    } catch (e) {}
+    renderSimpleMealCard();
+}
+
+// 极简版渲染入口
+function renderSimpleMealCard() {
+    try { _repairSparseBreakfasts(); } catch (e) {}
+    // 当前餐次：用户点击优先，否则按时间段
+    var mealKey = _simpleMealOverride || _simpleGetCurrentMeal();
+    // 更新三餐按钮高亮
+    _simpleUpdateMealButtons(mealKey);
+    // 状态文字（自动模式时显示时间段提示）
+    var statusEl = document.getElementById('simpleMealStatus');
+    if (statusEl) {
+        var timeHints = { breakfast: '5:00-10:00', lunch: '10:00-15:00', dinner: '15:00-次日5:00' };
+        statusEl.textContent = (_simpleMealOverride ? '手动选' : '按时间段') + ' · ' + timeHints[mealKey];
+    }
+    // 就餐人数（复用旧逻辑，只是 DOM id 变了）
+    try {
+        var slot2 = document.getElementById('homeDiaryDiningReadonly2');
+        if (slot2 && typeof renderHomeDiningReadonlySlot === 'function') {
+            // 旧函数渲染到 homeDiaryDiningReadonly，我们把结果搬过来
+            var _bakId = 'homeDiaryDiningReadonly';
+            var _bak = document.getElementById(_bakId);
+            if (_bak) _bak.id = _bakId + '_bak'; // 临时藏起来
+            renderHomeDiningReadonlySlot();
+            var _new = document.getElementById(_bakId);
+            if (_new) { slot2.textContent = _new.textContent; _new.id = _bakId; }
+            if (_bak) _bak.id = _bakId; // 恢复
+        }
+    } catch (e) {}
+    // 取当天该餐次计划（数据源与旧版一致）
+    var listEl = document.getElementById('simpleMealDishList');
+    if (!listEl) return;
+    var dateKey = dateToKey(new Date());
+    var cal = null;
+    try { cal = getDietCalendar(); } catch (e) {}
+    var md = (cal && cal[dateKey]) ? cal[dateKey][mealKey] : null;
+    var planObj = (md && md.plan) ? md.plan : null;
+    var allDishNames = [];
+    if (planObj && Array.isArray(planObj.dishes)) {
+        allDishNames = planObj.dishes.map(function (d) { return typeof d === 'string' ? d : (d.name || d.dish || ''); }).filter(Boolean);
+    }
+    // 渲染
+    if (!isLogined()) {
+        listEl.innerHTML = '<span style="font-size:13px;color:#9CA3AF;">登录后查看今天的三餐计划</span>';
+        return;
+    }
+    if (!allDishNames.length) {
+        listEl.innerHTML = '<span style="font-size:13px;color:#9CA3AF;">（还没计划，点 ＋ 规划这顿）</span>';
+        return;
+    }
+    // 菜品横排 + 大勾选框（方案 A：视觉标记，零后端）
+    listEl.innerHTML = allDishNames.map(function (name) {
+        var checked = _simpleIsChecked(mealKey, name);
+        return '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;font-weight:600;color:#1F2937;'
+            + (checked ? 'text-decoration:line-through;color:#9CA3AF;' : '')
+            + '" onclick="event.preventDefault(); _simpleToggleCheck(\'' + mealKey + '\',\'' + escapeAttr(name) + '\');">'
+            + '<input type="checkbox" ' + (checked ? 'checked' : '') + ' style="width:22px;height:22px;accent-color:#F97316;cursor:pointer;" />'
+            + '<span>' + escapeHtml(name) + '</span>'
+            + '</label>';
+    }).join('');
+}
+
 function renderHomeDiaryCard() {
+    // V740c: 极简模式——调用 renderSimpleMealCard 替代旧版
+    if (window.APP_CONFIG && window.APP_CONFIG.ENABLE_SIMPLIFIED_HOME) {
+        try { renderSimpleMealCard(); } catch (e) { console.warn('renderSimpleMealCard err', e); }
+        return;
+    }
     try { _repairSparseBreakfasts(); } catch (e) {}
     try { renderHomeHealthButlerCard(); } catch (e) {}
     var mealEl = document.getElementById('hdMealName');
@@ -38567,28 +38756,85 @@ async function _fetchDailyTip(variant, timeoutMs) {
     }
 }
 
-// V740: 极简节气小贴士——当 ENABLE_FOOD_EDUCATION=false 时替代完整食养堂文章
-//       只输出一两行本节气/季节的朴素饮食提示，不调用任何 AI / 文章接口
-function _getMinimalSolarTip() {
+// V740c: 极简版节气小贴士的日期格式化 —— "12月9日，星期三"
+function _formatTodayDate() {
     try {
         var d = new Date();
         var m = d.getMonth() + 1;
         var day = d.getDate();
+        var dow = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+        return m + '月' + day + '日，星期' + dow;
+    } catch (e) { return ''; }
+}
+
+// V740c: 极简版节气小贴士的天气预报 —— wttr.in 免 IP 版本
+//       失败时静默不显示天气行，不崩溃不白屏
+function _fetchWeatherForSimpleCard() {
+    var weatherEl = document.getElementById('homeSolarWeatherText');
+    if (!weatherEl) return;
+    // 先给个 loading 状态（小）
+    weatherEl.textContent = '…';
+    // 带 cache 防重复请求（1小时）
+    var _cacheKey = 'weatherCache_simple';
+    var _now = Date.now();
+    try {
+        var _cached = JSON.parse(lsGet(_cacheKey) || 'null');
+        if (_cached && _cached.ts && (_now - _cached.ts < 3600000)) {
+            weatherEl.textContent = _cached.text;
+            return;
+        }
+    } catch (e) { _cached = null; }
+    // wttr.in format=j1 返回 JSON，免 IP（从请求 IP 推断位置）
+    // 超时 4 秒，避免慢网卡 UI
+    var _ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var _timer = _ctrl ? setTimeout(function () { try { _ctrl.abort(); } catch (e) {} }, 4000) : null;
+    var _p = fetch('https://wttr.in/?format=j1', { signal: _ctrl ? _ctrl.signal : undefined })
+        .then(function (r) { return r.json(); });
+    _p.then(function (data) {
+        if (_timer) clearTimeout(_timer);
+        try {
+            var cur = (data && data.current_condition && data.current_condition[0]) || null;
+            var tmr = (data && data.weather && data.weather[0]) || null;
+            if (!cur) { weatherEl.textContent = ''; return; }
+            var desc = cur.weatherDesc && cur.weatherDesc[0] ? cur.weatherDesc[0].value : '';
+            var tmp = cur.temp_C || '';
+            var out = (desc + ' ' + tmp + '°C').trim();
+            weatherEl.textContent = out;
+            try { lsSet(_cacheKey, JSON.stringify({ ts: _now, text: out })); } catch (e) {}
+        } catch (e) { weatherEl.textContent = ''; }
+    }).catch(function () {
+        if (_timer) clearTimeout(_timer);
+        weatherEl.textContent = ''; // 失败静默
+    });
+}
+
+// V740: 极简节气小贴士——当 ENABLE_FOOD_EDUCATION=false 时替代完整食养堂文章
+//       只输出一两行本节气/季节的朴素饮食提示，不调用任何 AI / 文章接口
+// V740c: 已去掉日期（日期在单独一行显示），这里只保留饮食建议
+function _getMinimalSolarTip() {
+    try {
+        var d = new Date();
+        var m = d.getMonth() + 1;
         var season, tip = '';
         if (m >= 3 && m <= 5) { season = '春'; tip = '春季养肝脾，饮食清淡宜多时令蔬菜。'; }
         else if (m >= 6 && m <= 8) { season = '夏'; tip = '夏季养心胃，多喝绿豆汤，少油腻。'; }
         else if (m >= 9 && m <= 11) { season = '秋'; tip = '秋季润肺，吃梨、山药、银耳这类白色食材。'; }
         else { season = '冬'; tip = '冬季温补，多喝羊肉萝卜汤，注意保暖。'; }
-        var dow = ['日','一','二','三','四','五','六'][d.getDay()];
-        return '今天是' + m + '月' + day + '日，星期' + dow + '，' + season + '季。' + tip;
+        return season + '季饮食 · ' + tip;
     } catch (e) { return '今日小贴士：三餐按时吃，多喝水，适量运动～'; }
 }
 
 async function renderHomeDailyTipCard(force) {
-    // V740: ENABLE_FOOD_EDUCATION=false → 极简节气小贴士替代食养堂文章卡片
+    // V740c: ENABLE_FOOD_EDUCATION=false → 极简节气小贴士替代食养堂文章卡片（含日期+天气同排）
     if (!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_FOOD_EDUCATION)) {
-        var simpleTipEl = document.getElementById('homeSolarTipText');
-        if (simpleTipEl) simpleTipEl.textContent = _getMinimalSolarTip();
+        // 1. 填充日期 "12月9日，星期三"
+        var dateEl = document.getElementById('homeSolarDateText');
+        if (dateEl) dateEl.textContent = _formatTodayDate();
+        // 2. 填充节气饮食提示（纯提示，不含日期）
+        var tipEl = document.getElementById('homeSolarTipContent');
+        if (tipEl) tipEl.textContent = _getMinimalSolarTip();
+        // 3. 异步 fetch 天气（wttr.in 免 IP 版本）
+        _fetchWeatherForSimpleCard();
         return;  // 跳过所有复杂的食养堂接口请求
     }
     var el = document.getElementById('homeDailyTipCard');
