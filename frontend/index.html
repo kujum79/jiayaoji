@@ -13,8 +13,12 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V711v-20261209-食谱改写强制每步补时间+火候(即使原文没提)';
+        var APP_VER = 'V730-20261209-分餐记录功能开关化(为false隐藏分餐tab)';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
+        // V730: 分餐记录功能——未来支持VIP或精细化健康管理时，将此开关设为 true 即可唤醒 UI
+        window.APP_CONFIG = {
+            ENABLE_SPLIT_RECORD: false  // true = 显示「全家一起吃/分餐记录」tab 切换条；false = 隐藏 tab，默认极简全家模式
+        };
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
                 sessionStorage.setItem('_reloadVer', APP_VER);
@@ -82912,12 +82916,20 @@ function openMealRecordModal(mealKey, opts) {
         +   '<div style="font-size:16px;font-weight:700;color:#374151;flex:1;">✍️ 记录' + escapeHtml(mealLabel) + '</div>'
         +   '<button id="umrEatOutBtn" type="button" style="padding:6px 12px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid #E5E7EB;background:white;color:#6B7280;white-space:nowrap;">🍽️ 在外就餐</button>'
         + '</div>'
-        + '<!-- V730: 分餐记录 UI 已隐藏，默认全家一起吃；底层 switchMode/buildSplit/openGroupRecordModal 保留 -->'
-        + '<!-- 原 tab bar 整块移除：<div flex> 全家一起吃 + 分餐记录 两个按钮 </div> -->'
+        // V730: 分餐记录功能——未来支持VIP或精细化健康管理时，将 window.APP_CONFIG.ENABLE_SPLIT_RECORD 设为 true 即可唤醒
+        //       （当前默认 false → tab 切换条不渲染，界面直接进入极简「全家一起吃」模式）
+        + (window.APP_CONFIG && window.APP_CONFIG.ENABLE_SPLIT_RECORD
+            ? '<div style="flex-shrink:0;display:flex;gap:8px;padding:0 16px 10px;">'
+            +   '<button id="umrTabFamily" type="button" style="flex:1;padding:9px 0;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;border:1px solid;">👨‍👩‍👦 全家一起吃</button>'
+            +   '<button id="umrTabSplit" type="button" style="flex:1;padding:9px 0;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;border:1px solid;">🔀 分餐记录</button>'
+            + '</div>'
+            : '')
         + '<div style="flex:1;overflow-y:auto;">'
         +   '<div id="umrFamilyPanel" style="padding:0 0 8px;">'
         +     (opts.banner ? '<div id="umrBanner" style="margin:0 16px 8px;padding:8px 10px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:8px;font-size:12px;color:#9A3412;line-height:1.6;"></div>' : '<div id="umrBanner"></div>')
-        +     '<!-- V730: 分餐相关提示已清理，默认全家一起吃极简模式 -->'
+        +     (window.APP_CONFIG && window.APP_CONFIG.ENABLE_SPLIT_RECORD
+            ? '<div style="padding:0 16px 8px;font-size:12px;color:#9CA3AF;line-height:1.6;">全家共吃一锅饭，记一次就好；需要按人分别记录可「🔀 分餐记录」</div>'
+            : '')
         +     '<div id="umrFOutCard" style="display:none;margin:0 16px 10px;padding:10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;">'
         +       '<div id="umrFOutHint" style="font-size:12px;color:#B45309;line-height:1.6;margin-bottom:8px;">🍽️ 在外就餐模式：不扣家中食材；填写餐厅与实际菜品后保存</div>'
         +       '<input id="umrFRestaurant" placeholder="餐厅名称" style="width:100%;padding:8px 10px;border:1px solid #FCD34D;border-radius:8px;font-size:13px;box-sizing:border-box;background:white;">'
@@ -83643,19 +83655,23 @@ function openMealRecordModal(mealKey, opts) {
     function switchMode(next) {
         mode = next; // V180: 仅本次打开内切换，不写 localStorage（重开仍默认全家）
         const onF = mode === 'family';
-        // V730: tab bar 已隐藏，保留样式切换逻辑做兼容——元素不存在则跳过
-        const _tabF = $('umrTabFamily');
-        const _tabS = $('umrTabSplit');
-        if (_tabF) {
-            _tabF.style.background = onF ? '#F97316' : 'white';
-            _tabF.style.color = onF ? 'white' : '#6B7280';
-            _tabF.style.borderColor = onF ? '#F97316' : '#E5E7EB';
+        // V730: 分餐记录功能开关——只有 ENABLE_SPLIT_RECORD=true 时才需要切换 tab 按钮样式
+        if (window.APP_CONFIG && window.APP_CONFIG.ENABLE_SPLIT_RECORD) {
+            const _tabF = $('umrTabFamily');
+            const _tabS = $('umrTabSplit');
+            if (_tabF) {
+                _tabF.style.background = onF ? '#F97316' : 'white';
+                _tabF.style.color = onF ? 'white' : '#6B7280';
+                _tabF.style.borderColor = onF ? '#F97316' : '#E5E7EB';
+            }
+            if (_tabS) {
+                _tabS.style.background = onF ? 'white' : '#F97316';
+                _tabS.style.color = onF ? '#6B7280' : 'white';
+                _tabS.style.borderColor = onF ? '#E5E7EB' : '#F97316';
+            }
         }
-        if (_tabS) {
-            _tabS.style.background = onF ? 'white' : '#F97316';
-            _tabS.style.color = onF ? '#6B7280' : 'white';
-            _tabS.style.borderColor = onF ? '#E5E7EB' : '#F97316';
-        }
+        // 下面三句 panel/footer display 切换 + buildSplit 触发：无论开关都要跑
+        // （配置关时默认 mode='family'，familyPanel 显示 / splitPanel 隐藏 / familyFooter 显示）
         $('umrFamilyPanel').style.display = onF ? 'block' : 'none';
         $('umrSplitPanel').style.display = onF ? 'none' : 'block';
         $('umrFamilyFooter').style.display = onF ? 'flex' : 'none';
@@ -83664,9 +83680,11 @@ function openMealRecordModal(mealKey, opts) {
 
     // ---------- 事件绑定 ----------
     $('umrBack').addEventListener('click', closeAll);
-    // V730: tab bar 已隐藏，事件绑定加 null 保护
-    if ($('umrTabFamily')) $('umrTabFamily').addEventListener('click', function () { switchMode('family'); });
-    if ($('umrTabSplit')) $('umrTabSplit').addEventListener('click', function () { switchMode('split'); });
+    // V730: 分餐记录功能开关——只有 ENABLE_SPLIT_RECORD=true 时才渲染 tab 按钮、才绑事件
+    if (window.APP_CONFIG && window.APP_CONFIG.ENABLE_SPLIT_RECORD) {
+        $('umrTabFamily').addEventListener('click', function () { switchMode('family'); });
+        $('umrTabSplit').addEventListener('click', function () { switchMode('split'); });
+    }
     $('umrFDishAdd').addEventListener('click', addFDish);
     $('umrFDishInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addFDish(); } });
     $('umrEatOutBtn').addEventListener('click', toggleEatOut);
