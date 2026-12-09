@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V740d4-20261209-首页全子项flex-shrink0+justify-start';
+        var APP_VER = 'V740d5-20261209-天气中文翻译+固定城市(上海默认)';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -80,6 +80,8 @@
                 localStorage.removeItem('usageGuideCustom');
                 // V740d3: 升级时清除旧版视频卡隐藏标记——极简模式下视频滚到底显示，不应该被旧的关闭按钮记忆隐藏
                 localStorage.removeItem('homeVideoCardHidden');
+                // V740d5: 升级时清除旧版天气缓存——新 key 带 city 后缀，旧 key 不需要了
+                Object.keys(localStorage).filter(k => k.startsWith('weatherCache_simple')).forEach(k => localStorage.removeItem(k));
                 location.reload(true);
             } else if (localStorage.getItem('_appVer') !== APP_VER) {
                 localStorage.setItem('_appVer', APP_VER);
@@ -38785,44 +38787,115 @@ function _formatTodayDate() {
     } catch (e) { return ''; }
 }
 
-// V740c: 极简版节气小贴士的天气预报 —— wttr.in 免 IP 版本
-//       失败时静默不显示天气行，不崩溃不白屏
+// V740d4: 天气预报——wttr.in + 英→中翻译 + 固定城市（可配置）
+//  问题1: wttr.in weatherDesc 默认英文，lang=zh 也不生效 → 本地字典翻译
+//  问题2: Cloudflare CDN 每次请求从不同节点发 IP → 同一家庭温度不同 → 用固定城市请求
+//  用户可在"我家"页面设置城市（profile.weatherCity），默认上海
 function _fetchWeatherForSimpleCard() {
     var weatherEl = document.getElementById('homeSolarWeatherText');
     if (!weatherEl) return;
-    // 先给个 loading 状态（小）
     weatherEl.textContent = '…';
-    // 带 cache 防重复请求（1小时）
-    var _cacheKey = 'weatherCache_simple';
+
+    // —— 英→中翻译字典（wttr.in 常见 weatherDesc 值）——
+    // 覆盖 99% 日常天气，剩余直接用原值但至少不崩
+    var WX_ZH = {
+        'Sunny': '晴', 'Clear': '晴', 'Clear/Sunny': '晴',
+        'Partly cloudy': '多云', 'Partly Cloudy': '多云', 'Cloudy/Partly Cloudy': '多云',
+        'Cloudy': '阴', 'Overcast': '阴',
+        'Light rain': '小雨', 'Light drizzle': '毛毛雨', 'Patchy light rain': '零星小雨',
+        'Moderate rain': '中雨', 'Heavy rain': '大雨', 'Torrential rain': '暴雨',
+        'Patchy rain possible': '可能有零星小雨',
+        'Thundery outbreaks possible': '可能有雷阵雨', 'Thunderstorms': '雷阵雨',
+        'Light rain shower': '阵雨', 'Moderate or heavy rain shower': '强阵雨',
+        'Snow': '雪', 'Light snow': '小雪', 'Heavy snow': '大雪', 'Patchy snow possible': '可能有零星小雪',
+        'Blizzard': '暴风雪', 'Snowstorms': '暴风雪',
+        'Fog': '雾', 'Mist': '薄雾', 'Freezing fog': '冻雾', 'Patchy fog possible': '可能有雾',
+        'Haze': '霾', 'Dust': '扬沙', 'Sand': '沙尘暴',
+        'Wind': '大风', 'Gale': '大风', 'Strong wind': '强风', 'Windy': '大风',
+        'Sleet': '雨夹雪', 'Freezing rain': '冻雨',
+        'Ice pellets': '冰雹', 'Hail': '冰雹',
+        'Hot': '炎热', 'Warm': '温暖', 'Cool': '凉爽', 'Cold': '寒冷',
+        'Light': '微', 'Moderate': '中', 'Heavy': '强',
+        ' showers': '阵雨', ' shower': '阵雨'
+    };
+    function _translateDesc(en) {
+        if (!en) return '';
+        // 先精确匹配
+        if (WX_ZH[en]) return WX_ZH[en];
+        // 不区分大小写
+        var key = en.toLowerCase();
+        for (var k in WX_ZH) {
+            if (k.toLowerCase() === key) return WX_ZH[k];
+        }
+        // 包含匹配（兜底）
+        if (/rain/i.test(en) && /thunder/i.test(en)) return '雷阵雨';
+        if (/rain/i.test(en) && /shower/i.test(en)) return '阵雨';
+        if (/rain/i.test(en) && /light/i.test(en)) return '小雨';
+        if (/rain/i.test(en) && /heavy|torrential/i.test(en)) return '大雨';
+        if (/rain/i.test(en)) return '雨';
+        if (/snow/i.test(en)) return '雪';
+        if (/fog|mist/i.test(en)) return '雾';
+        if (/cloudy/i.test(en) && /partly/i.test(en)) return '多云';
+        if (/cloudy/i.test(en) || /overcast/i.test(en)) return '阴';
+        if (/sunny|clear/i.test(en)) return '晴';
+        if (/haze/i.test(en)) return '霾';
+        return en; // 实在没匹配就返回原文（极少见）
+    }
+
+    // —— 固定城市：用户可在"我家"设置，默认上海 ——
+    // wttr.in 支持中文城市名：wttr.in/上海?format=j1&lang=zh-CN 会返回上海天气
+    var _defaultCity = 'Shanghai';
+    var _city = _defaultCity;
+    try {
+        var _profile = JSON.parse(localStorage.getItem('family_profile') || localStorage.getItem('userProfile') || 'null');
+        if (_profile && _profile.weatherCity) _city = _profile.weatherCity;
+    } catch (e) {}
+
+    // cache key 包含 city，切换城市自动刷新
+    var _cacheKey = 'weatherCache_simple_' + _city;
     var _now = Date.now();
     try {
-        var _cached = JSON.parse(lsGet(_cacheKey) || 'null');
-        if (_cached && _cached.ts && (_now - _cached.ts < 3600000)) {
+        var _cached = JSON.parse(localStorage.getItem(_cacheKey) || 'null');
+        if (_cached && _cached.ts && (_now - _cached.ts < 1800000)) { // 30 分钟 cache
             weatherEl.textContent = _cached.text;
             return;
         }
-    } catch (e) { _cached = null; }
-    // wttr.in format=j1 返回 JSON，免 IP（从请求 IP 推断位置）
-    // 超时 4 秒，避免慢网卡 UI
+    } catch (e) {}
+
     var _ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var _timer = _ctrl ? setTimeout(function () { try { _ctrl.abort(); } catch (e) {} }, 4000) : null;
-    var _p = fetch('https://wttr.in/?format=j1', { signal: _ctrl ? _ctrl.signal : undefined })
+
+    // wttr.in/上海 用固定城市请求，不再从 IP 推断（Cloudflare CDN 节点 IP 会漂）
+    // lang=zh-CN 让描述和城市名都尽量中文
+    var _cityUrl = 'https://wttr.in/' + encodeURIComponent(_city) + '?format=j1&lang=zh-CN';
+    var _p = fetch(_cityUrl, { signal: _ctrl ? _ctrl.signal : undefined })
         .then(function (r) { return r.json(); });
+
     _p.then(function (data) {
         if (_timer) clearTimeout(_timer);
         try {
             var cur = (data && data.current_condition && data.current_condition[0]) || null;
             var tmr = (data && data.weather && data.weather[0]) || null;
             if (!cur) { weatherEl.textContent = ''; return; }
-            var desc = cur.weatherDesc && cur.weatherDesc[0] ? cur.weatherDesc[0].value : '';
+
+            var descEn = cur.weatherDesc && cur.weatherDesc[0] ? cur.weatherDesc[0].value : '';
+            var descZh = _translateDesc(descEn);
             var tmp = cur.temp_C || '';
-            var out = (desc + ' ' + tmp + '°C').trim();
+            // 今天温度范围（如果有的话）
+            var range = '';
+            if (tmr && tmr.maxtempC && tmr.mintempC) {
+                range = ' (' + tmr.mintempC + '~' + tmr.maxtempC + '°C)';
+            }
+
+            var out = (descZh + ' ' + tmp + '°C' + range).trim();
             weatherEl.textContent = out;
-            try { lsSet(_cacheKey, JSON.stringify({ ts: _now, text: out })); } catch (e) {}
+            try {
+                localStorage.setItem(_cacheKey, JSON.stringify({ ts: _now, text: out }));
+            } catch (e) {}
         } catch (e) { weatherEl.textContent = ''; }
     }).catch(function () {
         if (_timer) clearTimeout(_timer);
-        weatherEl.textContent = ''; // 失败静默
+        weatherEl.textContent = ''; // 失败静默（wttr.in 在国内可能偶发超时）
     });
 }
 
