@@ -278,7 +278,7 @@ def health() -> Dict[str, str]:
 @app.get("/api/weather")
 async def api_weather(city: str = "Shanghai") -> Dict[str, Any]:
     try:
-        url = f"https://wttr.in/{city}?format=j1&lang=zh-CN"
+        url = f"https://wttr.in/{city}?format=j1&lang=zh-cn"
         # wttr.in 根据 UA 判断返回 JSON 还是 HTML——如果 UA 是 Python/httpx 它会返回 HTML
         # 必须加浏览器 UA 头确保返回 JSON
         headers = {
