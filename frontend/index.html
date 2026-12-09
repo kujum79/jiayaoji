@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V740d5-20261209-天气中文翻译+固定城市(上海默认)';
+        var APP_VER = 'V740d5h-20261209-天气登录守卫(未登录/无住址隐藏天气行)';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -5103,9 +5103,14 @@ async function _submitFeedback() {
                 </button>
             </div>
             <!-- V740c: 日期 + 天气预报 同排显示 -->
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+            <!-- V740d5h: 天气行默认隐藏，只有"已登录 + 有家庭住址"才显示；未登录/新用户不应显示杭州/服务器IP城市 -->
+            <div id="homeSolarWeatherRow" style="display:none;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
                 <span id="homeSolarDateText" style="font-size:12px;font-weight:700;color:#9A3412;"></span>
                 <span id="homeSolarWeatherText" style="font-size:12px;color:#B45309;font-weight:600;"></span>
+            </div>
+            <!-- V740d5h: 无天气时，单独一行显示日期（日期永远显示） -->
+            <div id="homeSolarDateOnlyRow" style="display:flex;margin-bottom:6px;">
+                <span style="font-size:12px;font-weight:700;color:#9A3412;" id="homeSolarDateText2"></span>
             </div>
             <!-- 节气饮食小贴士另起一行 -->
             <div id="homeSolarTipContent" style="font-size:13px;color:#7C2D12;line-height:1.65;">正在生成今日节气提示…</div>
@@ -38787,11 +38792,50 @@ function _formatTodayDate() {
     } catch (e) { return ''; }
 }
 
-// V740d4: 天气预报——wttr.in + 英→中翻译 + 固定城市（可配置）
-//  问题1: wttr.in weatherDesc 默认英文，lang=zh 也不生效 → 本地字典翻译
-//  问题2: Cloudflare CDN 每次请求从不同节点发 IP → 同一家庭温度不同 → 用固定城市请求
-//  用户可在"我家"页面设置城市（profile.weatherCity），默认上海
+// V740d5h: 天气预报——未登录或无家庭住址 → 直接隐藏天气行，不请求
+//   登录但没设住址的新用户 fallback auto → 显示服务器 IP 城市（如杭州），全中国用户看到杭州无意义
+//   未登录访客同上
+//   只有 "已登录 + 有 familyData.address" 才显示对应城市天气
 function _fetchWeatherForSimpleCard() {
+    // —— 登录态判断 ——
+    var _loginUser = null;
+    try { _loginUser = JSON.parse(localStorage.getItem('jj_login_user') || localStorage.getItem('familySession') || 'null'); } catch(e) {}
+    var _isLoggedIn = !!(getFamilyId && getFamilyId()) || !!_loginUser;
+    
+    // —— 家庭住址判断 ——
+    var _addr = '';
+    try {
+        var _fd = JSON.parse(localStorage.getItem('familyData') || localStorage.getItem('family_data') || 'null');
+        _addr = (_fd && _fd.address) || '';
+    } catch (e) {}
+    
+    // —— 守卫：不满足条件 → 隐藏天气行，只显示日期，return 不请求 ——
+    var _weatherRow = document.getElementById('homeSolarWeatherRow');
+    var _dateOnlyRow = document.getElementById('homeSolarDateOnlyRow');
+    if (!_isLoggedIn || !_addr) {
+        if (_weatherRow) _weatherRow.style.display = 'none';
+        if (_dateOnlyRow) _dateOnlyRow.style.display = 'flex';
+        // 日期要同时填到两个 span（哪个显示用哪个）
+        var _dateStr = _formatTodayDate();
+        var _d1 = document.getElementById('homeSolarDateText');
+        var _d2 = document.getElementById('homeSolarDateText2');
+        if (_d1) _d1.textContent = _dateStr;
+        if (_d2) _d2.textContent = _dateStr;
+        return; // 不发任何请求
+    }
+    
+    // —— 通过守卫：显示天气行，隐藏只有日期的行 ——
+    if (_weatherRow) _weatherRow.style.display = 'flex';
+    if (_dateOnlyRow) _dateOnlyRow.style.display = 'none';
+    
+    // 日期填到两个 span
+    var _dateStr2 = _formatTodayDate();
+    var _d1b = document.getElementById('homeSolarDateText');
+    var _d2b = document.getElementById('homeSolarDateText2');
+    if (_d1b) _d1b.textContent = _dateStr2;
+    if (_d2b) _d2b.textContent = _dateStr2;
+    
+    // —— 以下是原有的天气请求逻辑（已通过守卫） ——
     var weatherEl = document.getElementById('homeSolarWeatherText');
     if (!weatherEl) return;
     weatherEl.textContent = '…';
