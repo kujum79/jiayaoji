@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V740d5i-20261209-守卫查familyHomeAddress(不是familyData.address)';
+        var APP_VER = 'V740d5j-20261209-守卫只查登录态(不再卡addr,解决所有人看不到天气)';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38792,33 +38792,22 @@ function _formatTodayDate() {
     } catch (e) { return ''; }
 }
 
-// V740d5h: 天气预报——未登录或无家庭住址 → 直接隐藏天气行，不请求
-//   登录但没设住址的新用户 fallback auto → 显示服务器 IP 城市（如杭州），全中国用户看到杭州无意义
-//   未登录访客同上
-//   只有 "已登录 + 有 familyData.address" 才显示对应城市天气
+// V740d5j: 天气预报——守卫只查登录态，不再强制要求地址
+//   V740d5h 守卫要求"登录+有家庭住址"，但真实用户（包括超管）从来没在"我家"页设过地址，
+//   familyHomeAddress 也没有从后端登录接口自动下发 → 所有人都被守卫挡掉了
+//   现在：只要已登录就显示天气（有地址→对应城市，没地址→auto fallback 服务器IP推断）
+//         未登录访客 → 隐藏天气行（服务器IP城市对访客无意义）
 function _fetchWeatherForSimpleCard() {
     // —— 登录态判断 ——
     var _loginUser = null;
     try { _loginUser = JSON.parse(localStorage.getItem('jj_login_user') || localStorage.getItem('familySession') || 'null'); } catch(e) {}
     var _isLoggedIn = !!(getFamilyId && getFamilyId()) || !!_loginUser;
     
-    // —— 家庭住址判断 ——
-    // 住址存到单独的 localStorage key: familyHomeAddress（不是 familyData.address！）
-    // familyData 是家庭成员数组，家庭住址独立存储（见 familyHomeAddress 在 7826 行）
-    var _addr = '';
-    try {
-        _addr = localStorage.getItem('familyHomeAddress') || '';
-        // fallback: 极少数旧版本可能存到 familyData.address
-        if (!_addr) {
-            var _fd = JSON.parse(localStorage.getItem('familyData') || 'null');
-            if (_fd && _fd.address) _addr = _fd.address;
-        }
-    } catch (e) {}
-    
-    // —— 守卫：不满足条件 → 隐藏天气行，只显示日期，return 不请求 ——
+    // —— 守卫：未登录 → 隐藏天气行，只显示日期 ——
+    //   登录但没设住址的用户 fallback auto（服务器IP推断）——至少能显示天气，聊胜于无
     var _weatherRow = document.getElementById('homeSolarWeatherRow');
     var _dateOnlyRow = document.getElementById('homeSolarDateOnlyRow');
-    if (!_isLoggedIn || !_addr) {
+    if (!_isLoggedIn) {
         if (_weatherRow) _weatherRow.style.display = 'none';
         if (_dateOnlyRow) _dateOnlyRow.style.display = 'flex';
         // 日期要同时填到两个 span（哪个显示用哪个）
