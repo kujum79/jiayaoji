@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V740d5h-20261209-天气登录守卫(未登录/无住址隐藏天气行)';
+        var APP_VER = 'V740d5i-20261209-守卫查familyHomeAddress(不是familyData.address)';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38803,10 +38803,16 @@ function _fetchWeatherForSimpleCard() {
     var _isLoggedIn = !!(getFamilyId && getFamilyId()) || !!_loginUser;
     
     // —— 家庭住址判断 ——
+    // 住址存到单独的 localStorage key: familyHomeAddress（不是 familyData.address！）
+    // familyData 是家庭成员数组，家庭住址独立存储（见 familyHomeAddress 在 7826 行）
     var _addr = '';
     try {
-        var _fd = JSON.parse(localStorage.getItem('familyData') || localStorage.getItem('family_data') || 'null');
-        _addr = (_fd && _fd.address) || '';
+        _addr = localStorage.getItem('familyHomeAddress') || '';
+        // fallback: 极少数旧版本可能存到 familyData.address
+        if (!_addr) {
+            var _fd = JSON.parse(localStorage.getItem('familyData') || 'null');
+            if (_fd && _fd.address) _addr = _fd.address;
+        }
     } catch (e) {}
     
     // —— 守卫：不满足条件 → 隐藏天气行，只显示日期，return 不请求 ——
@@ -38889,7 +38895,7 @@ function _fetchWeatherForSimpleCard() {
 
     // —— 城市获取优先级（3 层）——
     //   1) 用户在"我家"页面手动设 profile.weatherCity（最高优先级）
-    //   2) 家庭住址 familyData.address（用 extractCityFromAddress 提取城市，超管家在武汉就取到武汉）
+    //   2) 家庭住址 familyHomeAddress（用 extractCityFromAddress 提取城市，超管家在武汉就取到武汉）
     //   3) wttr.in auto（从服务器 IP 推断，比硬编码上海合理）
     var _city = 'auto'; // 默认 auto，服务器从 IP 推断
     try {
@@ -38900,13 +38906,17 @@ function _fetchWeatherForSimpleCard() {
     if (_city === 'auto') {
         try {
             // 优先级 2: 家庭住址里的城市（extractCityFromAddress 返回中文如"武汉市"）
-            var _familyData = JSON.parse(localStorage.getItem('familyData') || localStorage.getItem('family_data') || 'null');
-            var _addr = (_familyData && _familyData.address) || '';
-            if (_addr && typeof extractCityFromAddress === 'function') {
-                var _c = extractCityFromAddress(_addr);
-                if (_c) {
+            // 住址存到 familyHomeAddress（单独 key），不是 familyData.address
+            var _addr2 = localStorage.getItem('familyHomeAddress') || '';
+            if (!_addr2) {
+                var _fd2 = JSON.parse(localStorage.getItem('familyData') || 'null');
+                if (_fd2 && _fd2.address) _addr2 = _fd2.address;
+            }
+            if (_addr2 && typeof extractCityFromAddress === 'function') {
+                var _c2 = extractCityFromAddress(_addr2);
+                if (_c2) {
                     // wttr.in 只认英文拼音不认中文 → 转一下
-                    _city = _zhCityToEn(_c);
+                    _city = _zhCityToEn(_c2);
                 }
             }
         } catch (e) {}
