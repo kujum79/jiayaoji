@@ -38843,7 +38843,6 @@ function _fetchWeatherForSimpleCard() {
     }
 
     // —— 固定城市：用户可在"我家"设置，默认上海 ——
-    // wttr.in 支持中文城市名：wttr.in/上海?format=j1&lang=zh-CN 会返回上海天气
     var _defaultCity = 'Shanghai';
     var _city = _defaultCity;
     try {
@@ -38863,28 +38862,24 @@ function _fetchWeatherForSimpleCard() {
     } catch (e) {}
 
     var _ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var _timer = _ctrl ? setTimeout(function () { try { _ctrl.abort(); } catch (e) {} }, 4000) : null;
+    var _timer = _ctrl ? setTimeout(function () { try { _ctrl.abort(); } catch (e) {} }, 5000) : null;
 
-    // wttr.in/上海 用固定城市请求，不再从 IP 推断（Cloudflare CDN 节点 IP 会漂）
-    // lang=zh-CN 让描述和城市名都尽量中文
-    var _cityUrl = 'https://wttr.in/' + encodeURIComponent(_city) + '?format=j1&lang=zh-CN';
-    var _p = fetch(_cityUrl, { signal: _ctrl ? _ctrl.signal : undefined })
+    // V740d5: 走后端代理 /api/weather?city=XXX —— wttr.in 响应头无 CORS 头，浏览器直接 fetch 会被 ERR_ABORTED
+    // 服务器 fetch wttr.in 不受 CORS 限制，前端拿到已解析好的 JSON
+    var _apiUrl = '/api/weather?city=' + encodeURIComponent(_city);
+    var _p = fetch(_apiUrl, { signal: _ctrl ? _ctrl.signal : undefined })
         .then(function (r) { return r.json(); });
 
     _p.then(function (data) {
         if (_timer) clearTimeout(_timer);
         try {
-            var cur = (data && data.current_condition && data.current_condition[0]) || null;
-            var tmr = (data && data.weather && data.weather[0]) || null;
-            if (!cur) { weatherEl.textContent = ''; return; }
-
-            var descEn = cur.weatherDesc && cur.weatherDesc[0] ? cur.weatherDesc[0].value : '';
+            if (!data || !data.ok) { weatherEl.textContent = ''; return; }
+            var descEn = data.desc_en || '';
             var descZh = _translateDesc(descEn);
-            var tmp = cur.temp_C || '';
-            // 今天温度范围（如果有的话）
+            var tmp = data.temp_c || '';
             var range = '';
-            if (tmr && tmr.maxtempC && tmr.mintempC) {
-                range = ' (' + tmr.mintempC + '~' + tmr.maxtempC + '°C)';
+            if (data.maxtemp_c && data.mintemp_c) {
+                range = ' (' + data.mintemp_c + '~' + data.maxtemp_c + '°C)';
             }
 
             var out = (descZh + ' ' + tmp + '°C' + range).trim();
@@ -38895,7 +38890,7 @@ function _fetchWeatherForSimpleCard() {
         } catch (e) { weatherEl.textContent = ''; }
     }).catch(function () {
         if (_timer) clearTimeout(_timer);
-        weatherEl.textContent = ''; // 失败静默（wttr.in 在国内可能偶发超时）
+        weatherEl.textContent = ''; // 失败静默（后端没启动或 wttr.in 超时）
     });
 }
 

@@ -271,6 +271,35 @@ def health() -> Dict[str, str]:
     return {"ping": "pong"}
 
 
+# ========== V740d5: 天气预报代理（服务器 fetch wttr.in，前端不受 CORS 限制）==========
+# wttr.in 响应头没有 Access-Control-Allow-Origin，浏览器直接 fetch 会被拦截
+# 这里代理一下，前端走 /api/weather?city=Shanghai 即可
+# 前端英→中翻译仍在 _fetchWeatherForSimpleCard() 里做，后端只返回原始 wttr.in JSON
+@app.get("/api/weather")
+async def api_weather(city: str = "Shanghai") -> Dict[str, Any]:
+    try:
+        url = f"https://wttr.in/{city}?format=j1&lang=zh-CN"
+        async with httpx.AsyncClient(timeout=httpx.Timeout(6.0)) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            data = resp.json()
+        cur = (data.get("current_condition") or [{}])[0]
+        tmr = (data.get("weather") or [{}])[0]
+        return {
+            "ok": True,
+            "desc_en": (cur.get("weatherDesc") or [{}])[0].get("value", ""),
+            "temp_c": cur.get("temp_C"),
+            "feels_like": cur.get("FeelsLikeC"),
+            "humidity": cur.get("humidity"),
+            "mintemp_c": tmr.get("mintempC"),
+            "maxtemp_c": tmr.get("maxtempC"),
+            "city": ((data.get("nearest_area") or [{}])[0].get("areaName") or [{}])[0].get("value", ""),
+        }
+    except Exception as exc:
+        print(f"[weather] 代理失败: {exc}")
+        return {"ok": False, "error": str(exc)}
+
+
 # ========== V695: 讯飞实时语音听写（IAT）转写接口 ==========
 # 密钥从 backend/.env 读取：XFYUN_APPID / XFYUN_API_KEY / XFYUN_API_SECRET（禁止写进源码）
 XFYUN_APPID = os.getenv("XFYUN_APPID", "").strip()
