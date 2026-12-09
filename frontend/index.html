@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V740d5j-20261209-守卫只查登录态(不再卡addr,解决所有人看不到天气)';
+        var APP_VER = 'V740d5k-20261209-display由render统一管理(解决reload闪没)';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38792,97 +38792,76 @@ function _formatTodayDate() {
     } catch (e) { return ''; }
 }
 
-// V740d5j: 天气预报——守卫只查登录态，不再强制要求地址
-//   V740d5h 守卫要求"登录+有家庭住址"，但真实用户（包括超管）从来没在"我家"页设过地址，
-//   familyHomeAddress 也没有从后端登录接口自动下发 → 所有人都被守卫挡掉了
-//   现在：只要已登录就显示天气（有地址→对应城市，没地址→auto fallback 服务器IP推断）
-//         未登录访客 → 隐藏天气行（服务器IP城市对访客无意义）
-function _fetchWeatherForSimpleCard() {
-    // —— 登录态判断 ——
-    var _loginUser = null;
-    try { _loginUser = JSON.parse(localStorage.getItem('jj_login_user') || localStorage.getItem('familySession') || 'null'); } catch(e) {}
-    var _isLoggedIn = !!(getFamilyId && getFamilyId()) || !!_loginUser;
-    
-    // —— 守卫：未登录 → 隐藏天气行，只显示日期 ——
-    //   登录但没设住址的用户 fallback auto（服务器IP推断）——至少能显示天气，聊胜于无
-    var _weatherRow = document.getElementById('homeSolarWeatherRow');
-    var _dateOnlyRow = document.getElementById('homeSolarDateOnlyRow');
-    if (!_isLoggedIn) {
-        if (_weatherRow) _weatherRow.style.display = 'none';
-        if (_dateOnlyRow) _dateOnlyRow.style.display = 'flex';
-        // 日期要同时填到两个 span（哪个显示用哪个）
-        var _dateStr = _formatTodayDate();
-        var _d1 = document.getElementById('homeSolarDateText');
-        var _d2 = document.getElementById('homeSolarDateText2');
-        if (_d1) _d1.textContent = _dateStr;
-        if (_d2) _d2.textContent = _dateStr;
-        return; // 不发任何请求
+// —— 英→中翻译字典（wttr.in 常见 weatherDesc 值）——
+var WX_ZH = {
+    'Sunny': '晴', 'Clear': '晴', 'Clear/Sunny': '晴',
+    'Partly cloudy': '多云', 'Partly Cloudy': '多云', 'Cloudy/Partly Cloudy': '多云',
+    'Cloudy': '阴', 'Overcast': '阴',
+    'Patchy rain nearby': '附近零星小雨',
+    'Light rain': '小雨', 'Light drizzle': '毛毛雨', 'Patchy light rain': '零星小雨',
+    'Moderate rain': '中雨', 'Heavy rain': '大雨', 'Torrential rain': '暴雨',
+    'Patchy rain possible': '可能有零星小雨',
+    'Thundery outbreaks possible': '可能有雷阵雨', 'Thunderstorms': '雷阵雨',
+    'Light rain shower': '阵雨', 'Moderate or heavy rain shower': '强阵雨',
+    'Snow': '雪', 'Light snow': '小雪', 'Heavy snow': '大雪', 'Patchy snow possible': '可能有零星小雪',
+    'Blizzard': '暴风雪', 'Snowstorms': '暴风雪',
+    'Fog': '雾', 'Mist': '薄雾', 'Freezing fog': '冻雾', 'Patchy fog possible': '可能有雾',
+    'Haze': '霾', 'Dust': '扬沙', 'Sand': '沙尘暴',
+    'Wind': '大风', 'Gale': '大风', 'Strong wind': '强风', 'Windy': '大风',
+    'Sleet': '雨夹雪', 'Freezing rain': '冻雨',
+    'Ice pellets': '冰雹', 'Hail': '冰雹',
+    'Hot': '炎热', 'Warm': '温暖', 'Cool': '凉爽', 'Cold': '寒冷',
+    'Light': '微', 'Moderate': '中', 'Heavy': '强',
+    ' showers': '阵雨', ' shower': '阵雨'
+};
+function _translateDesc(en) {
+    if (!en) return '';
+    if (WX_ZH[en]) return WX_ZH[en];
+    var key = en.toLowerCase();
+    for (var k in WX_ZH) {
+        if (k.toLowerCase() === key) return WX_ZH[k];
     }
-    
-    // —— 通过守卫：显示天气行，隐藏只有日期的行 ——
-    if (_weatherRow) _weatherRow.style.display = 'flex';
-    if (_dateOnlyRow) _dateOnlyRow.style.display = 'none';
-    
-    // 日期填到两个 span
-    var _dateStr2 = _formatTodayDate();
-    var _d1b = document.getElementById('homeSolarDateText');
-    var _d2b = document.getElementById('homeSolarDateText2');
-    if (_d1b) _d1b.textContent = _dateStr2;
-    if (_d2b) _d2b.textContent = _dateStr2;
-    
-    // —— 以下是原有的天气请求逻辑（已通过守卫） ——
-    var weatherEl = document.getElementById('homeSolarWeatherText');
-    if (!weatherEl) return;
-    weatherEl.textContent = '…';
-
-    // —— 英→中翻译字典（wttr.in 常见 weatherDesc 值）——
-    // 覆盖 99% 日常天气，剩余直接用原值但至少不崩
-    var WX_ZH = {
-        'Sunny': '晴', 'Clear': '晴', 'Clear/Sunny': '晴',
-        'Partly cloudy': '多云', 'Partly Cloudy': '多云', 'Cloudy/Partly Cloudy': '多云',
-        'Cloudy': '阴', 'Overcast': '阴',
-        'Patchy rain nearby': '附近零星小雨',
-        'Light rain': '小雨', 'Light drizzle': '毛毛雨', 'Patchy light rain': '零星小雨',
-        'Moderate rain': '中雨', 'Heavy rain': '大雨', 'Torrential rain': '暴雨',
-        'Patchy rain possible': '可能有零星小雨',
-        'Thundery outbreaks possible': '可能有雷阵雨', 'Thunderstorms': '雷阵雨',
-        'Light rain shower': '阵雨', 'Moderate or heavy rain shower': '强阵雨',
-        'Snow': '雪', 'Light snow': '小雪', 'Heavy snow': '大雪', 'Patchy snow possible': '可能有零星小雪',
-        'Blizzard': '暴风雪', 'Snowstorms': '暴风雪',
-        'Fog': '雾', 'Mist': '薄雾', 'Freezing fog': '冻雾', 'Patchy fog possible': '可能有雾',
-        'Haze': '霾', 'Dust': '扬沙', 'Sand': '沙尘暴',
-        'Wind': '大风', 'Gale': '大风', 'Strong wind': '强风', 'Windy': '大风',
-        'Sleet': '雨夹雪', 'Freezing rain': '冻雨',
-        'Ice pellets': '冰雹', 'Hail': '冰雹',
-        'Hot': '炎热', 'Warm': '温暖', 'Cool': '凉爽', 'Cold': '寒冷',
-        'Light': '微', 'Moderate': '中', 'Heavy': '强',
-        ' showers': '阵雨', ' shower': '阵雨'
+    if (/rain/i.test(en) && /thunder/i.test(en)) return '雷阵雨';
+    if (/rain/i.test(en) && /shower/i.test(en)) return '阵雨';
+    if (/rain/i.test(en) && /light/i.test(en)) return '小雨';
+    if (/rain/i.test(en) && /heavy|torrential/i.test(en)) return '大雨';
+    if (/rain/i.test(en)) return '雨';
+    if (/snow/i.test(en)) return '雪';
+    if (/fog|mist/i.test(en)) return '雾';
+    if (/cloudy/i.test(en) && /partly/i.test(en)) return '多云';
+    if (/cloudy/i.test(en) || /overcast/i.test(en)) return '阴';
+    if (/sunny|clear/i.test(en)) return '晴';
+    if (/haze/i.test(en)) return '霾';
+    return en;
+}
+function _zhCityToEn(zh) {
+    if (!zh) return 'auto';
+    var D = {
+        '北京市':'Beijing','上海市':'Shanghai','天津市':'Tianjin','重庆市':'Chongqing',
+        '广州市':'Guangzhou','深圳市':'Shenzhen','杭州市':'Hangzhou','南京市':'Nanjing',
+        '成都市':'Chengdu','武汉市':'Wuhan','西安市':'Xian','郑州市':'Zhengzhou',
+        '长沙市':'Changsha','合肥市':'Hefei','福州市':'Fuzhou','厦门市':'Xiamen',
+        '济南市':'Jinan','青岛市':'Qingdao','沈阳市':'Shenyang','大连市':'Dalian',
+        '哈尔滨市':'Harbin','长春市':'Changchun','石家庄市':'Shijiazhuang','太原市':'Taiyuan',
+        '呼和浩特市':'Hohhot','昆明市':'Kunming','贵阳市':'Guiyang','南宁市':'Nanning',
+        '海口市':'Haikou','三亚市':'Sanya','兰州市':'Lanzhou','西宁市':'Xining',
+        '银川市':'Yinchuan','乌鲁木齐市':'Urumqi','拉萨市':'Lhasa','南昌市':'Nanchang',
+        '苏州市':'Suzhou','无锡市':'Wuxi','宁波市':'Ningbo','温州市':'Wenzhou',
+        '常州市':'Changzhou','南通市':'Nantong','东莞市':'Dongguan','佛山市':'Foshan',
+        '惠州市':'Huizhou','珠海市':'Zhuhai','中山市':'Zhongshan'
     };
-    function _translateDesc(en) {
-        if (!en) return '';
-        // 先精确匹配
-        if (WX_ZH[en]) return WX_ZH[en];
-        // 不区分大小写
-        var key = en.toLowerCase();
-        for (var k in WX_ZH) {
-            if (k.toLowerCase() === key) return WX_ZH[k];
-        }
-        // 包含匹配（兜底）
-        if (/rain/i.test(en) && /thunder/i.test(en)) return '雷阵雨';
-        if (/rain/i.test(en) && /shower/i.test(en)) return '阵雨';
-        if (/rain/i.test(en) && /light/i.test(en)) return '小雨';
-        if (/rain/i.test(en) && /heavy|torrential/i.test(en)) return '大雨';
-        if (/rain/i.test(en)) return '雨';
-        if (/snow/i.test(en)) return '雪';
-        if (/fog|mist/i.test(en)) return '雾';
-        if (/cloudy/i.test(en) && /partly/i.test(en)) return '多云';
-        if (/cloudy/i.test(en) || /overcast/i.test(en)) return '阴';
-        if (/sunny|clear/i.test(en)) return '晴';
-        if (/haze/i.test(en)) return '霾';
-        return en; // 实在没匹配就返回原文（极少见）
-    }
+    return D[zh] || D[zh.replace('市','')] || zh;
+}
 
-    // —— 城市获取优先级（3 层）——
+// V740d5k: 天气预报——display 控制从 _fetchWeatherForSimpleCard 移到 renderHomeDailyTipCard
+//   "闪了一下就没了"根因: APP_VER 自动 reload 触发 location.reload(true)，
+//   第一次 renderHomeDailyTipCard 显示天气 ✅ → 然后强制 reload → 第二次 _fetchWeatherForSimpleCard
+//   守卫逻辑又跑一遍（jj_login_user 在 reload 期间可能被某些初始化清掉 → _isLoggedIn=false → 隐藏天气行）
+//   现在: display 只由 renderHomeDailyTipCard 统一管理，_fetchWeatherForSimpleCard 只管填内容不管 display
+//   登录→显示天气行，未登录→显示只有日期的行；weather 请求失败静默不崩
+function _fetchWeatherForSimpleCard() {
+    // —— 只管填内容，不管 display（display 由 renderHomeDailyTipCard 统一控制）——
+    // —— 城市优先级链（3 层）——
     //   1) 用户在"我家"页面手动设 profile.weatherCity（最高优先级）
     //   2) 家庭住址 familyHomeAddress（用 extractCityFromAddress 提取城市，超管家在武汉就取到武汉）
     //   3) wttr.in auto（从服务器 IP 推断，比硬编码上海合理）
@@ -38904,36 +38883,15 @@ function _fetchWeatherForSimpleCard() {
             if (_addr2 && typeof extractCityFromAddress === 'function') {
                 var _c2 = extractCityFromAddress(_addr2);
                 if (_c2) {
-                    // wttr.in 只认英文拼音不认中文 → 转一下
                     _city = _zhCityToEn(_c2);
                 }
             }
         } catch (e) {}
     }
 
-    // 中→英城市名映射（wttr.in 只认英文拼音不认中文）
-    // 覆盖直辖市 + 各省会 + 常见城市，其他 fallback auto
-    function _zhCityToEn(zh) {
-        if (!zh) return 'auto';
-        var D = {
-            '北京市':'Beijing','上海市':'Shanghai','天津市':'Tianjin','重庆市':'Chongqing',
-            '广州市':'Guangzhou','深圳市':'Shenzhen','杭州市':'Hangzhou','南京市':'Nanjing',
-            '成都市':'Chengdu','武汉市':'Wuhan','西安市':'Xian','郑州市':'Zhengzhou',
-            '长沙市':'Changsha','合肥市':'Hefei','福州市':'Fuzhou','厦门市':'Xiamen',
-            '济南市':'Jinan','青岛市':'Qingdao','沈阳市':'Shenyang','大连市':'Dalian',
-            '哈尔滨市':'Harbin','长春市':'Changchun','石家庄市':'Shijiazhuang','太原市':'Taiyuan',
-            '呼和浩特市':'Hohhot','昆明市':'Kunming','贵阳市':'Guiyang','南宁市':'Nanning',
-            '海口市':'Haikou','三亚市':'Sanya','兰州市':'Lanzhou','西宁市':'Xining',
-            '银川市':'Yinchuan','乌鲁木齐市':'Urumqi','拉萨市':'Lhasa','南昌市':'Nanchang',
-            '苏州市':'Suzhou','无锡市':'Wuxi','宁波市':'Ningbo','温州市':'Wenzhou',
-            '常州市':'Changzhou','南通市':'Nantong','东莞市':'Dongguan','佛山市':'Foshan',
-            '惠州市':'Huizhou','珠海市':'Zhuhai','中山市':'Zhongshan','惠州市':'Huizhou'
-        };
-        // 去掉"市"字也能匹配
-        return D[zh] || D[zh.replace('市','')] || zh; // 找不到就原样传（可能 wttr.in 也认不到，后端会报错，前端 catch 里静默）
-    }
-
     // cache key 包含 city，切换城市自动刷新
+    var weatherEl = document.getElementById('homeSolarWeatherText');
+    if (!weatherEl) return;
     var _cacheKey = 'weatherCache_simple_' + _city;
     var _now = Date.now();
     try {
@@ -38947,8 +38905,6 @@ function _fetchWeatherForSimpleCard() {
     var _ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var _timer = _ctrl ? setTimeout(function () { try { _ctrl.abort(); } catch (e) {} }, 5000) : null;
 
-    // V740d5: 走后端代理 /api/weather?city=XXX —— wttr.in 响应头无 CORS 头，浏览器直接 fetch 会被 ERR_ABORTED
-    // 服务器 fetch wttr.in 不受 CORS 限制，前端拿到已解析好的 JSON
     var _apiUrl = '/api/weather?city=' + encodeURIComponent(_city);
     var _p = fetch(_apiUrl, { signal: _ctrl ? _ctrl.signal : undefined })
         .then(function (r) { return r.json(); });
@@ -38964,7 +38920,6 @@ function _fetchWeatherForSimpleCard() {
             if (data.maxtemp_c && data.mintemp_c) {
                 range = ' (' + data.mintemp_c + '~' + data.maxtemp_c + '°C)';
             }
-
             var out = (descZh + ' ' + tmp + '°C' + range).trim();
             weatherEl.textContent = out;
             try {
@@ -38973,7 +38928,7 @@ function _fetchWeatherForSimpleCard() {
         } catch (e) { weatherEl.textContent = ''; }
     }).catch(function () {
         if (_timer) clearTimeout(_timer);
-        weatherEl.textContent = ''; // 失败静默（后端没启动或 wttr.in 超时）
+        weatherEl.textContent = ''; // 失败静默
     });
 }
 
@@ -38996,14 +38951,35 @@ function _getMinimalSolarTip() {
 async function renderHomeDailyTipCard(force) {
     // V740c: ENABLE_FOOD_EDUCATION=false → 极简节气小贴士替代食养堂文章卡片（含日期+天气同排）
     if (!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_FOOD_EDUCATION)) {
-        // 1. 填充日期 "12月9日，星期三"
+        // —— V740d5k: 统一管理天气行 vs 只有日期行的 display ——
+        //   守卫：只查登录态（不再强制要求 familyHomeAddress，真实用户从来没设过）
+        //   登录→显示天气行+天气请求，未登录→只显示日期行
+        var _loginUser = null;
+        try { _loginUser = JSON.parse(localStorage.getItem('jj_login_user') || localStorage.getItem('familySession') || 'null'); } catch(e) {}
+        var _isLoggedIn = !!(typeof getFamilyId === 'function' && getFamilyId()) || !!_loginUser;
+        var _weatherRow = document.getElementById('homeSolarWeatherRow');
+        var _dateOnlyRow = document.getElementById('homeSolarDateOnlyRow');
+        var _dateStr = _formatTodayDate();
+        if (_isLoggedIn) {
+            // 登录：显示天气行 + 隐藏只有日期的行
+            if (_weatherRow) _weatherRow.style.display = 'flex';
+            if (_dateOnlyRow) _dateOnlyRow.style.display = 'none';
+        } else {
+            // 未登录：隐藏天气行 + 显示只有日期的行（auto fallback 城市对访客无意义）
+            if (_weatherRow) _weatherRow.style.display = 'none';
+            if (_dateOnlyRow) _dateOnlyRow.style.display = 'flex';
+        }
+        
+        // 1. 填充日期（两个 span 都填，哪个显示用哪个）
         var dateEl = document.getElementById('homeSolarDateText');
-        if (dateEl) dateEl.textContent = _formatTodayDate();
+        var dateEl2 = document.getElementById('homeSolarDateText2');
+        if (dateEl) dateEl.textContent = _dateStr;
+        if (dateEl2) dateEl2.textContent = _dateStr;
         // 2. 填充节气饮食提示（纯提示，不含日期）
         var tipEl = document.getElementById('homeSolarTipContent');
         if (tipEl) tipEl.textContent = _getMinimalSolarTip();
-        // 3. 异步 fetch 天气（wttr.in 免 IP 版本）
-        _fetchWeatherForSimpleCard();
+        // 3. 异步 fetch 天气（仅登录时才请求）
+        if (_isLoggedIn) _fetchWeatherForSimpleCard();
         return;  // 跳过所有复杂的食养堂接口请求
     }
     var el = document.getElementById('homeDailyTipCard');
