@@ -279,8 +279,14 @@ def health() -> Dict[str, str]:
 async def api_weather(city: str = "Shanghai") -> Dict[str, Any]:
     try:
         url = f"https://wttr.in/{city}?format=j1&lang=zh-CN"
+        # wttr.in 根据 UA 判断返回 JSON 还是 HTML——如果 UA 是 Python/httpx 它会返回 HTML
+        # 必须加浏览器 UA 头确保返回 JSON
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "application/json",
+        }
         async with httpx.AsyncClient(timeout=httpx.Timeout(6.0)) as client:
-            resp = await client.get(url)
+            resp = await client.get(url, headers=headers)
             resp.raise_for_status()
             data = resp.json()
         cur = (data.get("current_condition") or [{}])[0]
