@@ -38854,14 +38854,39 @@ function _fetchWeatherForSimpleCard() {
     } catch (e) {}
     if (_city === 'auto') {
         try {
-            // 优先级 2: 家庭住址里的城市
+            // 优先级 2: 家庭住址里的城市（extractCityFromAddress 返回中文如"武汉市"）
             var _familyData = JSON.parse(localStorage.getItem('familyData') || localStorage.getItem('family_data') || 'null');
             var _addr = (_familyData && _familyData.address) || '';
             if (_addr && typeof extractCityFromAddress === 'function') {
                 var _c = extractCityFromAddress(_addr);
-                if (_c) _city = _c; // 会拿到"武汉市"这种格式，wttr.in 认
+                if (_c) {
+                    // wttr.in 只认英文拼音不认中文 → 转一下
+                    _city = _zhCityToEn(_c);
+                }
             }
         } catch (e) {}
+    }
+
+    // 中→英城市名映射（wttr.in 只认英文拼音不认中文）
+    // 覆盖直辖市 + 各省会 + 常见城市，其他 fallback auto
+    function _zhCityToEn(zh) {
+        if (!zh) return 'auto';
+        var D = {
+            '北京市':'Beijing','上海市':'Shanghai','天津市':'Tianjin','重庆市':'Chongqing',
+            '广州市':'Guangzhou','深圳市':'Shenzhen','杭州市':'Hangzhou','南京市':'Nanjing',
+            '成都市':'Chengdu','武汉市':'Wuhan','西安市':'Xian','郑州市':'Zhengzhou',
+            '长沙市':'Changsha','合肥市':'Hefei','福州市':'Fuzhou','厦门市':'Xiamen',
+            '济南市':'Jinan','青岛市':'Qingdao','沈阳市':'Shenyang','大连市':'Dalian',
+            '哈尔滨市':'Harbin','长春市':'Changchun','石家庄市':'Shijiazhuang','太原市':'Taiyuan',
+            '呼和浩特市':'Hohhot','昆明市':'Kunming','贵阳市':'Guiyang','南宁市':'Nanning',
+            '海口市':'Haikou','三亚市':'Sanya','兰州市':'Lanzhou','西宁市':'Xining',
+            '银川市':'Yinchuan','乌鲁木齐市':'Urumqi','拉萨市':'Lhasa','南昌市':'Nanchang',
+            '苏州市':'Suzhou','无锡市':'Wuxi','宁波市':'Ningbo','温州市':'Wenzhou',
+            '常州市':'Changzhou','南通市':'Nantong','东莞市':'Dongguan','佛山市':'Foshan',
+            '惠州市':'Huizhou','珠海市':'Zhuhai','中山市':'Zhongshan','惠州市':'Huizhou'
+        };
+        // 去掉"市"字也能匹配
+        return D[zh] || D[zh.replace('市','')] || zh; // 找不到就原样传（可能 wttr.in 也认不到，后端会报错，前端 catch 里静默）
     }
 
     // cache key 包含 city，切换城市自动刷新
