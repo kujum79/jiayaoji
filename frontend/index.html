@@ -6281,46 +6281,34 @@ async function _submitFeedback() {
     <input type="file" id="ingrRecCameraInput_v3" accept="image/*" capture="environment" style="display:none;">
     <input type="file" id="ingrRecGalleryInput_v3" accept="image/*" style="display:none;">
     <script>
-    // V740d5oD: PWA 环境检测 + 自动选择拍照方案
+    // V740d5oG: PWA 环境检测 + 权限预检测 + 一键跳设置
     (function(){
-        // 判断是否在 PWA standalone 模式
         var isPWA = !!(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone);
-        var hasMediaDevices = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-        var hasFileInput = true; // 我们知道 PWA 下不工作，见 case B
+        var hasMD = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+        var isAndroid = /Android/.test(navigator.userAgent);
+        var isIOS = /iPhone|iPad/.test(navigator.userAgent);
         
-        // 诊断信息
-        var diag = [];
-        diag.push('display-mode: ' + (window.matchMedia('(display-mode: standalone)').matches ? 'standalone(PWA)' : 'browser'));
-        diag.push('standalone iOS: ' + !!window.navigator.standalone);
-        diag.push('mediaDevices API: ' + (hasMediaDevices ? '✅ 可用' : '❌ 不可用'));
-        diag.push('file input: PWA下被禁用(case B确认)');
+        var btn = document.getElementById('btnMediaCamera');
+        var lblC = document.getElementById('lblCamV3');
+        var lblG = document.getElementById('lblGalV3');
         
-        var diagEl = document.getElementById('ingrRecDiagnose');
-        if (diagEl) {
-            diagEl.style.display = 'block';
-            diagEl.innerHTML = diag.join('<br>');
-            // 3秒后自动隐藏
-            setTimeout(function(){ diagEl.style.display = 'none'; }, 5000);
-        }
-        
-        // 根据环境显示合适的入口
-        var btnCam = document.getElementById('btnMediaCamera');
-        var lblCam = document.getElementById('lblCamV3');
-        var lblGal = document.getElementById('lblGalV3');
-        
-        if (isPWA && hasMediaDevices) {
-            // PWA standalone + MediaDevices OK → 只显示 MediaDevices 按钮
-            if (btnCam) btnCam.style.display = 'block';
-            if (lblCam) lblCam.style.display = 'none';
-            if (lblGal) lblGal.style.display = 'none';
+        if (isPWA && hasMD) {
+            if (btn) btn.style.display = 'block';
+            // PWA 模式：预检测相机权限
+            if (navigator.permissions && navigator.permissions.query) {
+                navigator.permissions.query({ name: 'camera' }).then(function(p) {
+                    if (p.state === 'denied') {
+                        // 延迟弹窗，等首页加载完
+                        setTimeout(function(){ showPermFixModal(isAndroid, isIOS); }, 3000);
+                    }
+                });
+            }
         } else {
-            // 浏览器环境 → 隐藏 MediaDevices，显示传统 input
-            if (btnCam) btnCam.style.display = 'none';
-            if (lblCam) lblCam.style.display = 'block';
-            if (lblGal) lblGal.style.display = 'block';
+            if (btn) btn.style.display = 'none';
+            if (lblC) lblC.style.display = 'block';
+            if (lblG) lblG.style.display = 'block';
         }
         
-        // v3 input change 监听
         ['ingrRecCameraInput_v3','ingrRecGalleryInput_v3'].forEach(function(id){
             var el = document.getElementById(id);
             if (!el) return;
@@ -6333,107 +6321,91 @@ async function _submitFeedback() {
         });
     })();
     
-    // V740d5oD: MediaDevices API 核心函数（V740d5oE 升级版：精准错误诊断 + 权限预查询）
-    var _mediaStream = null;
+    // V740d5oG: 自定义权限修复弹窗（替代 alert，有一键跳转按钮）
+    function showPermFixModal(isAndroid, isIOS) {
+        var dlg = document.createElement('div');
+        dlg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;';
+        var box = document.createElement('div');
+        box.style.cssText = 'background:#fff;border-radius:14px;padding:20px;max-width:320px;width:100%;font-size:14px;color:#374151;line-height:1.7;';
+        var html = '<div style="font-size:16px;font-weight:700;color:#EA580C;margin-bottom:10px;">📷 相机权限需要开启</div>';
+        html += '<div style="margin-bottom:14px;">检测到相机权限被拒绝，请按以下步骤修复：</div>';
+        if (isAndroid) {
+            // Android: 一键跳 Chrome 设置
+            html += '<div style="margin-bottom:10px;padding:10px;background:#FEF3C7;border-radius:8px;">';
+            html += '<b>方法 1（推荐）：</b>';
+            html += '<div style="margin:6px 0;">点下面按钮 → Chrome 设置里找到 jiayaoji.cn → 把相机改为「允许」</div>';
+            html += '<a href="intent://settings/content/camera?search=jiayaoji.cn#Intent;scheme=chrome;package=com.android.chrome;end" ';
+            html += 'style="display:block;padding:10px;background:#F97316;color:#fff;text-decoration:none;border-radius:8px;text-align:center;font-weight:600;margin-top:6px;">🚀 一键打开 Chrome 相机设置</a>';
+            html += '</div>';
+            html += '<div style="margin-bottom:14px;font-size:12px;color:#6B7280;">';
+            html += '<b>方法 2（手动）：</b>';
+            html += '<br>① 卸载「家肴记」PWA';
+            html += '<br>② Chrome 设置 → 网站设置 → 相机';
+            html += '<br>③ jiayaoji.cn → 允许';
+            html += '<br>④ 重新访问 → 添加到主屏幕';
+            html += '</div>';
+        } else if (isIOS) {
+            html += '<div style="margin-bottom:14px;padding:10px;background:#FEF3C7;border-radius:8px;font-size:13px;">';
+            html += '<b>iOS Safari 修复步骤：</b>';
+            html += '<br>① 卸载「家肴记」';
+            html += '<br>② 打开设置 → Safari → 相机';
+            html += '<br>③ 允许相机权限';
+            html += '<br>④ Safari 访问 jiayaoji.cn → 相机弹窗点允许';
+            html += '<br>⑤ 添加到主屏幕';
+            html += '</div>';
+        }
+        html += '<div style="margin-bottom:14px;font-size:12px;color:#6B7280;">';
+        html += '<b>临时方案：</b>直接用浏览器打开 jiayaoji.cn，拍照/相册完全正常';
+        html += '</div>';
+        html += '<button onclick="document.body.removeChild(document.getElementById(\'__permFix\'))" style="width:100%;padding:10px;background:#F3F4F6;border:none;border-radius:8px;font-size:14px;font-weight:600;color:#374151;cursor:pointer;">知道了</button>';
+        box.innerHTML = html;
+        dlg.id = '__permFix';
+        dlg.onclick = function(e){ if(e.target === dlg) document.body.removeChild(dlg); };
+        dlg.appendChild(box);
+        document.body.appendChild(dlg);
+    }
+    
+    // V740d5oG: MediaDevices（PWA 拍照）
+    var _stream = null;
     function startMediaDevicesCamera() {
-        var diagEl = document.getElementById('ingrRecDiagnose');
-        if (diagEl) { diagEl.style.display = 'block'; setTimeout(function(){ diagEl.style.display='none'; }, 8000); }
-        
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            showToast('❌ 此设备浏览器不支持相机 API');
+        if (!navigator.mediaDevices?.getUserMedia) {
+            showToast('❌ 此设备不支持相机');
             return;
         }
-        
-        // 先查权限状态
-        if (navigator.permissions && navigator.permissions.query) {
-            navigator.permissions.query({ name: 'camera' }).then(function(perm) {
-                showToast('相机权限状态: ' + perm.state + '，请求中…');
-                if (perm.state === 'denied') {
-                    showPermissionHelp('denied');
-                    return;
-                }
-                _doRequestCamera();
-            }).catch(function(){
-                _doRequestCamera(); // 某些浏览器不支持 permissions.query，直接请求
-            });
-        } else {
-            _doRequestCamera();
-        }
-    }
-    function _doRequestCamera() {
-        showToast('📷 正在请求相机权限，请允许…');
-        var wrap = document.getElementById('mediaCameraWrap');
-        var video = document.getElementById('mediaCameraVideo');
-        wrap.style.display = 'block';
-        
+        showToast('📷 请求相机权限…');
         navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
-            .then(function(stream) {
-                _mediaStream = stream;
-                video.srcObject = stream;
-                video.play();
-                showToast('✅ 相机已开启，对准食材后点「📸 拍这一张」');
+            .then(function(s) {
+                _stream = s;
+                var v = document.getElementById('mediaCameraVideo');
+                document.getElementById('mediaCameraWrap').style.display = 'block';
+                v.srcObject = s; v.play();
+                showToast('✅ 相机已开启');
             })
             .catch(function(err) {
-                console.error('getUserMedia FULL error:', err.name, err.message, err);
-                wrap.style.display = 'none';
-                showPermissionHelp(err.name, err.message);
+                console.error('getUserMedia:', err.name);
+                if (err.name === 'NotAllowedError') {
+                    document.body.removeChild(document.getElementById('__permFix')); // 避免重复
+                    showPermFixModal(/Android/.test(navigator.userAgent), /iPhone|iPad/.test(navigator.userAgent));
+                } else {
+                    alert('❌ 相机错误: ' + err.name);
+                }
             });
     }
-    function showPermissionHelp(errName, errMsg) {
-        var msg = '';
-        switch(errName) {
-            case 'NotAllowedError':
-                msg = '相机权限被拒绝！';
-                // 用 alert 给详细指引（toast 不够长）
-                alert('📷 相机无法打开\n\n' +
-                      '原因: 权限被拒绝 (NotAllowedError)\n\n' +
-                      '解决方法:\n' +
-                      '1. 在手机上卸载「家肴记」PWA\n' +
-                      '2. 打开 Chrome → 设置 → 网站设置 → 相机\n' +
-                      '   找到 jiayaoji.cn → 允许相机权限\n' +
-                      '3. 重新访问 jiayaoji.cn → 添加到主屏幕\n\n' +
-                      '或者：先用 Chrome 浏览器打开 jiayaoji.cn（不用 PWA），\n' +
-                      '浏览器模式下拍照/相册完全正常');
-                break;
-            case 'NotFoundError':
-                msg = '❌ 未找到相机设备';
-                break;
-            case 'NotReadableError':
-                msg = '❌ 相机被其他应用占用，请关闭其他相机APP后重试';
-                break;
-            case 'OverconstrainedError':
-                msg = '❌ 找不到合适的摄像头参数';
-                break;
-            case 'SecurityError':
-                msg = '❌ 安全错误(可能不是HTTPS)：' + (errMsg||'');
-                break;
-            default:
-                msg = '❌ 相机错误: ' + errName + ' ' + (errMsg||'');
-        }
-        showToast(msg);
-    }
     function stopMediaCamera() {
-        if (_mediaStream) {
-            _mediaStream.getTracks().forEach(function(t){ t.stop(); });
-            _mediaStream = null;
-        }
+        if (_stream) { _stream.getTracks().forEach(function(t){ t.stop(); }); _stream = null; }
         document.getElementById('mediaCameraWrap').style.display = 'none';
     }
     function captureMediaFrame() {
-        var video = document.getElementById('mediaCameraVideo');
-        if (!video || !video.videoWidth) { showToast('❌ 相机还没就绪'); return; }
-        
-        var canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        var ctx = canvas.getContext('2d');
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        
-        canvas.toBlob(function(blob) {
-            if (!blob) { showToast('❌ 截图失败'); return; }
+        var v = document.getElementById('mediaCameraVideo');
+        if (!v || !v.videoWidth) { showToast('❌ 相机还没就绪'); return; }
+        var c = document.createElement('canvas');
+        c.width = v.videoWidth; c.height = v.videoHeight;
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob(function(b) {
+            if (!b) { showToast('❌ 截图失败'); return; }
             stopMediaCamera();
             showToast('📸 拍照成功，正在识别…');
-            handleIngrRecFile(blob);
+            handleIngrRecFile(b);
         }, 'image/jpeg', 0.85);
     }
     </script>
