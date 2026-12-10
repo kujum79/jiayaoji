@@ -6238,11 +6238,28 @@ async function _submitFeedback() {
                 <span class="fi-title" style="margin-right:auto;margin-left:2px;">📷 拍照识别食材</span>
             </div>
 
-            <!-- V740d5oC 终极诊断：modal 按钮只做提示，真正的 file input 在 modal 外面可见
-                 让用户直接点 visible input → 判断 PWA 到底拦了 .click() 还是连原生点都不弹 -->
-            <div style="display:flex;gap:10px;margin-bottom:12px;">
-                <button type="button" onclick="showToast('👇 请点击右下角黄色方块选择图片');"
-                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照 / 相册</button>
+            <!-- V740d5oD 核心修复：MediaDevices API 拍照（PWA standalone 100% 支持！）
+                 case B 确认：PWA standalone 彻底禁用了 <input type="file">
+                 → 用 navigator.mediaDevices.getUserMedia 开相机 + canvas 截帧
+                 → 相册：PWA 下也被禁用 → 用 input 在浏览器环境兜底 -->
+            <!-- 诊断条（页面加载后立即显示环境信息） -->
+            <div id="ingrRecDiagnose" style="display:none;margin-bottom:10px;padding:8px 10px;background:#FEF9C3;border:1px solid #FDE68A;border-radius:8px;font-size:12px;color:#854D0E;line-height:1.5;"></div>
+            
+            <!-- 三入口：MediaDevices 拍照（PWA兼容）| 浏览器拍照（input）| 相册（input） -->
+            <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+                <button type="button" onclick="startMediaDevicesCamera()" id="btnMediaCamera"
+                        style="flex:1;min-width:120px;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 直接拍照</button>
+                <!-- 这两个用 input type=file，只在非 PWA 环境显示 -->
+                <label for="ingrRecCameraInput_v3" id="lblCamV3" style="display:none;flex:1;min-width:120px;padding:11px;background:#F97316;color:#fff;border-radius:10px;font-size:14px;font-weight:600;text-align:center;cursor:pointer;line-height:1.4;">📷 拍照</label>
+                <label for="ingrRecGalleryInput_v3" id="lblGalV3" style="display:none;flex:1;min-width:120px;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;text-align:center;cursor:pointer;line-height:1.4;">🖼️ 相册</label>
+            </div>
+            <!-- MediaDevices 相机预览区 -->
+            <div id="mediaCameraWrap" style="display:none;margin-bottom:12px;position:relative;">
+                <video id="mediaCameraVideo" autoplay playsinline muted style="width:100%;max-height:260px;background:#000;border-radius:10px;"></video>
+                <div style="display:flex;gap:8px;margin-top:8px;">
+                    <button type="button" onclick="captureMediaFrame()" style="flex:2;padding:12px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;">📸 拍这一张</button>
+                    <button type="button" onclick="stopMediaCamera()" style="flex:1;padding:12px;background:#6B7280;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;">取消</button>
+                </div>
             </div>
 
             <!-- 缩略图 + 状态 -->
@@ -6266,14 +6283,116 @@ async function _submitFeedback() {
             </div>
         </div>
     </div>
-    <!-- V740d5oC 终极诊断：完全可见的 file input（右下角黄色大按钮），用户直接点它 -->
-    <input type="file" id="ingrRecInput_v2" accept="image/*" multiple
-           onchange="if(this.files&&this.files[0]){showToast('✅ 选到了 '+this.files.length+' 个文件!');handleIngrRecFile(this.files[0]);this.value='';}"
-           style="position:fixed;bottom:80px;right:20px;width:80px;height:80px;opacity:0.8;z-index:99999;pointer-events:auto;border:3px dashed #EA580C;background:#FEF08A;color:#92400E;font-size:11px;font-weight:700;cursor:pointer;border-radius:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 16px rgba(234,88,12,.4);">
-    <!-- 可见提示文字覆盖层 -->
-    <div style="position:fixed;bottom:80px;right:20px;width:80px;height:80px;z-index:99998;pointer-events:none;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;color:#92400E;line-height:1.2;">
-        点这里<br>选图
-    </div>
+    <!-- V740d5oD: 隐藏 v3 input（仅在浏览器环境被 label 引用，PWA standalone 用 MediaDevices 替代） -->
+    <input type="file" id="ingrRecCameraInput_v3" accept="image/*" capture="environment" style="display:none;">
+    <input type="file" id="ingrRecGalleryInput_v3" accept="image/*" style="display:none;">
+    <script>
+    // V740d5oD: PWA 环境检测 + 自动选择拍照方案
+    (function(){
+        // 判断是否在 PWA standalone 模式
+        var isPWA = !!(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone);
+        var hasMediaDevices = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+        var hasFileInput = true; // 我们知道 PWA 下不工作，见 case B
+        
+        // 诊断信息
+        var diag = [];
+        diag.push('display-mode: ' + (window.matchMedia('(display-mode: standalone)').matches ? 'standalone(PWA)' : 'browser'));
+        diag.push('standalone iOS: ' + !!window.navigator.standalone);
+        diag.push('mediaDevices API: ' + (hasMediaDevices ? '✅ 可用' : '❌ 不可用'));
+        diag.push('file input: PWA下被禁用(case B确认)');
+        
+        var diagEl = document.getElementById('ingrRecDiagnose');
+        if (diagEl) {
+            diagEl.style.display = 'block';
+            diagEl.innerHTML = diag.join('<br>');
+            // 3秒后自动隐藏
+            setTimeout(function(){ diagEl.style.display = 'none'; }, 5000);
+        }
+        
+        // 根据环境显示合适的入口
+        var btnCam = document.getElementById('btnMediaCamera');
+        var lblCam = document.getElementById('lblCamV3');
+        var lblGal = document.getElementById('lblGalV3');
+        
+        if (isPWA && hasMediaDevices) {
+            // PWA standalone + MediaDevices OK → 只显示 MediaDevices 按钮
+            if (btnCam) btnCam.style.display = 'block';
+            if (lblCam) lblCam.style.display = 'none';
+            if (lblGal) lblGal.style.display = 'none';
+        } else {
+            // 浏览器环境 → 隐藏 MediaDevices，显示传统 input
+            if (btnCam) btnCam.style.display = 'none';
+            if (lblCam) lblCam.style.display = 'block';
+            if (lblGal) lblGal.style.display = 'block';
+        }
+        
+        // v3 input change 监听
+        ['ingrRecCameraInput_v3','ingrRecGalleryInput_v3'].forEach(function(id){
+            var el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener('change', function(){
+                if (this.files && this.files[0]) {
+                    handleIngrRecFile(this.files[0]);
+                    this.value = '';
+                }
+            });
+        });
+    })();
+    
+    // V740d5oD: MediaDevices API 核心函数
+    var _mediaStream = null;
+    function startMediaDevicesCamera() {
+        var diagEl = document.getElementById('ingrRecDiagnose');
+        if (diagEl) { diagEl.style.display = 'block'; setTimeout(function(){ diagEl.style.display='none'; }, 5000); }
+        
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showToast('❌ 此设备不支持 MediaDevices API');
+            return;
+        }
+        
+        showToast('📷 正在请求相机权限…');
+        var wrap = document.getElementById('mediaCameraWrap');
+        var video = document.getElementById('mediaCameraVideo');
+        wrap.style.display = 'block';
+        
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+            .then(function(stream) {
+                _mediaStream = stream;
+                video.srcObject = stream;
+                video.play();
+                showToast('✅ 相机已开启，对准食材后点「拍这一张」');
+            })
+            .catch(function(err) {
+                console.error('getUserMedia failed:', err);
+                showToast('❌ 相机权限被拒或设备不可用 (' + err.name + ')');
+                wrap.style.display = 'none';
+            });
+    }
+    function stopMediaCamera() {
+        if (_mediaStream) {
+            _mediaStream.getTracks().forEach(function(t){ t.stop(); });
+            _mediaStream = null;
+        }
+        document.getElementById('mediaCameraWrap').style.display = 'none';
+    }
+    function captureMediaFrame() {
+        var video = document.getElementById('mediaCameraVideo');
+        if (!video || !video.videoWidth) { showToast('❌ 相机还没就绪'); return; }
+        
+        var canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        var ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        
+        canvas.toBlob(function(blob) {
+            if (!blob) { showToast('❌ 截图失败'); return; }
+            stopMediaCamera();
+            showToast('📸 拍照成功，正在识别…');
+            handleIngrRecFile(blob);
+        }, 'image/jpeg', 0.85);
+    }
+    </script>
 
     <!-- 冰箱：编辑食材模态框 -->
     <div class="fridge-modal" id="editFridgeModal">
