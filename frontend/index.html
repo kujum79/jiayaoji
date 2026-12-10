@@ -6238,25 +6238,14 @@ async function _submitFeedback() {
                 <span class="fi-title" style="margin-right:auto;margin-left:2px;">📷 拍照识别食材</span>
             </div>
 
-            <!-- V740d5o9 终极最简：input type=file 直接当按钮
-                 - 原生 input，无包裹，无 opacity，无 display:none
-                 - 用户点的就是 file input，浏览器/PWA/微信 100% 会弹出相机/相册
-                 - 加 onclick 可见 toast 调试：如果 toast 出现但没弹相机 → 说明 click 触发了但 picker 没起
-                   如果 toast 都没出现 → 说明 click 被拦截了 -->
-            <div style="display:flex;gap:10px;margin-bottom:12px;position:relative;">
-                <div style="flex:1;position:relative;">
-                    <!-- input 是透明覆盖层，下面可见的是 label 文字 -->
-                    <div style="padding:11px 0;background:#F97316;color:#fff;border-radius:10px;font-size:14px;font-weight:600;text-align:center;line-height:1.4;">📷 拍照</div>
-                    <input type="file" id="ingrRecCameraInput" accept="image/*" capture="environment"
-                           onclick="showToast('📷 click 已触发，等待系统相机调起…');"
-                           style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0.001;cursor:pointer;">
-                </div>
-                <div style="flex:1;position:relative;">
-                    <div style="padding:11px 0;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;text-align:center;line-height:1.4;">🖼️ 从相册选择</div>
-                    <input type="file" id="ingrRecGalleryInput" accept="image/*"
-                           onclick="showToast('🖼️ click 已触发，等待系统相册调起…');"
-                           style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0.001;cursor:pointer;">
-                </div>
+            <!-- V740d5oA 根治方案：modal 里只保留可见按钮，file input 放 body 底部
+                 根因：PWA standalone 下，display:flex/overflow-y:auto 的 modal 内部 input 不触发 file picker
+                 方案：按钮调 body 底部的 fixed input.click()，input 完全不参与 modal 布局 -->
+            <div style="display:flex;gap:10px;margin-bottom:12px;">
+                <button type="button" onclick="document.getElementById('ingrRecCameraInput_v2').click()"
+                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照</button>
+                <button type="button" onclick="document.getElementById('ingrRecGalleryInput_v2').click()"
+                        style="flex:1;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">🖼️ 从相册选择</button>
             </div>
 
             <!-- 缩略图 + 状态 -->
@@ -6280,7 +6269,26 @@ async function _submitFeedback() {
             </div>
         </div>
     </div>
-    <!-- V740d5o7: 拍照/相册 input 已内联到弹窗的 label 里，旧的 body 底部隐藏 input 已删除 -->
+    <!-- V740d5oA: 全新的 body 底部 file input，用新 id，位置 fixed 顶层，不参与任何 modal 布局 -->
+    <input type="file" id="ingrRecCameraInput_v2" accept="image/*" capture="environment"
+           style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.5;z-index:9999;pointer-events:auto;">
+    <input type="file" id="ingrRecGalleryInput_v2" accept="image/*"
+           style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.5;z-index:9999;pointer-events:auto;">
+    <script>
+        // V740d5oA: 给新 v2 input 绑定 change 事件（替代旧 IIFE，直接绑新 id）
+        (function(){
+            function bindV2(id){
+                var el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener('change', function(){
+                    if (this.files && this.files[0]) handleIngrRecFile(this.files[0]);
+                    this.value = '';
+                });
+            }
+            bindV2('ingrRecCameraInput_v2');
+            bindV2('ingrRecGalleryInput_v2');
+        })();
+    </script>
 
     <!-- 冰箱：编辑食材模态框 -->
     <div class="fridge-modal" id="editFridgeModal">
