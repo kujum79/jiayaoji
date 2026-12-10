@@ -4333,9 +4333,10 @@ async def parse_link(req: ParseLinkRequest):
 
 
 # ========== 拍照识别食材（视觉多模态） ==========
-# V710bw-fix3: 原硬编码 qwen-vl-plus 已被阿里云下架（404 Model not exist），
-# 改用 agnes-3.0-flash（免费、多模态 image_url 支持实测 OK）。
-# 仍保留 dashscope 作为第二兜底（如用户开通权限）。
+# V710bw-fix3 后续：原硬编码 Agnes（apihub.agnes-ai.com）生产服务器经常连不上（curl 返回 000），
+# 改为走 route_vision 通用路由——自动按优先级降级：agnes(99)→dashscope qwen-vl-plus(9)。
+# DashScope 网络稳定（dashscope.aliyuncs.com 从生产服务器可达）。
+# 以下三行保留占位，不再硬编码使用：
 VISION_API_URL = "https://apihub.agnes-ai.com/v1/chat/completions"
 VISION_MODEL = "agnes-3.0-flash"
 VISION_API_KEY = os.getenv("AGNES_API_KEY", "") or os.getenv("DASHSCOPE_API_KEY", "") or os.getenv("ALIYUN_API_KEY", "")
@@ -4381,40 +4382,24 @@ async def recognize_ingredients(file: UploadFile = File(...)):
     image_b64 = base64.b64encode(image_data).decode("utf-8")
     data_url = f"data:{mime};base64,{image_b64}"
 
-    if not VISION_API_KEY:
-        raise HTTPException(status_code=503, detail="视觉识别服务未配置，请联系管理员")
-    headers = {
-        "Authorization": f"Bearer {VISION_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    payload = {
-        "model": VISION_MODEL,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": data_url}},
-                    {"type": "text", "text": _INGREDIENT_VL_PROMPT},
-                ],
-            }
-        ],
-        "temperature": 0.1,
-        "reasoning_effort": "low",  # V710bw-fix3: agnes 推理模型必须压制思维链，否则会耗尽 max_tokens
-    }
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image_url", "image_url": {"url": data_url}},
+                {"type": "text", "text": _INGREDIENT_VL_PROMPT},
+            ],
+        }
+    ]
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(VISION_API_URL, headers=headers, json=payload)
-            response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(status_code=502, detail=f"视觉识别服务错误：{exc.response.text[:300]}") from exc
-    except httpx.RequestError as exc:
-        raise HTTPException(status_code=502, detail=f"无法连接视觉识别服务：{str(exc)}") from exc
-
-    try:
-        data = response.json()
-        content = data["choices"][0]["message"]["content"]
-    except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
-        raise HTTPException(status_code=502, detail="视觉识别服务返回格式异常") from exc
+        # V740d5o4: 走 route_vision 通用路由，自动降级——agnes 连不上时会尝试 dashscope qwen-vl-plus
+        content, _provider = await route_vision(messages, max_tokens=1500, timeout=60.0, task_type="recognize_ingredients")
+    except Exception as exc:
+        # route_vision 失败会抛 RuntimeError："所有视觉模型服务商均调用失败 -> ..."
+        msg = str(exc)
+        if "connection" in msg.lower() or "RequestError" in msg or "connect" in msg.lower():
+            raise HTTPException(status_code=502, detail=f"无法连接视觉识别服务：{msg}") from exc
+        raise HTTPException(status_code=502, detail=f"视觉识别服务错误：{msg}") from exc
 
     # 容错提取 JSON（模型可能带 ```json 代码块）
     try:
