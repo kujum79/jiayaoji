@@ -6238,14 +6238,15 @@ async function _submitFeedback() {
                 <span class="fi-title" style="margin-right:auto;margin-left:2px;">📷 拍照识别食材</span>
             </div>
 
-            <!-- V740d5oF 最终版：根据环境自动选入口
-                 - 浏览器：📷 拍照 + 🖼️ 相册（label[for=] + input type=file，原生支持）
-                 - PWA standalone：📷 直接拍照（MediaDevices API，PWA 下 file input 被禁用）-->
+            <!-- V740d5oH 统一UI：浏览器和PWA都显示「📷拍照」+「🖼️从相册」
+                 内部按环境走不同技术实现（label[for=] vs MediaDevices）-->
             <div style="display:flex;gap:10px;margin-bottom:12px;">
-                <button type="button" onclick="startMediaDevicesCamera()" id="btnMediaCamera"
-                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 直接拍照</button>
-                <label for="ingrRecCameraInput_v3" id="lblCamV3" style="display:none;flex:1;padding:11px;background:#F97316;color:#fff;border-radius:10px;font-size:14px;font-weight:600;text-align:center;cursor:pointer;line-height:1.4;">📷 拍照</label>
-                <label for="ingrRecGalleryInput_v3" id="lblGalV3" style="display:none;flex:1;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;text-align:center;cursor:pointer;line-height:1.4;">🖼️ 从相册</label>
+                <!-- 拍照按钮：浏览器用 label+input，PWA 用 MediaDevices API，JS 初始化时自动设置 onclick -->
+                <button type="button" id="btnTakePhoto"
+                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照</button>
+                <!-- 相册按钮：浏览器用 label+input，PWA 显示引导弹窗（相册在 PWA 下被禁是硬伤）-->
+                <button type="button" id="btnPickAlbum"
+                        style="flex:1;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">🖼️ 从相册</button>
             </div>
             <!-- MediaDevices 相机预览区 -->
             <div id="mediaCameraWrap" style="display:none;margin-bottom:12px;position:relative;">
@@ -6281,34 +6282,35 @@ async function _submitFeedback() {
     <input type="file" id="ingrRecCameraInput_v3" accept="image/*" capture="environment" style="display:none;">
     <input type="file" id="ingrRecGalleryInput_v3" accept="image/*" style="display:none;">
     <script>
-    // V740d5oG: PWA 环境检测 + 权限预检测 + 一键跳设置
+    // V740d5oH: 统一UI的环境检测——给两个按钮动态绑正确的 onclick
     (function(){
         var isPWA = !!(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone);
         var hasMD = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
         var isAndroid = /Android/.test(navigator.userAgent);
-        var isIOS = /iPhone|iPad/.test(navigator.userAgent);
         
-        var btn = document.getElementById('btnMediaCamera');
-        var lblC = document.getElementById('lblCamV3');
-        var lblG = document.getElementById('lblGalV3');
+        var btnPhoto = document.getElementById('btnTakePhoto');
+        var btnAlbum = document.getElementById('btnPickAlbum');
         
         if (isPWA && hasMD) {
-            if (btn) btn.style.display = 'block';
-            // PWA 模式：预检测相机权限
-            if (navigator.permissions && navigator.permissions.query) {
+            // PWA standalone:
+            //   拍照 → MediaDevices API（唯一能开相机的方式）
+            //   相册 → PWA 硬伤 (file input 被禁)，引导用浏览器模式
+            if (btnPhoto) btnPhoto.onclick = function() { startMediaDevicesCamera(); };
+            if (btnAlbum) btnAlbum.onclick = function() { showPermFixModal(isAndroid, /iPhone|iPad/.test(navigator.userAgent)); };
+            
+            // 预检测相机权限，denied 就延迟弹引导
+            if (navigator.permissions?.query) {
                 navigator.permissions.query({ name: 'camera' }).then(function(p) {
-                    if (p.state === 'denied') {
-                        // 延迟弹窗，等首页加载完
-                        setTimeout(function(){ showPermFixModal(isAndroid, isIOS); }, 3000);
-                    }
+                    if (p.state === 'denied') setTimeout(function(){ showPermFixModal(isAndroid, /iPhone|iPad/.test(navigator.userAgent)); }, 3000);
                 });
             }
         } else {
-            if (btn) btn.style.display = 'none';
-            if (lblC) lblC.style.display = 'block';
-            if (lblG) lblG.style.display = 'block';
+            // 浏览器: 两个按钮都走 input type=file（label[for=] 方式，PWA 外全兼容）
+            if (btnPhoto) btnPhoto.onclick = function() { document.getElementById('ingrRecCameraInput_v3').click(); };
+            if (btnAlbum) btnAlbum.onclick = function() { document.getElementById('ingrRecGalleryInput_v3').click(); };
         }
         
+        // v3 input change 监听
         ['ingrRecCameraInput_v3','ingrRecGalleryInput_v3'].forEach(function(id){
             var el = document.getElementById(id);
             if (!el) return;
