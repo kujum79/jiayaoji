@@ -6238,14 +6238,10 @@ async function _submitFeedback() {
                 <span class="fi-title" style="margin-right:auto;margin-left:2px;">📷 拍照识别食材</span>
             </div>
 
-            <!-- V740d5oA 根治方案：modal 里只保留可见按钮，file input 放 body 底部
-                 根因：PWA standalone 下，display:flex/overflow-y:auto 的 modal 内部 input 不触发 file picker
-                 方案：按钮调 body 底部的 fixed input.click()，input 完全不参与 modal 布局 -->
+            <!-- V740d5oB 双保险：完整 toast 调试 + 去掉 capture 属性（怀疑 PWA 下 capture 直接走 MediaDevices 失败吞掉 picker） -->
             <div style="display:flex;gap:10px;margin-bottom:12px;">
-                <button type="button" onclick="document.getElementById('ingrRecCameraInput_v2').click()"
-                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照</button>
-                <button type="button" onclick="document.getElementById('ingrRecGalleryInput_v2').click()"
-                        style="flex:1;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">🖼️ 从相册选择</button>
+                <button type="button" onclick="showToast('📷 按钮点击!'); var e=document.getElementById('ingrRecInput_v2'); showToast('调 .click()...'); try{e.click(); showToast('.click()已调起!');}catch(ex){showToast('ERR:'+ex.message);}"
+                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照 / 相册</button>
             </div>
 
             <!-- 缩略图 + 状态 -->
@@ -6269,24 +6265,23 @@ async function _submitFeedback() {
             </div>
         </div>
     </div>
-    <!-- V740d5oA: 全新的 body 底部 file input，用新 id，位置 fixed 顶层，不参与任何 modal 布局 -->
-    <input type="file" id="ingrRecCameraInput_v2" accept="image/*" capture="environment"
-           style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.5;z-index:9999;pointer-events:auto;">
-    <input type="file" id="ingrRecGalleryInput_v2" accept="image/*"
-           style="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.5;z-index:9999;pointer-events:auto;">
+    <!-- V740d5oB: 单个无 capture 属性的 file input（PWA standalone 下 capture 可能直接走 MediaDevices 失败吞掉 picker）
+         做成可见的 50x50px 在右下角（z-index 9999），确保不是 1x1 像素被 PWA 当成"不可交互元素" -->
+    <input type="file" id="ingrRecInput_v2" accept="image/*" multiple
+           style="position:fixed;bottom:10px;right:10px;width:50px;height:50px;opacity:0.01;z-index:9999;pointer-events:auto;border:none;background:red;">
     <script>
-        // V740d5oA: 给新 v2 input 绑定 change 事件（替代旧 IIFE，直接绑新 id）
+        // V740d5oB: 绑定 change 事件到新 input
         (function(){
-            function bindV2(id){
-                var el = document.getElementById(id);
-                if (!el) return;
-                el.addEventListener('change', function(){
-                    if (this.files && this.files[0]) handleIngrRecFile(this.files[0]);
+            var el = document.getElementById('ingrRecInput_v2');
+            if (!el) { showToast('ERR: v2 input not found!'); return; }
+            showToast('✅ v2 input ready: ' + el.id);
+            el.addEventListener('change', function(){
+                showToast('✅ change 事件触发! files=' + (this.files ? this.files.length : 0));
+                if (this.files && this.files[0]) {
+                    handleIngrRecFile(this.files[0]);
                     this.value = '';
-                });
-            }
-            bindV2('ingrRecCameraInput_v2');
-            bindV2('ingrRecGalleryInput_v2');
+                }
+            });
         })();
     </script>
 
