@@ -6238,9 +6238,10 @@ async function _submitFeedback() {
                 <span class="fi-title" style="margin-right:auto;margin-left:2px;">📷 拍照识别食材</span>
             </div>
 
-            <!-- V740d5oB 双保险：完整 toast 调试 + 去掉 capture 属性（怀疑 PWA 下 capture 直接走 MediaDevices 失败吞掉 picker） -->
+            <!-- V740d5oC 终极诊断：modal 按钮只做提示，真正的 file input 在 modal 外面可见
+                 让用户直接点 visible input → 判断 PWA 到底拦了 .click() 还是连原生点都不弹 -->
             <div style="display:flex;gap:10px;margin-bottom:12px;">
-                <button type="button" onclick="showToast('📷 按钮点击!'); var e=document.getElementById('ingrRecInput_v2'); showToast('调 .click()...'); try{e.click(); showToast('.click()已调起!');}catch(ex){showToast('ERR:'+ex.message);}"
+                <button type="button" onclick="showToast('👇 请点击右下角黄色方块选择图片');"
                         style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照 / 相册</button>
             </div>
 
@@ -6265,25 +6266,14 @@ async function _submitFeedback() {
             </div>
         </div>
     </div>
-    <!-- V740d5oB: 单个无 capture 属性的 file input（PWA standalone 下 capture 可能直接走 MediaDevices 失败吞掉 picker）
-         做成可见的 50x50px 在右下角（z-index 9999），确保不是 1x1 像素被 PWA 当成"不可交互元素" -->
+    <!-- V740d5oC 终极诊断：完全可见的 file input（右下角黄色大按钮），用户直接点它 -->
     <input type="file" id="ingrRecInput_v2" accept="image/*" multiple
-           style="position:fixed;bottom:10px;right:10px;width:50px;height:50px;opacity:0.01;z-index:9999;pointer-events:auto;border:none;background:red;">
-    <script>
-        // V740d5oB: 绑定 change 事件到新 input
-        (function(){
-            var el = document.getElementById('ingrRecInput_v2');
-            if (!el) { showToast('ERR: v2 input not found!'); return; }
-            showToast('✅ v2 input ready: ' + el.id);
-            el.addEventListener('change', function(){
-                showToast('✅ change 事件触发! files=' + (this.files ? this.files.length : 0));
-                if (this.files && this.files[0]) {
-                    handleIngrRecFile(this.files[0]);
-                    this.value = '';
-                }
-            });
-        })();
-    </script>
+           onchange="if(this.files&&this.files[0]){showToast('✅ 选到了 '+this.files.length+' 个文件!');handleIngrRecFile(this.files[0]);this.value='';}"
+           style="position:fixed;bottom:80px;right:20px;width:80px;height:80px;opacity:0.8;z-index:99999;pointer-events:auto;border:3px dashed #EA580C;background:#FEF08A;color:#92400E;font-size:11px;font-weight:700;cursor:pointer;border-radius:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 16px rgba(234,88,12,.4);">
+    <!-- 可见提示文字覆盖层 -->
+    <div style="position:fixed;bottom:80px;right:20px;width:80px;height:80px;z-index:99998;pointer-events:none;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;color:#92400E;line-height:1.2;">
+        点这里<br>选图
+    </div>
 
     <!-- 冰箱：编辑食材模态框 -->
     <div class="fridge-modal" id="editFridgeModal">
