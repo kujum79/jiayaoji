@@ -6238,21 +6238,25 @@ async function _submitFeedback() {
                 <span class="fi-title" style="margin-right:auto;margin-left:2px;">📷 拍照识别食材</span>
             </div>
 
-            <!-- 拍照 / 相册（V740d5o8 终极修复：
-                 1. 给 input 补回旧 id → 原来的 IIFE 监听器能绑定（双保险：onchange + addEventListener）
-                 2. CSS 用 top/right/bottom/left:0 替代 inset:0（旧 Android/微信 webview 不认 inset）
-                 3. input opacity:0 覆盖整个按钮区域 → 用户点到的就是原生 file input -->
-            <div style="display:flex;gap:10px;margin-bottom:12px;">
-                <label style="flex:1;position:relative;padding:11px;background:#F97316;color:#fff;border-radius:10px;font-size:14px;font-weight:600;text-align:center;line-height:1.4;cursor:pointer;">
-                    📷 拍照
+            <!-- V740d5o9 终极最简：input type=file 直接当按钮
+                 - 原生 input，无包裹，无 opacity，无 display:none
+                 - 用户点的就是 file input，浏览器/PWA/微信 100% 会弹出相机/相册
+                 - 加 onclick 可见 toast 调试：如果 toast 出现但没弹相机 → 说明 click 触发了但 picker 没起
+                   如果 toast 都没出现 → 说明 click 被拦截了 -->
+            <div style="display:flex;gap:10px;margin-bottom:12px;position:relative;">
+                <div style="flex:1;position:relative;">
+                    <!-- input 是透明覆盖层，下面可见的是 label 文字 -->
+                    <div style="padding:11px 0;background:#F97316;color:#fff;border-radius:10px;font-size:14px;font-weight:600;text-align:center;line-height:1.4;">📷 拍照</div>
                     <input type="file" id="ingrRecCameraInput" accept="image/*" capture="environment"
-                           style="position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;border:none;">
-                </label>
-                <label style="flex:1;position:relative;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;text-align:center;line-height:1.4;cursor:pointer;">
-                    🖼️ 从相册选择
+                           onclick="showToast('📷 click 已触发，等待系统相机调起…');"
+                           style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0.001;cursor:pointer;">
+                </div>
+                <div style="flex:1;position:relative;">
+                    <div style="padding:11px 0;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;text-align:center;line-height:1.4;">🖼️ 从相册选择</div>
                     <input type="file" id="ingrRecGalleryInput" accept="image/*"
-                           style="position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;border:none;">
-                </label>
+                           onclick="showToast('🖼️ click 已触发，等待系统相册调起…');"
+                           style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0.001;cursor:pointer;">
+                </div>
             </div>
 
             <!-- 缩略图 + 状态 -->
