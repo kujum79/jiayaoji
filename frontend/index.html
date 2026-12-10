@@ -6295,13 +6295,15 @@ async function _submitFeedback() {
             // PWA standalone:
             //   拍照 → MediaDevices API（唯一能开相机的方式）
             //   相册 → PWA 硬伤 (file input 被禁)，引导用浏览器模式
+            var _isAndroid = isAndroid;
+            var _isIOS = /iPhone|iPad/.test(navigator.userAgent);
             if (btnPhoto) btnPhoto.onclick = function() { startMediaDevicesCamera(); };
-            if (btnAlbum) btnAlbum.onclick = function() { showPermFixModal(isAndroid, /iPhone|iPad/.test(navigator.userAgent)); };
+            if (btnAlbum) btnAlbum.onclick = function() { showPermFixModal(_isAndroid, _isIOS, true); };
             
             // 预检测相机权限，denied 就延迟弹引导
             if (navigator.permissions?.query) {
                 navigator.permissions.query({ name: 'camera' }).then(function(p) {
-                    if (p.state === 'denied') setTimeout(function(){ showPermFixModal(isAndroid, /iPhone|iPad/.test(navigator.userAgent)); }, 3000);
+                    if (p.state === 'denied') setTimeout(function(){ showPermFixModal(_isAndroid, _isIOS, false); }, 3000);
                 });
             }
         } else {
@@ -6323,42 +6325,40 @@ async function _submitFeedback() {
         });
     })();
     
-    // V740d5oG: 自定义权限修复弹窗（替代 alert，有一键跳转按钮）
-    function showPermFixModal(isAndroid, isIOS) {
+    // V740d5oI: 权限/相册引导弹窗（以"用浏览器打开"为首要方案，最快解决）
+    function showPermFixModal(isAndroid, isIOS, forAlbum) {
         var dlg = document.createElement('div');
         dlg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;';
         var box = document.createElement('div');
         box.style.cssText = 'background:#fff;border-radius:14px;padding:20px;max-width:320px;width:100%;font-size:14px;color:#374151;line-height:1.7;';
-        var html = '<div style="font-size:16px;font-weight:700;color:#EA580C;margin-bottom:10px;">📷 相机权限需要开启</div>';
-        html += '<div style="margin-bottom:14px;">检测到相机权限被拒绝，请按以下步骤修复：</div>';
-        if (isAndroid) {
-            // Android: 一键跳 Chrome 设置
-            html += '<div style="margin-bottom:10px;padding:10px;background:#FEF3C7;border-radius:8px;">';
-            html += '<b>方法 1（推荐）：</b>';
-            html += '<div style="margin:6px 0;">点下面按钮 → Chrome 设置里找到 jiayaoji.cn → 把相机改为「允许」</div>';
+        var title = forAlbum ? '🖼️ PWA 暂不支持相册' : '📷 相机权限需要开启';
+        var html = '<div style="font-size:16px;font-weight:700;color:#EA580C;margin-bottom:10px;">' + title + '</div>';
+        
+        // 主方案：用浏览器打开（最快解决！）
+        html += '<div style="margin-bottom:12px;padding:12px;background:#FEF3C7;border-radius:8px;">';
+        html += '<div style="font-weight:600;margin-bottom:6px;">✅ 推荐方案：用浏览器打开</div>';
+        html += '<div style="font-size:12px;color:#92400E;margin-bottom:8px;">PWA 模式下相机/相册需要额外权限，浏览器模式下直接就能用</div>';
+        html += '<a href="https://jiayaoji.cn/?_from=pwa&_t=' + Date.now() + '" target="_blank" rel="noopener" ';
+        html += 'style="display:block;padding:11px;background:#F97316;color:#fff;text-decoration:none;border-radius:8px;text-align:center;font-weight:700;font-size:14px;">🚀 用浏览器打开家肴记</a>';
+        html += '</div>';
+        
+        // 次方案：修 PWA 权限（仅 Android）
+        if (isAndroid && !forAlbum) {
+            html += '<div style="margin-bottom:14px;padding:10px;background:#F3F4F6;border-radius:8px;">';
+            html += '<div style="font-weight:600;margin-bottom:6px;font-size:13px;">🛠️ 修 PWA 相机权限</div>';
             html += '<a href="intent://settings/content/camera?search=jiayaoji.cn#Intent;scheme=chrome;package=com.android.chrome;end" ';
-            html += 'style="display:block;padding:10px;background:#F97316;color:#fff;text-decoration:none;border-radius:8px;text-align:center;font-weight:600;margin-top:6px;">🚀 一键打开 Chrome 相机设置</a>';
-            html += '</div>';
-            html += '<div style="margin-bottom:14px;font-size:12px;color:#6B7280;">';
-            html += '<b>方法 2（手动）：</b>';
-            html += '<br>① 卸载「家肴记」PWA';
-            html += '<br>② Chrome 设置 → 网站设置 → 相机';
-            html += '<br>③ jiayaoji.cn → 允许';
-            html += '<br>④ 重新访问 → 添加到主屏幕';
-            html += '</div>';
-        } else if (isIOS) {
-            html += '<div style="margin-bottom:14px;padding:10px;background:#FEF3C7;border-radius:8px;font-size:13px;">';
-            html += '<b>iOS Safari 修复步骤：</b>';
-            html += '<br>① 卸载「家肴记」';
-            html += '<br>② 打开设置 → Safari → 相机';
-            html += '<br>③ 允许相机权限';
-            html += '<br>④ Safari 访问 jiayaoji.cn → 相机弹窗点允许';
-            html += '<br>⑤ 添加到主屏幕';
+            html += 'style="display:block;padding:9px;background:#fff;color:#374151;border:1px solid #D1D5DB;text-decoration:none;border-radius:6px;text-align:center;font-weight:500;font-size:13px;">一键打开 Chrome 相机设置</a>';
             html += '</div>';
         }
-        html += '<div style="margin-bottom:14px;font-size:12px;color:#6B7280;">';
-        html += '<b>临时方案：</b>直接用浏览器打开 jiayaoji.cn，拍照/相册完全正常';
-        html += '</div>';
+        if (isIOS && !forAlbum) {
+            html += '<div style="margin-bottom:14px;padding:10px;background:#F3F4F6;border-radius:8px;font-size:12px;color:#6B7280;">';
+            html += '<b>iOS Safari 修复：</b>';
+            html += '<br>① 设置 → Safari → 相机 → 允许';
+            html += '<br>② Safari 访问 jiayaoji.cn → 允许相机';
+            html += '<br>③ 添加到主屏幕';
+            html += '</div>';
+        }
+        
         html += '<button onclick="document.body.removeChild(document.getElementById(\'__permFix\'))" style="width:100%;padding:10px;background:#F3F4F6;border:none;border-radius:8px;font-size:14px;font-weight:600;color:#374151;cursor:pointer;">知道了</button>';
         box.innerHTML = html;
         dlg.id = '__permFix';
@@ -6387,7 +6387,7 @@ async function _submitFeedback() {
                 console.error('getUserMedia:', err.name);
                 if (err.name === 'NotAllowedError') {
                     document.body.removeChild(document.getElementById('__permFix')); // 避免重复
-                    showPermFixModal(/Android/.test(navigator.userAgent), /iPhone|iPad/.test(navigator.userAgent));
+                    showPermFixModal(/Android/.test(navigator.userAgent), /iPhone|iPad/.test(navigator.userAgent), false);
                 } else {
                     alert('❌ 相机错误: ' + err.name);
                 }
