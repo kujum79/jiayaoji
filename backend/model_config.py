@@ -133,7 +133,7 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "api_key": os.getenv("DASHSCOPE_API_KEY", "") or os.getenv("ALIYUN_API_KEY", ""),
         "models": {
             "text": "qwen-turbo",
-            "vision": "qwen-vl-plus",  # V131: 视觉理解兜底（宣传单OCR等图片输入任务）
+            "vision": "qwen3-vl-plus",  # V740d5o5: DashScope compatible-mode 新版视觉模型（旧 qwen-vl-plus 已被移除）
         },
         # V374: 未配置 Key 时彻底禁用——不进入路由、不发起任何请求、不再产生 AI 失败日志；
         # 配置 Key 后才自动启用，且优先级排到最后（仅作显式配置后的兜底）。
