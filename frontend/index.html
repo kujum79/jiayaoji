@@ -5050,12 +5050,18 @@ async function _submitFeedback() {
         </div>
         <!-- V740c: 极简版冰箱库存大卡——🧊 标题 + 前3食材 + 查看全部 > + 整卡可跳食材页 -->
         <div class="home-card" id="homeFridgeSimpleCard" data-flag="ENABLE_SIMPLIFIED_HOME"
-             style="margin-top:6px;padding:14px 16px;background:linear-gradient(135deg,#F0FDF4,#ECFDF5);border:1px solid #BBF7D0;border-radius:14px;cursor:pointer;"
-             onclick="document.getElementById('pageHome').classList.add('slide-up');document.querySelector('.main-app').style.display='flex';switchTab('fridge');">
+             style="margin-top:6px;padding:14px 16px;background:linear-gradient(135deg,#F0FDF4,#ECFDF5);border:1px solid #BBF7D0;border-radius:14px;cursor:pointer;">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
                 <span style="font-size:16px;font-weight:800;color:#065F46;">🧊 冰箱里有什么？</span>
+                <span onclick="event.stopPropagation();document.getElementById('pageHome').classList.add('slide-up');document.querySelector('.main-app').style.display='flex';switchTab('fridge');"
+                      style="font-size:11px;color:#16A34A;font-weight:500;margin-left:auto;cursor:pointer;">查看全部 ›</span>
+                <!-- V740d5o: 新增主入口按钮"📷 识别入库"——调起现成的识别弹窗，stopPropagation 防止冒泡跳食材页 -->
+                <button type="button" onclick="event.stopPropagation();openIngrRecognizeModal('home','homeFridgeSimple');"
+                        style="padding:6px 12px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(249,115,22,.35);white-space:nowrap;">📷 识别入库</button>
             </div>
-            <div id="homeFridgeSimpleContent" style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;"></div>
+            <div id="homeFridgeSimpleContent"
+                 onclick="event.stopPropagation();document.getElementById('pageHome').classList.add('slide-up');document.querySelector('.main-app').style.display='flex';switchTab('fridge');"
+                 style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;cursor:pointer;"></div>
         </div>
         <!-- V740c: 旧版食记卡（◀▶箭头+日期器等），极简模式隐藏 -->
         <div class="home-card" id="homeDiaryCard" data-flag="!ENABLE_SIMPLIFIED_HOME">
@@ -20515,6 +20521,13 @@ function saveFridgeItems() {
     lsSet('fridgeItems', JSON.stringify(fridgeItems));
     // V146: 行为统计层——家中食材变化后刷新饮食偏好画像
     try { buildBehaviorProfile(getFamilyId() || 'default'); } catch(e) {}
+    // V740d5o: 首页冰箱卡自动刷新（识别入库后首页立即可见新食材）
+    try {
+        var _ph = document.getElementById('pageHome');
+        if (_ph && !_ph.classList.contains('slide-up') && typeof renderHomeIngrTags === 'function') {
+            renderHomeIngrTags();
+        }
+    } catch (e) {}
 }
 
 // 计算距过期天数
@@ -30784,14 +30797,9 @@ function _applyFridgeBatch(newOnes, dupes, choices, today) {
     if (skipped.length) parts.push('跳过 ' + skipped.join('、'));
     var tip = parts.length ? ('✅ ' + parts.join('；')) : '未保存任何改动';
 
-    if (_ingrRec.source === 'home') {
-        // 首页入口：关闭添加弹窗（若有）并跳到"食材"页，让用户看到刚录入的食材
-        try { closeAddFridgeModal(); } catch (e) {}
-        try {
-            document.getElementById('pageHome').classList.add('slide-up');
-            document.querySelector('.main-app').style.display = 'flex';
-            switchTab('fridge');
-        } catch (e) {}
+    // V740d5o: 首页入口（home / homeFridgeSimple）→ 留在首页，冰箱卡由 saveFridgeItems 自动刷新
+    var _fromHome = (_ingrRec.source === 'home' || _ingrRec.source === 'homeFridgeSimple');
+    if (_fromHome) {
         showToast(tip);
     } else {
         // 从"添加食材"页进入：保留在该页，顶部展示本次拍照录入结果条
