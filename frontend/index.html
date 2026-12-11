@@ -37887,7 +37887,14 @@ function _qpRenderPlans(plans) {
 }
 
 function _qpToggleReasons(btn) {
-    var box = btn.nextElementSibling;
+    // V740e7: 之前用 nextElementSibling，但 flex 布局中间夹了 <span flex:1>
+    // 正确找法：btn.parentElement (flex 行) 的 nextElementSibling 就是 .qp-reasons div
+    var box = btn.parentElement ? btn.parentElement.nextElementSibling : btn.nextElementSibling;
+    if (!box || !box.classList || !box.classList.contains('qp-reasons')) {
+        // fallback: 在 quickPlanList 里找第一个 .qp-reasons
+        var list = document.getElementById('quickPlanList');
+        if (list) box = list.querySelector('.qp-reasons');
+    }
     if (!box) return;
     var show = box.style.display === 'none';
     box.style.display = show ? 'block' : 'none';
