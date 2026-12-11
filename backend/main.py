@@ -4520,7 +4520,14 @@ async def quick_meal_plan(req: QuickMealPlanRequest):
     ]
 
     try:
-        content = await call_ai(messages, max_tokens=1200, timeout=30.0, task_type="quick_meal_plan")
+        result = await call_ai("text", {
+            "task_type": "quick_meal_plan",
+            "messages": messages,
+            "max_tokens": 1200,
+            "temperature": 0.3,
+            "timeout": 30.0,
+        })
+        content = result["content"].strip()
     except Exception as exc:
         msg = str(exc)
         # 保底：返回空方案，前端会降级到内置模板
