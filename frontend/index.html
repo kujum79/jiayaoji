@@ -37796,21 +37796,23 @@ function _qpRenderPlans(plans) {
         return;
     }
 
-    // 合并 3 套方案的菜品（去重）+ 收集每道菜所属方案风格
-    var dishMap = {};
+    // 合并 3 套方案的菜品（去重）+ 按菜品收集理由（每道菜对应所属方案的风格+理由）
+    var dishMap = {};          // name -> {name, reasons: [{style, reason}]}
     var allUsed = [];
     var allMissing = [];
-    var reasons = [];
     plans.forEach(function(p){
         // 从方案名提取风格："方案A·快手菜" → "快手菜"
         var styleMatch = String(p.name || '').match(/·(.+)$/);
         var styleLabel = styleMatch ? styleMatch[1].trim() : '';
+        var planReason = String(p.reason || '').trim();
         (p.dishes || []).forEach(function(d){
-            if (!dishMap[d.name]) {
-                dishMap[d.name] = { name: d.name, tags: [], styles: [] };
+            var nm = String(d.name || '').trim();
+            if (!nm) return;
+            if (!dishMap[nm]) dishMap[nm] = { name: nm, reasons: [] };
+            // 每个方案给这道菜贡献一条理由
+            if (planReason || styleLabel) {
+                dishMap[nm].reasons.push({ style: styleLabel, reason: planReason });
             }
-            if (d.tag && dishMap[d.name].tags.indexOf(d.tag) < 0) dishMap[d.name].tags.push(d.tag);
-            if (styleLabel && dishMap[d.name].styles.indexOf(styleLabel) < 0) dishMap[d.name].styles.push(styleLabel);
         });
         (p.used_from_fridge || []).forEach(function(u){
             if (allUsed.indexOf(u) < 0) allUsed.push(u);
@@ -37818,22 +37820,14 @@ function _qpRenderPlans(plans) {
         (p.missing_items || []).forEach(function(m){
             if (allMissing.indexOf(m) < 0) allMissing.push(m);
         });
-        // 理由里也带上风格标签
-        if (p.reason) {
-            var reasonText = escapeHtml(p.reason);
-            if (styleLabel) reasonText = escapeHtml(styleLabel) + '，' + reasonText;
-            reasons.push({ style: escapeHtml(styleLabel), text: reasonText });
-        }
     });
     var dishes = Object.values(dishMap);
 
-    // 横排 chip 样式（节省空间）
+    // 横排 chip：只显示菜名 + 勾选框，不带风格括号
     var chipHtml = dishes.map(function(d){
-        var tagsHtml = (d.tags.length + d.styles.length) ? ' <span style="font-size:10px;color:#EA580C;">(' + escapeHtml((d.styles.concat(d.tags)).join('/')) + ')</span>' : '';
-        return '<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid #E5E7EB;border-radius:20px;background:#fff;cursor:pointer;margin:2px;font-size:13px;">'
+        return '<label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border:1px solid #E5E7EB;border-radius:16px;background:#fff;cursor:pointer;margin:2px;font-size:13px;">'
              + '<input type="checkbox" class="qp-dish-cb" value="' + escapeHtml(d.name) + '" checked style="width:14px;height:14px;accent-color:#F97316;">'
              + '<span style="font-weight:600;color:#1F2937;">' + escapeHtml(d.name) + '</span>'
-             + tagsHtml
              + '</label>';
     }).join('');
 
@@ -37848,16 +37842,30 @@ function _qpRenderPlans(plans) {
         ? '<div style="font-size:11px;color:#059669;margin-top:3px;">📦 冰箱扣：' + escapeHtml(allUsed.join(' | ')) + '</div>'
         : '';
 
+    // 理由：按菜品组织，每条 "菜名：风格，理由"
+    var reasonLines = [];
+    dishes.forEach(function(d){
+        (d.reasons || []).forEach(function(r){
+            var line = '• ' + escapeHtml(d.name);
+            if (r.style) line += '：<b>' + escapeHtml(r.style) + '</b>';
+            if (r.reason) line += '，' + escapeHtml(r.reason);
+            reasonLines.push(line);
+        });
+    });
+    // 去重（同一菜+同理由）
+    var seen = {};
+    reasonLines = reasonLines.filter(function(l){ if (seen[l]) return false; seen[l] = true; return true; });
+
     // 理由 + 一键加入同一行
     var reasonBtnHtml = '';
-    if (reasons.length) {
+    if (reasonLines.length) {
         reasonBtnHtml = '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;">'
           + '<button type="button" onclick="_qpToggleReasons(this)" style="font-size:11px;color:#9CA3AF;background:none;border:none;cursor:pointer;padding:0;">💡 推荐理由 ▼</button>'
           + '<span style="flex:1;"></span>'
           + '<button type="button" onclick="_qpApplySelected()" style="padding:6px 14px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 2px 4px rgba(249,115,22,.25);white-space:nowrap;">一键加入 +</button>'
           + '</div>'
-          + '<div class="qp-reasons" style="display:none;font-size:11px;color:#9CA3AF;margin-top:4px;padding:6px 8px;background:#F9FAFB;border-radius:8px;line-height:1.5;">'
-          + reasons.map(function(r){ return '• ' + (r.style ? '<b>' + r.style + '</b>，' : '') + r.text.replace(/^[^，]+，/, ''); }).join('<br>')
+          + '<div class="qp-reasons" style="display:none;font-size:11px;color:#6B7280;margin-top:4px;padding:8px 10px;background:#F9FAFB;border-radius:8px;line-height:1.7;">'
+          + reasonLines.join('<br>')
           + '</div>';
     } else {
         reasonBtnHtml = '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;">'
@@ -37873,7 +37881,6 @@ function _qpRenderPlans(plans) {
       +   reasonBtnHtml
       + '</div>';
 
-    // 存储合并后的数据给 _qpApplySelected 用
     _qpState.mergedDishes = dishes;
     _qpState.mergedUsed = allUsed;
     _qpState.mergedMissing = allMissing;
