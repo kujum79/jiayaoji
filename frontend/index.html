@@ -37799,105 +37799,156 @@ function _qpRenderPlans(plans) {
         listEl.innerHTML = '<div style="font-size:13px;color:#9CA3AF;text-align:center;padding:20px 0;">🤖 AI 大厨今天请假了，要不手动安排一下？</div>';
         return;
     }
-    var mealKey = _qpState.meal;
-    var html = plans.map(function(p, idx){
-        var dishesHtml = (p.dishes || []).map(function(d){
-            return '<span style="font-size:13px;color:#374151;">' + escapeHtml(d.name) + '</span>'
-                 + (d.tag ? '<span style="font-size:10px;color:#F97316;background:#FFF7ED;border-radius:4px;padding:0 4px;margin-left:2px;">' + escapeHtml(d.tag) + '</span>' : '');
-        }).join('<span style="color:#D1D5DB;margin:0 3px;">·</span>');
 
-        var usedHtml = (p.used_from_fridge && p.used_from_fridge.length)
-            ? '<div style="font-size:11px;color:#059669;margin-top:4px;">📦 冰箱扣：' + escapeHtml(p.used_from_fridge.join(' / ')) + '</div>'
-            : '';
-        var missingHtml = (p.missing_items && p.missing_items.length)
-            ? '<div style="font-size:11px;color:#D97706;margin-top:2px;">⚠️ 缺：' + escapeHtml(p.missing_items.join('、')) + '</div>'
-            : '<div style="font-size:11px;color:#10B981;margin-top:2px;">🎉 不用额外买东西</div>';
-        var reasonHtml = p.reason ? '<div style="font-size:10px;color:#9CA3AF;margin-top:4px;font-style:italic;">' + escapeHtml(p.reason) + '</div>' : '';
+    // 合并 3 套方案的菜品（去重，保留来源 tag）
+    var dishMap = {};
+    var allUsed = [];
+    var allMissing = [];
+    var reasons = [];
+    plans.forEach(function(p){
+        (p.dishes || []).forEach(function(d){
+            if (!dishMap[d.name]) {
+                dishMap[d.name] = { name: d.name, tags: [] };
+            }
+            if (d.tag && dishMap[d.name].tags.indexOf(d.tag) < 0) dishMap[d.name].tags.push(d.tag);
+        });
+        (p.used_from_fridge || []).forEach(function(u){
+            if (allUsed.indexOf(u) < 0) allUsed.push(u);
+        });
+        (p.missing_items || []).forEach(function(m){
+            if (allMissing.indexOf(m) < 0) allMissing.push(m);
+        });
+        if (p.reason) reasons.push(p.reason);
+    });
+    var dishes = Object.values(dishMap);
 
-        return ''
-          + '<div style="border:1px solid #E5E7EB;border-radius:12px;padding:10px 12px;background:#fff;">'
-          +   '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">'
-          +     '<span style="font-size:13px;font-weight:800;color:#9A3412;">📋 ' + escapeHtml(p.name) + '</span>'
-          +     '<span style="flex:1;"></span>'
-          +     '<button type="button" onclick="_qpOneClickApply(' + idx + ')" style="padding:4px 10px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;box-shadow:0 2px 4px rgba(249,115,22,.25);">一键加入 +</button>'
-          +   '</div>'
-          +   '<div style="display:flex;flex-wrap:wrap;gap:4px 2px;align-items:center;">' + dishesHtml + '</div>'
-          +   usedHtml + missingHtml + reasonHtml
-          + '</div>';
+    // 渲染
+    var checkboxHtml = dishes.map(function(d, i){
+        var tagsHtml = d.tags.map(function(t){
+            return '<span style="font-size:10px;color:#F97316;background:#FFF7ED;border-radius:4px;padding:0 4px;margin-left:3px;">' + escapeHtml(t) + '</span>';
+        }).join('');
+        return '<label style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #F3F4F6;cursor:pointer;">'
+             + '<input type="checkbox" class="qp-dish-cb" value="' + escapeHtml(d.name) + '" checked'
+             + ' style="width:20px;height:20px;accent-color:#F97316;flex-shrink:0;">'
+             + '<span style="font-size:14px;font-weight:600;color:#1F2937;flex:1;">' + escapeHtml(d.name) + '</span>'
+             + tagsHtml
+             + '</label>';
     }).join('');
-    listEl.innerHTML = html;
+
+    // 缺什么 + 冰箱扣 —— 合并一行
+    var shopHtml = '';
+    if (allMissing.length) {
+        shopHtml = '<div style="font-size:11px;color:#D97706;margin-top:8px;padding:6px 8px;background:#FFFBEB;border-radius:8px;">'
+                 + '⚠️ 需买：' + escapeHtml(allMissing.join(' | '))
+                 + '</div>';
+    } else if (allUsed.length) {
+        shopHtml = '<div style="font-size:11px;color:#10B981;margin-top:8px;padding:6px 8px;background:#ECFDF5;border-radius:8px;">🎉 冰箱够，不用额外买东西</div>';
+    }
+
+    var usedHtml = allUsed.length
+        ? '<div style="font-size:11px;color:#059669;margin-top:4px;">📦 冰箱扣：' + escapeHtml(allUsed.join(' | ')) + '</div>'
+        : '';
+
+    var reasonHtml = reasons.length
+        ? '<button type="button" onclick="_qpToggleReasons(this)" style="font-size:11px;color:#9CA3AF;background:none;border:none;cursor:pointer;padding:0;margin-top:6px;">💡 推荐理由 ▼</button>'
+          + '<div class="qp-reasons" style="display:none;font-size:11px;color:#9CA3AF;margin-top:4px;padding:6px 8px;background:#F9FAFB;border-radius:8px;line-height:1.5;">'
+          + reasons.map(function(r){ return '• ' + escapeHtml(r); }).join('<br>')
+          + '</div>'
+        : '';
+
+    listEl.innerHTML = ''
+      + '<div style="border:1px solid #E5E7EB;border-radius:12px;padding:10px 12px;background:#fff;">'
+      +   '<div style="font-size:12px;color:#6B7280;margin-bottom:6px;">勾选想吃的菜，点一键加入 ↓</div>'
+      +   checkboxHtml
+      +   usedHtml + shopHtml + reasonHtml
+      +   '<button type="button" onclick="_qpApplySelected()" style="margin-top:10px;width:100%;padding:8px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 2px 6px rgba(249,115,22,.25);">✅ 一键加入勾选项 +</button>'
+      + '</div>';
+
+    // 存储合并后的数据给 _qpApplySelected 用
+    _qpState.mergedDishes = dishes;
+    _qpState.mergedUsed = allUsed;
+    _qpState.mergedMissing = allMissing;
 }
 
-// 一键加入
-function _qpOneClickApply(idx) {
-    var plan = _qpState.plans && _qpState.plans[idx];
-    if (!plan) return;
+function _qpToggleReasons(btn) {
+    var box = btn.nextElementSibling;
+    if (!box) return;
+    var show = box.style.display === 'none';
+    box.style.display = show ? 'block' : 'none';
+    btn.innerHTML = show ? '💡 推荐理由 ▲' : '💡 推荐理由 ▼';
+}
+
+// 一键加入勾选的菜品
+function _qpApplySelected() {
+    var cbs = document.querySelectorAll('.qp-dish-cb:checked');
+    if (!cbs || !cbs.length) { showToast('请至少勾选 1 道菜'); return; }
+    var selected = [];
+    cbs.forEach(function(cb){ selected.push(cb.value); });
     var mealKey = _qpState.meal;
     var dateKey = _qpGetDateKey();
+    var mergedDishes = _qpState.mergedDishes || [];
+    var mergedUsed = _qpState.mergedUsed || [];
+    var mergedMissing = _qpState.mergedMissing || [];
 
-    // 1. 写入当日三餐计划（merge 到 nutritionPlans / dietCalendar）
+    // 1. 写入当日三餐计划
     try {
         var cal = getDietCalendar() || {};
         if (!cal[dateKey]) cal[dateKey] = {};
         if (!cal[dateKey][mealKey]) cal[dateKey][mealKey] = { dishes: [], plan: {} };
         var md = cal[dateKey][mealKey];
-        // 去重追加（防止重复点加入）
         var existingNames = (md.dishes || []).map(function(d){ return typeof d === 'string' ? d : (d.name || ''); });
-        (plan.dishes || []).forEach(function(d){
-            if (existingNames.indexOf(d.name) < 0) {
-                md.dishes.push({ name: d.name, tag: d.tag });
-                existingNames.push(d.name);
+        selected.forEach(function(name){
+            if (existingNames.indexOf(name) < 0) {
+                var dishObj = mergedDishes.find(function(d){ return d.name === name; });
+                md.dishes.push({ name: name, tag: dishObj ? (dishObj.tags || []).join('/') : '' });
+                existingNames.push(name);
             }
         });
-        // 同步 plan 字段（旧版兼容）
         md.plan = { dishes: md.dishes };
         setDietCalendar(cal);
-    } catch(e) { console.warn('_qpOneClickApply cal err', e); }
+    } catch(e) { console.warn('_qpApplySelected cal err', e); }
 
-    // 2. 扣冰箱食材（简化版：按名称匹配，不做精确数量换算）
+    // 2. 扣冰箱
     try {
         var fid = getFamilyId() || '';
         var fKey = (fid ? fid + '_' : '') + 'fridgeItems';
         var items = lsGet(fKey) || [];
         if (Array.isArray(items)) {
-            // 从 used_from_fridge 提取食材名，在冰箱里标记为"已用"
-            (plan.used_from_fridge || []).forEach(function(uf){
+            mergedUsed.forEach(function(uf){
                 var m = String(uf).match(/^([\u4e00-\u9fa5A-Za-z]+)/);
                 if (!m) return;
                 var target = m[1];
                 for (var i = 0; i < items.length; i++) {
                     var nm = String(items[i].name || '').trim();
                     if (nm.indexOf(target) >= 0 || target.indexOf(nm) >= 0) {
-                        // 简单扣减：把 quantity 里的数字减一，没数字就标 used=true
                         var q = items[i].quantity || '';
                         var numMatch = q.match(/([\d.]+)\s*(斤|千克|公斤|kg|KG|克|g|G|个|只|罐|盒|袋|把|颗|粒|块|根|片)/);
                         if (numMatch) {
                             var cur = parseFloat(numMatch[1]);
-                            if (cur > 1) {
-                                cur = Math.round((cur * 0.8) * 10) / 10; // 扣 20%
-                                items[i].quantity = cur + numMatch[2];
-                            } else {
-                                items.splice(i, 1); i--;
-                            }
+                            if (cur > 1) { cur = Math.round((cur * 0.8) * 10) / 10; items[i].quantity = cur + numMatch[2]; }
+                            else { items.splice(i, 1); i--; }
                         }
                         break;
                     }
                 }
             });
             lsSet(fKey, items);
-            // 刷新冰箱卡
             if (typeof renderHomeIngrTags === 'function') renderHomeIngrTags();
         }
-    } catch(e) { console.warn('_qpOneClickApply fridge err', e); }
+    } catch(e) { console.warn('_qpApplySelected fridge err', e); }
 
     // 3. 合并采购清单
-    if (plan.missing_items && plan.missing_items.length) {
-        mergeShoppingList(plan.missing_items, 'AI推荐·' + plan.name);
+    if (mergedMissing.length) {
+        mergeShoppingList(mergedMissing, 'AI推荐·' + dateKey + mealKey);
     }
 
-    showToast('✅ 已应用「' + plan.name + '」——冰箱扣食材 + 采购清单已更新');
-    // 换批次（避免重复点）
+    showToast('✅ 已加入 ' + selected.length + ' 道菜 — 冰箱扣食材 + 采购清单已更新');
     _qpRefreshPlans();
+}
+
+// 旧的单方案一键加入（保留兼容，但现在 UI 不再调用它）
+function _qpOneClickApply(idx) {
+    _qpApplySelected();
 }
 
 // ============================================================
