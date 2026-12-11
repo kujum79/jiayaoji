@@ -5077,26 +5077,39 @@ async function _submitFeedback() {
             </div>
             <div class="hd-body" id="hdBody"></div>
         </div>
-        <!-- V740d5oP: 极简 AI配餐大卡——标题+右上角小按钮 / 三餐横排 / 菜品 -->
+        <!-- V740e: AI配餐卡重构——双Tab(今天/明日)+三餐折叠+AI轻规划3方案卡片 -->
         <div class="home-card" id="homeDiarySimpleCard" data-flag="ENABLE_SIMPLIFIED_HOME" style="margin-top:6px;">
-            <!-- 标题行：🤔今天吃什么？ + 右上角 [+] 和 [记录] -->
+            <!-- 标题行：🤔今天吃啥/明日做啿 TabBar + 右上角[+][记录] -->
             <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-                <span style="font-size:15px;font-weight:800;color:#9A3412;white-space:nowrap;">🤔 今天吃什么？</span>
+                <div style="display:flex;gap:0;">
+                    <button id="quickPlanTabToday" type="button" onclick="_qpSwitchTab('today')"
+                            style="padding:4px 10px;border:none;background:transparent;font-size:15px;font-weight:800;cursor:pointer;color:#9A3412;border-bottom:2px solid #F97316;">今天吃啥？</button>
+                    <button id="quickPlanTabTomorrow" type="button" onclick="_qpSwitchTab('tomorrow')"
+                            style="padding:4px 10px;border:none;background:transparent;font-size:15px;font-weight:700;cursor:pointer;color:#9CA3AF;border-bottom:2px solid transparent;">明日做啿？</button>
+                </div>
                 <span style="flex:1;"></span>
                 <button class="hd-plus-btn" onclick="openMealPlanPage()" title="规划食谱">＋</button>
                 <button class="hd-pill-btn" onclick="_hdRecordCurrent()" title="记录本餐实际吃了什么">记录</button>
             </div>
-            <!-- 三餐大按钮横排（时间段高亮）-->
-            <div style="display:flex;gap:6px;margin-bottom:10px;">
-                <button id="simpleMealBtnBreakfast" type="button" onclick="_simpleSwitchMeal('breakfast')"
-                        style="flex:1;padding:6px 0;border-radius:10px;font-size:13px;font-weight:700;border:1px solid;cursor:pointer;white-space:nowrap;transition:all .15s;">🌅 早餐</button>
-                <button id="simpleMealBtnLunch" type="button" onclick="_simpleSwitchMeal('lunch')"
-                        style="flex:1;padding:6px 0;border-radius:10px;font-size:13px;font-weight:700;border:1px solid;cursor:pointer;white-space:nowrap;transition:all .15s;">☀️ 午餐</button>
-                <button id="simpleMealBtnDinner" type="button" onclick="_simpleSwitchMeal('dinner')"
-                        style="flex:1;padding:6px 0;border-radius:10px;font-size:13px;font-weight:700;border:1px solid;cursor:pointer;white-space:nowrap;transition:all .15s;">🌙 晚餐</button>
+            <!-- 三餐可折叠横排 + 换一批 -->
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+                <div id="quickPlanMealBar" style="display:flex;gap:6px;flex:1;">
+                    <button id="quickPlanMealBreakfast" type="button" onclick="_qpSwitchMeal('breakfast')"
+                            style="flex:1;padding:6px 0;border-radius:10px;font-size:13px;font-weight:700;border:1px solid #F97316;background:#F97316;color:#fff;cursor:pointer;">🌅 早餐</button>
+                    <button id="quickPlanMealLunch" type="button" onclick="_qpSwitchMeal('lunch')"
+                            style="flex:1;padding:6px 0;border-radius:10px;font-size:13px;font-weight:700;border:1px solid #E5E7EB;background:#fff;color:#9CA3AF;cursor:pointer;">☀️ 午餐</button>
+                    <button id="quickPlanMealDinner" type="button" onclick="_qpSwitchMeal('dinner')"
+                            style="flex:1;padding:6px 0;border-radius:10px;font-size:13px;font-weight:700;border:1px solid #E5E7EB;background:#fff;color:#9CA3AF;cursor:pointer;">🌙 晚餐 ▼</button>
+                </div>
+                <button id="quickPlanRefreshBtn" type="button" onclick="_qpRefreshPlans()" title="换一批方案"
+                        style="padding:6px 8px;border-radius:10px;font-size:12px;font-weight:600;border:1px solid #E5E7EB;background:#fff;color:#6B7280;cursor:pointer;white-space:nowrap;">🔄</button>
             </div>
-            <!-- 菜品横排 + 大勾选框 -->
-            <div id="simpleMealDishList" style="display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;"></div>
+            <!-- 3 个 AI 轻规划方案卡片容器 -->
+            <div id="quickPlanList" style="display:flex;flex-direction:column;gap:8px;"></div>
+            <!-- 底部引导：记录本餐 -->
+            <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #F3F4F6;font-size:11px;color:#9CA3AF;text-align:center;">
+                💡 按「一键加入」应用方案后，记得点右上角「记录」哦～
+            </div>
         </div>
         <!-- V710am: 中部健康管家卡片已移除，入口移至顶部快捷入口 -->
         <!-- V740: 食养堂——按 ENABLE_FOOD_EDUCATION 开关切换双版本 -->
@@ -37581,10 +37594,388 @@ function renderSimpleMealCard() {
     }).join('');
 }
 
+// ============================================================
+// V740e: 首页 AI 轻规划 —— Phase 1b + Phase 3
+// ============================================================
+var _qpState = {
+    tab: 'today',         // 'today' | 'tomorrow'
+    meal: 'breakfast',    // 'breakfast' | 'lunch' | 'dinner'
+    loading: false,
+    plans: null,
+    cacheKey: '',
+};
+
+function _qpDateOffsetDays() { return _qpState.tab === 'tomorrow' ? 1 : 0; }
+function _qpGetDateKey() {
+    var d = new Date();
+    d.setDate(d.getDate() + _qpDateOffsetDays());
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function _qpGetSeason() {
+    var m = new Date().getMonth() + 1;
+    if (m >= 3 && m <= 5) return '春';
+    if (m >= 6 && m <= 8) return '夏';
+    if (m >= 9 && m <= 11) return '秋';
+    return '冬';
+}
+function _qpGetFamilyTags() {
+    // 极简版：只看有没有老人/小孩
+    try {
+        var data = lsGet('familyData') || [];
+        if (!Array.isArray(data)) return [];
+        var tags = [];
+        data.forEach(function(m){
+            if (typeof m === 'object') {
+                var age = parseInt(m.age || m.Age || 0);
+                if (age >= 60 && tags.indexOf('有老人') < 0) tags.push('有老人');
+                if (age < 14 && tags.indexOf('有小孩') < 0) tags.push('有小孩');
+            }
+        });
+        return tags.slice(0, 3);
+    } catch(e) { return []; }
+}
+function _qpGetDiningCount() {
+    try {
+        var data = lsGet('familyData') || [];
+        return Array.isArray(data) && data.length > 0 ? Math.max(1, data.length) : 2;
+    } catch(e) { return 2; }
+}
+function _qpGetFridgeForAPI() {
+    try {
+        var fid = getFamilyId() || '';
+        var raw = lsGet((fid ? fid + '_' : '') + 'fridgeItems') || [];
+        if (!Array.isArray(raw)) raw = [];
+        return raw.map(function(it){
+            return {
+                name: String(it.name || it.Name || '').trim(),
+                quantity: String(it.quantity || it.Quantity || '').trim(),
+                expiring: !!(it.expiring || it.Expiring || (it.expire && new Date(it.expire).getTime() - Date.now() < 3 * 86400000)),
+            };
+        }).filter(function(it){ return it.name; });
+    } catch(e) { return []; }
+}
+
+// Tab 切换
+function _qpSwitchTab(tab) {
+    _qpState.tab = tab;
+    var todayBtn = document.getElementById('quickPlanTabToday');
+    var tmrBtn = document.getElementById('quickPlanTabTomorrow');
+    if (todayBtn) {
+        todayBtn.style.fontWeight = tab === 'today' ? '800' : '700';
+        todayBtn.style.color = tab === 'today' ? '#9A3412' : '#9CA3AF';
+        todayBtn.style.borderBottomColor = tab === 'today' ? '#F97316' : 'transparent';
+    }
+    if (tmrBtn) {
+        tmrBtn.style.fontWeight = tab === 'tomorrow' ? '800' : '700';
+        tmrBtn.style.color = tab === 'tomorrow' ? '#9A3412' : '#9CA3AF';
+        tmrBtn.style.borderBottomColor = tab === 'tomorrow' ? '#F97316' : 'transparent';
+    }
+    _qpLoadPlans();
+}
+
+// 三餐切换
+function _qpSwitchMeal(meal) {
+    _qpState.meal = meal;
+    var active = { background:'#F97316', color:'#fff', border:'1px solid #F97316' };
+    var idle = { background:'#fff', color:'#9CA3AF', border:'1px solid #E5E7EB' };
+    var apply = function(id, on, isDinner) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        var s = on ? active : idle;
+        el.style.background = s.background; el.style.color = s.color; el.style.border = s.border;
+        // 晚餐按钮显示/隐藏折叠箭头
+        if (isDinner) el.innerHTML = on ? '🌙 晚餐 ▲' : '🌙 晚餐 ▼';
+    };
+    apply('quickPlanMealBreakfast', meal === 'breakfast', false);
+    apply('quickPlanMealLunch', meal === 'lunch', false);
+    apply('quickPlanMealDinner', meal === 'dinner', true);
+    _qpLoadPlans();
+}
+
+// 换一批
+function _qpRefreshPlans() {
+    // 换 cache key 强制不命中
+    _qpState.cacheKey = '';
+    _qpLoadPlans(true);
+}
+
+// 主加载函数
+function _qpLoadPlans(isRefresh) {
+    var listEl = document.getElementById('quickPlanList');
+    if (!listEl) return;
+    if (!isLogined()) {
+        listEl.innerHTML = '<div style="font-size:13px;color:#9CA3AF;text-align:center;padding:20px 0;">登录后获取 AI 推荐方案</div>';
+        return;
+    }
+    if (_qpState.loading) return;
+    _qpState.loading = true;
+
+    // 晚餐跳过偏好
+    var prefs = {};
+    try { prefs = lsGet('mealPrefs') || {}; } catch(e) {}
+    if (_qpState.meal === 'dinner' && prefs.dinnerMode === 'skip') {
+        _qpRenderDinnerSkipped(listEl);
+        _qpState.loading = false;
+        return;
+    }
+
+    // Loading UI
+    listEl.innerHTML = '<div style="text-align:center;padding:16px 0;color:#9CA3AF;font-size:13px;">🤖 AI 正在想今天吃啥…</div>';
+
+    // 检查缓存（同 tab + 同 meal + 同冰箱快照 30 秒内复用）
+    var fridgeSnap = JSON.stringify(_qpGetFridgeForAPI().map(function(i){return i.name + (i.expiring?'!':'');}).sort());
+    var newKey = _qpGetDateKey() + '|' + _qpState.meal + '|' + fridgeSnap;
+    var cached = null;
+    try { cached = lsGet('_qpCache_' + newKey); } catch(e) {}
+    if (!isRefresh && cached && cached.plans && Date.now() - (cached.ts || 0) < 60000) {
+        _qpRenderPlans(cached.plans);
+        _qpState.loading = false;
+        return;
+    }
+
+    // 调后端 API
+    fetch('/api/quick_meal_plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            target_date: _qpGetDateKey(),
+            meal: _qpState.meal,
+            dining_count: _qpGetDiningCount(),
+            family_tags: _qpGetFamilyTags(),
+            season: _qpGetSeason(),
+            fridge_items: _qpGetFridgeForAPI(),
+        }),
+    }).then(function(r){ return r.json(); }).then(function(data){
+        _qpState.loading = false;
+        if (data && Array.isArray(data.plans) && data.plans.length) {
+            // 缓存 60 秒
+            try { lsSet('_qpCache_' + newKey, { plans: data.plans, ts: Date.now() }); } catch(e) {}
+            _qpState.plans = data.plans;
+            _qpRenderPlans(data.plans);
+        } else {
+            // 降级到内置模板
+            _qpRenderPlans(_qpFallbackPlans());
+        }
+    }).catch(function(err){
+        _qpState.loading = false;
+        _qpRenderPlans(_qpFallbackPlans());
+    });
+}
+
+// 晚餐跳过 UI
+function _qpRenderDinnerSkipped(listEl) {
+    listEl.innerHTML =
+        '<div style="padding:18px;text-align:center;background:linear-gradient(135deg,#FEF3C7,#FDE68A);border-radius:12px;">'
+      + '<div style="font-size:20px;">🌙</div>'
+      + '<div style="font-size:14px;color:#92400E;font-weight:700;margin-top:4px;">今晚已设为轻断食</div>'
+      + '<div style="font-size:12px;color:#B45309;margin-top:2px;">多喝水 · 早点休息 · 你的胃会感谢你的 ❤️</div>'
+      + '<button onclick="_qpToggleDinnerSkip(false)" style="margin-top:10px;padding:4px 12px;font-size:12px;border:1px solid #D97706;background:#fff;border-radius:8px;color:#D97706;cursor:pointer;">改为正常</button>'
+      + '</div>';
+}
+function _qpToggleDinnerSkip(skip) {
+    var prefs = {};
+    try { prefs = lsGet('mealPrefs') || {}; } catch(e) {}
+    prefs.dinnerMode = skip ? 'skip' : 'normal';
+    try { lsSet('mealPrefs', prefs); } catch(e) {}
+    _qpLoadPlans(true);
+}
+
+// 渲染 3 方案卡片
+function _qpRenderPlans(plans) {
+    var listEl = document.getElementById('quickPlanList');
+    if (!listEl) return;
+    if (!plans || !plans.length) {
+        listEl.innerHTML = '<div style="font-size:13px;color:#9CA3AF;text-align:center;padding:20px 0;">🤖 AI 大厨今天请假了，要不手动安排一下？</div>';
+        return;
+    }
+    var mealKey = _qpState.meal;
+    var html = plans.map(function(p, idx){
+        var dishesHtml = (p.dishes || []).map(function(d){
+            return '<span style="font-size:13px;color:#374151;">' + escapeHtml(d.name) + '</span>'
+                 + (d.tag ? '<span style="font-size:10px;color:#F97316;background:#FFF7ED;border-radius:4px;padding:0 4px;margin-left:2px;">' + escapeHtml(d.tag) + '</span>' : '');
+        }).join('<span style="color:#D1D5DB;margin:0 3px;">·</span>');
+
+        var usedHtml = (p.used_from_fridge && p.used_from_fridge.length)
+            ? '<div style="font-size:11px;color:#059669;margin-top:4px;">📦 冰箱扣：' + escapeHtml(p.used_from_fridge.join(' / ')) + '</div>'
+            : '';
+        var missingHtml = (p.missing_items && p.missing_items.length)
+            ? '<div style="font-size:11px;color:#D97706;margin-top:2px;">⚠️ 缺：' + escapeHtml(p.missing_items.join('、')) + '</div>'
+            : '<div style="font-size:11px;color:#10B981;margin-top:2px;">🎉 不用额外买东西</div>';
+        var reasonHtml = p.reason ? '<div style="font-size:10px;color:#9CA3AF;margin-top:4px;font-style:italic;">' + escapeHtml(p.reason) + '</div>' : '';
+
+        return ''
+          + '<div style="border:1px solid #E5E7EB;border-radius:12px;padding:10px 12px;background:#fff;">'
+          +   '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">'
+          +     '<span style="font-size:13px;font-weight:800;color:#9A3412;">📋 ' + escapeHtml(p.name) + '</span>'
+          +     '<span style="flex:1;"></span>'
+          +     '<button type="button" onclick="_qpOneClickApply(' + idx + ')" style="padding:4px 10px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;box-shadow:0 2px 4px rgba(249,115,22,.25);">一键加入 +</button>'
+          +   '</div>'
+          +   '<div style="display:flex;flex-wrap:wrap;gap:4px 2px;align-items:center;">' + dishesHtml + '</div>'
+          +   usedHtml + missingHtml + reasonHtml
+          + '</div>';
+    }).join('');
+    listEl.innerHTML = html;
+}
+
+// 一键加入
+function _qpOneClickApply(idx) {
+    var plan = _qpState.plans && _qpState.plans[idx];
+    if (!plan) return;
+    var mealKey = _qpState.meal;
+    var dateKey = _qpGetDateKey();
+
+    // 1. 写入当日三餐计划（merge 到 nutritionPlans / dietCalendar）
+    try {
+        var cal = getDietCalendar() || {};
+        if (!cal[dateKey]) cal[dateKey] = {};
+        if (!cal[dateKey][mealKey]) cal[dateKey][mealKey] = { dishes: [], plan: {} };
+        var md = cal[dateKey][mealKey];
+        // 去重追加（防止重复点加入）
+        var existingNames = (md.dishes || []).map(function(d){ return typeof d === 'string' ? d : (d.name || ''); });
+        (plan.dishes || []).forEach(function(d){
+            if (existingNames.indexOf(d.name) < 0) {
+                md.dishes.push({ name: d.name, tag: d.tag });
+                existingNames.push(d.name);
+            }
+        });
+        // 同步 plan 字段（旧版兼容）
+        md.plan = { dishes: md.dishes };
+        setDietCalendar(cal);
+    } catch(e) { console.warn('_qpOneClickApply cal err', e); }
+
+    // 2. 扣冰箱食材（简化版：按名称匹配，不做精确数量换算）
+    try {
+        var fid = getFamilyId() || '';
+        var fKey = (fid ? fid + '_' : '') + 'fridgeItems';
+        var items = lsGet(fKey) || [];
+        if (Array.isArray(items)) {
+            // 从 used_from_fridge 提取食材名，在冰箱里标记为"已用"
+            (plan.used_from_fridge || []).forEach(function(uf){
+                var m = String(uf).match(/^([\u4e00-\u9fa5A-Za-z]+)/);
+                if (!m) return;
+                var target = m[1];
+                for (var i = 0; i < items.length; i++) {
+                    var nm = String(items[i].name || '').trim();
+                    if (nm.indexOf(target) >= 0 || target.indexOf(nm) >= 0) {
+                        // 简单扣减：把 quantity 里的数字减一，没数字就标 used=true
+                        var q = items[i].quantity || '';
+                        var numMatch = q.match(/([\d.]+)\s*(斤|千克|公斤|kg|KG|克|g|G|个|只|罐|盒|袋|把|颗|粒|块|根|片)/);
+                        if (numMatch) {
+                            var cur = parseFloat(numMatch[1]);
+                            if (cur > 1) {
+                                cur = Math.round((cur * 0.8) * 10) / 10; // 扣 20%
+                                items[i].quantity = cur + numMatch[2];
+                            } else {
+                                items.splice(i, 1); i--;
+                            }
+                        }
+                        break;
+                    }
+                }
+            });
+            lsSet(fKey, items);
+            // 刷新冰箱卡
+            if (typeof renderHomeIngrTags === 'function') renderHomeIngrTags();
+        }
+    } catch(e) { console.warn('_qpOneClickApply fridge err', e); }
+
+    // 3. 合并采购清单
+    if (plan.missing_items && plan.missing_items.length) {
+        mergeShoppingList(plan.missing_items, 'AI推荐·' + plan.name);
+    }
+
+    showToast('✅ 已应用「' + plan.name + '」——冰箱扣食材 + 采购清单已更新');
+    // 换批次（避免重复点）
+    _qpRefreshPlans();
+}
+
+// ============================================================
+// Phase 4: 采购清单去重合并
+// ============================================================
+function mergeShoppingList(newItems, source) {
+    var fid = getFamilyId() || '';
+    var key = (fid ? fid + '_' : '') + 'shoppingList';
+    var list = [];
+    try { list = lsGet(key) || []; } catch(e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+
+    var merged = 0;
+    newItems.forEach(function(item){
+        var name = String(item).trim();
+        if (!name) return;
+        var found = null;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].name === name) { found = list[i]; break; }
+        }
+        if (found) {
+            // 已存在：合并 source 标注
+            if (found.source && found.source.indexOf(source) < 0) {
+                found.source = found.source + '、' + source;
+            } else if (!found.source) {
+                found.source = source;
+            }
+            merged++;
+        } else {
+            list.push({
+                name: name,
+                qty: '',
+                source: source || '',
+                done: false,
+                addedAt: Date.now(),
+            });
+        }
+    });
+    try { lsSet(key, list); } catch(e) {}
+    if (merged > 0) showToast('📌 采购清单：' + merged + ' 项已合并去重');
+}
+
+// 获取采购清单待买数量
+function _qpCartCount() {
+    try {
+        var fid = getFamilyId() || '';
+        var key = (fid ? fid + '_' : '') + 'shoppingList';
+        var list = lsGet(key) || [];
+        if (!Array.isArray(list)) return 0;
+        return list.filter(function(i){ return !i.done; }).length;
+    } catch(e) { return 0; }
+}
+
+// 内置 Fallback 模板（AI 挂了时用）
+function _qpFallbackPlans() {
+    var meal = _qpState.meal;
+    var season = _qpGetSeason();
+    var seasonalSoup = { 春:'菠菜豆腐汤', 夏:'冬瓜番茄汤', 秋:'山药排骨汤', 冬:'萝卜羊肉汤' }[season] || '番茄蛋花汤';
+    if (meal === 'breakfast') {
+        return [
+            { name:'方案A·快手菜', dishes:[{name:'番茄鸡蛋面',tag:'快手'},{name:'凉拌黄瓜',tag:'清爽'}], used_from_fridge:['鸡蛋×2','番茄×1','黄瓜×1'], missing_items:['面条(可选)'], reason:'15分钟搞定，番茄鸡蛋最百搭' },
+            { name:'方案B·营养汤', dishes:[{name:'小米南瓜粥',tag:'暖胃'},{name:'煮鸡蛋',tag:'蛋白'},{name:'凉拌菠菜',tag:'补铁'}], used_from_fridge:['小米×1杯','南瓜×200g','菠菜×1把','鸡蛋×2'], missing_items:[], reason:'一碗粥配蛋白，养胃好消化' },
+            { name:'方案C·省心主食', dishes:[{name:'葱花鸡蛋饼',tag:'快手'},{name:'小米粥',tag:'暖胃'}], used_from_fridge:['面粉×150g','鸡蛋×2','小米×半杯'], missing_items:['葱(可选)'], reason:'一锅搞定，适合早上着急' },
+        ];
+    }
+    if (meal === 'lunch') {
+        return [
+            { name:'方案A·快手菜', dishes:[{name:'青椒肉丝',tag:'快手'},{name:'清炒菠菜',tag:'补铁'},{name:'米饭',tag:'主食'}], used_from_fridge:['猪肉×500g','青椒×3个','菠菜×1把'], missing_items:['豆瓣酱(可选)'], reason:'猪肉快过期优先消耗，15分钟三道菜' },
+            { name:'方案B·营养汤', dishes:[{name:seasonalSoup,tag:'滋补'},{name:'米饭',tag:'主食'},{name:'白灼绿叶菜',tag:'清淡'}], used_from_fridge:['绿叶菜×1把'], missing_items:['排骨(可选)'], reason:season+'季喝'+seasonalSoup+'暖胃，一道汤一碗饭' },
+            { name:'方案C·省心主食', dishes:[{name:'电饭煲焖饭',tag:'快手'},{name:'凉拌黄瓜',tag:'清爽'}], used_from_fridge:[], missing_items:['大米','黄瓜'], reason:'一个锅搞定，焖饭时可以干别的' },
+        ];
+    }
+    // dinner
+    return [
+        { name:'方案A·快手菜', dishes:[{name:'番茄鸡蛋面',tag:'快手'},{name:'白灼小白菜',tag:'清淡'}], used_from_fridge:['番茄×1','鸡蛋×2','小白菜×1把'], missing_items:['面条'], reason:'晚上吃点清淡的，好消化' },
+        { name:'方案B·营养汤', dishes:[{name:seasonalSoup,tag:'暖胃'},{name:'小米饭',tag:'主食'}], used_from_fridge:[], missing_items:['小米','排骨(可选)'], reason:'一碗汤配小米饭，暖胃不油腻' },
+        { name:'方案C·省心主食', dishes:[{name:'皮蛋瘦肉粥',tag:'省心'}], used_from_fridge:[], missing_items:['皮蛋','瘦肉'], reason:'一锅粥搞定全家晚餐' },
+    ];
+}
+
+// Phase 4: 打开采购清单
+function openShoppingListModal() {
+    showShoppingListModal();
+}
+
 function renderHomeDiaryCard() {
-    // V740c: 极简模式——调用 renderSimpleMealCard 替代旧版
+    // V740e: 极简模式——调用 _qpLoadPlans()，加载 AI 轻规划 3 方案卡片
     if (window.APP_CONFIG && window.APP_CONFIG.ENABLE_SIMPLIFIED_HOME) {
-        try { renderSimpleMealCard(); } catch (e) { console.warn('renderSimpleMealCard err', e); }
+        try { _qpLoadPlans(); } catch (e) { console.warn('_qpLoadPlans err', e); }
         return;
     }
     try { _repairSparseBreakfasts(); } catch (e) {}

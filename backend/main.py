@@ -4432,6 +4432,146 @@ async def recognize_ingredients(file: UploadFile = File(...)):
     return {"ingredients": ingredients}
 
 
+# ========== 首页轻规划 API —— Phase 2 ==========
+class QuickFridgeItem(BaseModel):
+    name: str
+    quantity: str = ""
+    expiring: bool = False
+
+
+class QuickMealPlanRequest(BaseModel):
+    target_date: str = ""          # "2026-12-11"
+    meal: str = "dinner"           # breakfast / lunch / dinner
+    dining_count: int = 2
+    family_tags: list = Field(default_factory=list)
+    season: str = ""
+    fridge_items: list = Field(default_factory=list)
+
+
+def _build_quick_meal_prompt(req: QuickMealPlanRequest) -> str:
+    """极简 Prompt：首页轻规划专用（不走九项全约束）。"""
+    meal_cn = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐"}.get(req.meal, "午餐")
+    season_cn = req.season or ("冬" if 12 <= int(req.target_date[5:7] or 12) <= 2 or 3 <= int(req.target_date[5:7] or 3) <= 5 else "夏")
+    family_tags_str = "、".join(req.family_tags) if req.family_tags else "普通家庭"
+
+    # 分组冰箱食材
+    expiring, normal = [], []
+    for it in req.fridge_items:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name", "")).strip()
+        if not name:
+            continue
+        qty = str(it.get("quantity", "")).strip()
+        if it.get("expiring"):
+            expiring.append(f"{name}（{qty}，即将过期）" if qty else f"{name}（即将过期）")
+        else:
+            normal.append(f"{name}（{qty}）" if qty else name)
+
+    expiring_block = "；".join(expiring) if expiring else "（暂无快过期食材）"
+    normal_block = "；".join(normal) if normal else "（冰箱空的，推荐通用食材即可）"
+
+    return f"""你是家庭饮食顾问。请根据以下条件为【{req.target_date} {meal_cn}】推荐 3 套方案：
+
+【冰箱食材·优先消耗🔴过期】
+{expiring_block}
+
+【冰箱食材·常规】
+{normal_block}
+
+【季节】{season_cn}
+【家庭标签】{family_tags_str}
+【用餐】{req.dining_count}人
+
+⚠️ 硬约束（必须遵守）：
+1. 优先使用🔴即将过期食材，必须在 used_from_fridge 里精确标注用掉了多少
+2. 每套方案最多允许缺 1-2 样调料（如生抽、姜、葱、盐、糖）；如果缺 ≥3 样，自动换一道菜！
+3. 3 套方案风格必须不同：
+   - 方案A：快手菜（15分钟完成，少洗锅）
+   - 方案B：营养汤（暖胃滋补，适合{season_cn}季）
+   - 方案C：省心主食（面/粥/焖饭，一个锅搞定）
+4. {meal_cn == '晚餐' and '有老人' in family_tags_str and '晚餐建议清淡量少，可省略主食，可选择不吃晚餐或仅用汤/水果' or ''}
+
+严格按 JSON 返回（不要 markdown 代码块，不要解释）：
+{{
+  "plans": [
+    {{
+      "name": "方案X·风格",
+      "dishes": [{{"name": "菜名", "tag": "标签"}}],
+      "used_from_fridge": ["食材×用量"],
+      "missing_items": ["缺少的调料/辅料，若不需要则返回 []"],
+      "reason": "一句话推荐理由"
+    }}
+  ]
+}}"""
+
+
+@app.post("/api/quick_meal_plan", dependencies=[Depends(check_ai_quota)])
+async def quick_meal_plan(req: QuickMealPlanRequest):
+    """首页轻规划：极简 Prompt，3 套风格方案，聚焦冰箱过期食材。"""
+    try:
+        prompt = _build_quick_meal_prompt(req)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"参数错误：{e}")
+
+    messages = [
+        {"role": "system", "content": "你是家庭饮食顾问，只输出严格 JSON，不要解释。"},
+        {"role": "user", "content": prompt},
+    ]
+
+    try:
+        content = await call_ai(messages, max_tokens=1200, timeout=30.0, task_type="quick_meal_plan")
+    except Exception as exc:
+        msg = str(exc)
+        # 保底：返回空方案，前端会降级到内置模板
+        return {
+            "plans": [],
+            "error": f"AI 今天不太舒服：{msg}",
+            "fallback_available": True,
+        }
+
+    try:
+        parsed = extract_json_object(content)
+    except Exception:
+        return {"plans": [], "error": "AI 返回格式异常，请稍后再试", "fallback_available": True}
+
+    plans = parsed.get("plans") if isinstance(parsed, dict) else None
+    if not isinstance(plans, list) or not plans:
+        return {"plans": [], "error": "AI 暂时没方案，请稍后再试", "fallback_available": True}
+
+    # 清洗：每个 plan 必须有 dishes/used_from_fridge/missing_items/name/reason
+    cleaned = []
+    for p in plans[:3]:
+        if not isinstance(p, dict):
+            continue
+        dishes_raw = p.get("dishes", [])
+        dishes = []
+        if isinstance(dishes_raw, list):
+            for d in dishes_raw:
+                if isinstance(d, dict):
+                    nm = str(d.get("name", "")).strip()
+                    if nm:
+                        dishes.append({"name": nm, "tag": str(d.get("tag", "")).strip()})
+                elif isinstance(d, str) and d.strip():
+                    dishes.append({"name": d.strip(), "tag": ""})
+        if not dishes:
+            continue
+        used = p.get("used_from_fridge", [])
+        missing = p.get("missing_items", [])
+        cleaned.append({
+            "name": str(p.get("name", "")).strip() or f"方案{chr(ord('A') + len(cleaned))}",
+            "dishes": dishes,
+            "used_from_fridge": [str(x).strip() for x in used if str(x).strip()] if isinstance(used, list) else [],
+            "missing_items": [str(x).strip() for x in missing if str(x).strip()] if isinstance(missing, list) else [],
+            "reason": str(p.get("reason", "")).strip()[:100],
+        })
+
+    if not cleaned:
+        return {"plans": [], "error": "AI 返回内容为空，请稍后再试", "fallback_available": True}
+
+    return {"plans": cleaned}
+
+
 # ========== 食材知识 AI 生成（仅超级管理员可用） ==========
 # 优先调用 DeepSeek（需环境变量 DEEPSEEK_API_KEY）；
 # 未配置 DeepSeek Key 时自动回退到阿里云 DashScope 的 OpenAI 兼容模式（协议一致，保证功能可用）。
