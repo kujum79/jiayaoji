@@ -5054,10 +5054,15 @@ async function _submitFeedback() {
              style="margin-top:6px;padding:14px 16px;background:linear-gradient(135deg,#F0FDF4,#ECFDF5);border:1px solid #BBF7D0;border-radius:14px;cursor:pointer;">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
                 <span style="font-size:16px;font-weight:800;color:#065F46;">🧊 冰箱里有什么？</span>
+                <!-- V740e: Phase 4 — 采购清单角标 -->
+                <button id="fridgeCartBtn" type="button" title="采购清单" onclick="event.stopPropagation();openQuickCart();"
+                        style="padding:2px 8px;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:8px;cursor:pointer;font-size:12px;color:#6B7280;font-weight:600;line-height:1;margin-left:4px;">
+                    🛒<span id="fridgeCartCount" style="margin-left:2px;color:#DC2626;">0</span>
+                </button>
                 <!-- V740d5o: 新增主入口按钮"📷 识别入库"——调起现成的识别弹窗，stopPropagation 防止冒泡跳食材页 -->
                 <button type="button" title="添加食材" aria-label="添加食材"
                         onclick="event.stopPropagation();openIngrRecognizeModal('home','homeFridgeSimple');"
-                        style="margin-left:auto;padding:0;background:none;border:none;cursor:pointer;font-size:18px;line-height:1;">📷<span style="font-weight:900;color:#EA580C;margin-left:2px;">+</span></button>
+                        style="padding:0;background:none;border:none;cursor:pointer;font-size:18px;line-height:1;">📷<span style="font-weight:900;color:#EA580C;margin-left:2px;">+</span></button>
             </div>
             <div id="homeFridgeSimpleContent"
                  onclick="event.stopPropagation();document.getElementById('pageHome').classList.add('slide-up');document.querySelector('.main-app').style.display='flex';switchTab('fridge');"
@@ -37733,10 +37738,13 @@ function _qpLoadPlans(isRefresh) {
         return;
     }
 
-    // 调后端 API
+    // 调后端 API（fetch with 60s timeout）
+    var controller = new AbortController();
+    var timeoutId = setTimeout(function(){ controller.abort(); }, 60000);
     fetch('/api/quick_meal_plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
             target_date: _qpGetDateKey(),
             meal: _qpState.meal,
@@ -37745,7 +37753,7 @@ function _qpLoadPlans(isRefresh) {
             season: _qpGetSeason(),
             fridge_items: _qpGetFridgeForAPI(),
         }),
-    }).then(function(r){ return r.json(); }).then(function(data){
+    }).then(function(r){ clearTimeout(timeoutId); return r.json(); }).then(function(data){
         _qpState.loading = false;
         if (data && Array.isArray(data.plans) && data.plans.length) {
             // 缓存 60 秒
@@ -37938,6 +37946,91 @@ function _qpCartCount() {
         if (!Array.isArray(list)) return 0;
         return list.filter(function(i){ return !i.done; }).length;
     } catch(e) { return 0; }
+}
+
+// 更新冰箱卡购物角标
+function updateCartBadge() {
+    var el = document.getElementById('fridgeCartCount');
+    if (!el) return;
+    var c = _qpCartCount();
+    el.textContent = c;
+    el.style.color = c > 0 ? '#DC2626' : '#9CA3AF';
+}
+
+// Phase 4: 极简采购清单弹窗
+function openQuickCart() {
+    var fid = getFamilyId() || '';
+    var key = (fid ? fid + '_' : '') + 'shoppingList';
+    var list = [];
+    try { list = lsGet(key) || []; } catch(e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    var pending = list.filter(function(i){ return !i.done; });
+    var done = list.filter(function(i){ return i.done; });
+
+    var html = '<div style="max-width:92vw;max-height:70vh;overflow-y:auto;">';
+    html += '<div style="font-weight:800;font-size:15px;color:#9A3412;margin-bottom:8px;">🛒 采购清单（'+pending.length+' 项待买）</div>';
+
+    if (!list.length) {
+        html += '<div style="padding:20px;text-align:center;color:#9CA3AF;font-size:13px;">还没有采购项<br><span style="font-size:11px;">选方案时点「一键加入」会自动加进来</span></div>';
+    } else {
+        var itemsHtml = pending.map(function(it, idx){
+            return '<label style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #F3F4F6;cursor:pointer;">'
+                 + '<input type="checkbox" onchange="toggleCartItem('+list.indexOf(it)+')" style="width:18px;height:18px;accent-color:#059669;">'
+                 + '<span style="font-size:13px;color:#374151;flex:1;">' + escapeHtml(it.name) + '</span>'
+                 + '<span style="font-size:10px;color:#9CA3AF;">' + escapeHtml(it.source || '') + '</span>'
+                 + '</label>';
+        }).join('');
+        if (itemsHtml) html += itemsHtml;
+
+        if (done.length) {
+            html += '<div style="margin-top:12px;padding-top:8px;border-top:1px dashed #E5E7EB;color:#9CA3AF;font-size:11px;">✅ 已买：'+done.length+' 项</div>';
+        }
+        html += '<div style="margin-top:10px;display:flex;gap:6px;">'
+              + '<button onclick="cartAddManual()" style="flex:1;padding:6px;background:#fff;border:1px solid #E5E7EB;border-radius:8px;font-size:12px;cursor:pointer;">+ 手动添加</button>'
+              + '<button onclick="clearDoneCartItems()" style="padding:6px 12px;background:#fff;border:1px solid #E5E7EB;border-radius:8px;font-size:12px;cursor:pointer;color:#6B7280;">清除已买</button>'
+              + '</div>';
+    }
+    html += '</div>';
+
+    // 简易 alert popup
+    var overlay = document.createElement('div');
+    overlay.id = 'quickCartOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;';
+    var box = document.createElement('div');
+    box.style.cssText = 'background:#fff;border-radius:14px;padding:16px;min-width:280px;max-width:340px;box-shadow:0 10px 40px rgba(0,0,0,.2);position:relative;';
+    box.innerHTML = html + '<button onclick="document.getElementById(\'quickCartOverlay\').remove()" style="position:absolute;top:8px;right:10px;background:none;border:none;font-size:18px;cursor:pointer;color:#9CA3AF;">×</button>';
+    overlay.appendChild(box);
+    overlay.onclick = function(e){ if(e.target === overlay) overlay.remove(); };
+    document.body.appendChild(overlay);
+}
+
+function toggleCartItem(idx) {
+    var fid = getFamilyId() || '';
+    var key = (fid ? fid + '_' : '') + 'shoppingList';
+    var list = [];
+    try { list = lsGet(key) || []; } catch(e) { list = []; }
+    if (!Array.isArray(list)) return;
+    if (list[idx]) {
+        list[idx].done = !list[idx].done;
+        try { lsSet(key, list); } catch(e) {}
+        updateCartBadge();
+    }
+}
+function cartAddManual() {
+    var name = prompt('添加采购项：');
+    if (!name) return;
+    mergeShoppingList([name.trim()], '手动添加');
+    openQuickCart(); // 重新开弹窗
+}
+function clearDoneCartItems() {
+    var fid = getFamilyId() || '';
+    var key = (fid ? fid + '_' : '') + 'shoppingList';
+    var list = [];
+    try { list = lsGet(key) || []; } catch(e) { list = []; }
+    list = list.filter(function(i){ return !i.done; });
+    try { lsSet(key, list); } catch(e) {}
+    updateCartBadge();
+    openQuickCart();
 }
 
 // 内置 Fallback 模板（AI 挂了时用）
