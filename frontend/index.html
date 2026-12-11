@@ -5112,10 +5112,6 @@ async function _submitFeedback() {
             </div>
             <!-- 3 个 AI 轻规划方案卡片容器 -->
             <div id="quickPlanList" style="display:flex;flex-direction:column;gap:8px;"></div>
-            <!-- 底部引导：记录本餐 -->
-            <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #F3F4F6;font-size:11px;color:#9CA3AF;text-align:center;">
-                💡 按「一键加入」应用方案后，记得点右上角「记录」哦～
-            </div>
         </div>
         <!-- V710am: 中部健康管家卡片已移除，入口移至顶部快捷入口 -->
         <!-- V740: 食养堂——按 ENABLE_FOOD_EDUCATION 开关切换双版本 -->
@@ -37800,17 +37796,21 @@ function _qpRenderPlans(plans) {
         return;
     }
 
-    // 合并 3 套方案的菜品（去重，保留来源 tag）
+    // 合并 3 套方案的菜品（去重）+ 收集每道菜所属方案风格
     var dishMap = {};
     var allUsed = [];
     var allMissing = [];
     var reasons = [];
     plans.forEach(function(p){
+        // 从方案名提取风格："方案A·快手菜" → "快手菜"
+        var styleMatch = String(p.name || '').match(/·(.+)$/);
+        var styleLabel = styleMatch ? styleMatch[1].trim() : '';
         (p.dishes || []).forEach(function(d){
             if (!dishMap[d.name]) {
-                dishMap[d.name] = { name: d.name, tags: [] };
+                dishMap[d.name] = { name: d.name, tags: [], styles: [] };
             }
             if (d.tag && dishMap[d.name].tags.indexOf(d.tag) < 0) dishMap[d.name].tags.push(d.tag);
+            if (styleLabel && dishMap[d.name].styles.indexOf(styleLabel) < 0) dishMap[d.name].styles.push(styleLabel);
         });
         (p.used_from_fridge || []).forEach(function(u){
             if (allUsed.indexOf(u) < 0) allUsed.push(u);
@@ -37818,19 +37818,21 @@ function _qpRenderPlans(plans) {
         (p.missing_items || []).forEach(function(m){
             if (allMissing.indexOf(m) < 0) allMissing.push(m);
         });
-        if (p.reason) reasons.push(p.reason);
+        // 理由里也带上风格标签
+        if (p.reason) {
+            var reasonText = escapeHtml(p.reason);
+            if (styleLabel) reasonText = escapeHtml(styleLabel) + '，' + reasonText;
+            reasons.push({ style: escapeHtml(styleLabel), text: reasonText });
+        }
     });
     var dishes = Object.values(dishMap);
 
-    // 渲染
-    var checkboxHtml = dishes.map(function(d, i){
-        var tagsHtml = d.tags.map(function(t){
-            return '<span style="font-size:10px;color:#F97316;background:#FFF7ED;border-radius:4px;padding:0 4px;margin-left:3px;">' + escapeHtml(t) + '</span>';
-        }).join('');
-        return '<label style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #F3F4F6;cursor:pointer;">'
-             + '<input type="checkbox" class="qp-dish-cb" value="' + escapeHtml(d.name) + '" checked'
-             + ' style="width:20px;height:20px;accent-color:#F97316;flex-shrink:0;">'
-             + '<span style="font-size:14px;font-weight:600;color:#1F2937;flex:1;">' + escapeHtml(d.name) + '</span>'
+    // 横排 chip 样式（节省空间）
+    var chipHtml = dishes.map(function(d){
+        var tagsHtml = (d.tags.length + d.styles.length) ? ' <span style="font-size:10px;color:#EA580C;">(' + escapeHtml((d.styles.concat(d.tags)).join('/')) + ')</span>' : '';
+        return '<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid #E5E7EB;border-radius:20px;background:#fff;cursor:pointer;margin:2px;font-size:13px;">'
+             + '<input type="checkbox" class="qp-dish-cb" value="' + escapeHtml(d.name) + '" checked style="width:14px;height:14px;accent-color:#F97316;">'
+             + '<span style="font-weight:600;color:#1F2937;">' + escapeHtml(d.name) + '</span>'
              + tagsHtml
              + '</label>';
     }).join('');
@@ -37838,30 +37840,37 @@ function _qpRenderPlans(plans) {
     // 缺什么 + 冰箱扣 —— 合并一行
     var shopHtml = '';
     if (allMissing.length) {
-        shopHtml = '<div style="font-size:11px;color:#D97706;margin-top:8px;padding:6px 8px;background:#FFFBEB;border-radius:8px;">'
-                 + '⚠️ 需买：' + escapeHtml(allMissing.join(' | '))
-                 + '</div>';
+        shopHtml = '<div style="font-size:11px;color:#D97706;margin-top:6px;padding:4px 8px;background:#FFFBEB;border-radius:6px;">⚠️ 需买：' + escapeHtml(allMissing.join(' | ')) + '</div>';
     } else if (allUsed.length) {
-        shopHtml = '<div style="font-size:11px;color:#10B981;margin-top:8px;padding:6px 8px;background:#ECFDF5;border-radius:8px;">🎉 冰箱够，不用额外买东西</div>';
+        shopHtml = '<div style="font-size:11px;color:#10B981;margin-top:6px;padding:4px 8px;background:#ECFDF5;border-radius:6px;">🎉 冰箱够</div>';
     }
-
     var usedHtml = allUsed.length
-        ? '<div style="font-size:11px;color:#059669;margin-top:4px;">📦 冰箱扣：' + escapeHtml(allUsed.join(' | ')) + '</div>'
+        ? '<div style="font-size:11px;color:#059669;margin-top:3px;">📦 冰箱扣：' + escapeHtml(allUsed.join(' | ')) + '</div>'
         : '';
 
-    var reasonHtml = reasons.length
-        ? '<button type="button" onclick="_qpToggleReasons(this)" style="font-size:11px;color:#9CA3AF;background:none;border:none;cursor:pointer;padding:0;margin-top:6px;">💡 推荐理由 ▼</button>'
-          + '<div class="qp-reasons" style="display:none;font-size:11px;color:#9CA3AF;margin-top:4px;padding:6px 8px;background:#F9FAFB;border-radius:8px;line-height:1.5;">'
-          + reasons.map(function(r){ return '• ' + escapeHtml(r); }).join('<br>')
+    // 理由 + 一键加入同一行
+    var reasonBtnHtml = '';
+    if (reasons.length) {
+        reasonBtnHtml = '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;">'
+          + '<button type="button" onclick="_qpToggleReasons(this)" style="font-size:11px;color:#9CA3AF;background:none;border:none;cursor:pointer;padding:0;">💡 推荐理由 ▼</button>'
+          + '<span style="flex:1;"></span>'
+          + '<button type="button" onclick="_qpApplySelected()" style="padding:6px 14px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 2px 4px rgba(249,115,22,.25);white-space:nowrap;">一键加入 +</button>'
           + '</div>'
-        : '';
+          + '<div class="qp-reasons" style="display:none;font-size:11px;color:#9CA3AF;margin-top:4px;padding:6px 8px;background:#F9FAFB;border-radius:8px;line-height:1.5;">'
+          + reasons.map(function(r){ return '• ' + (r.style ? '<b>' + r.style + '</b>，' : '') + r.text.replace(/^[^，]+，/, ''); }).join('<br>')
+          + '</div>';
+    } else {
+        reasonBtnHtml = '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;">'
+          + '<span style="flex:1;"></span>'
+          + '<button type="button" onclick="_qpApplySelected()" style="padding:6px 14px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 2px 4px rgba(249,115,22,.25);white-space:nowrap;">一键加入 +</button>'
+          + '</div>';
+    }
 
     listEl.innerHTML = ''
       + '<div style="border:1px solid #E5E7EB;border-radius:12px;padding:10px 12px;background:#fff;">'
-      +   '<div style="font-size:12px;color:#6B7280;margin-bottom:6px;">勾选想吃的菜，点一键加入 ↓</div>'
-      +   checkboxHtml
-      +   usedHtml + shopHtml + reasonHtml
-      +   '<button type="button" onclick="_qpApplySelected()" style="margin-top:10px;width:100%;padding:8px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 2px 6px rgba(249,115,22,.25);">✅ 一键加入勾选项 +</button>'
+      +   '<div style="display:flex;flex-wrap:wrap;gap:2px;">' + chipHtml + '</div>'
+      +   usedHtml + shopHtml
+      +   reasonBtnHtml
       + '</div>';
 
     // 存储合并后的数据给 _qpApplySelected 用
