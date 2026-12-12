@@ -4446,6 +4446,7 @@ class QuickMealPlanRequest(BaseModel):
     family_tags: list = Field(default_factory=list)
     season: str = ""
     fridge_items: list = Field(default_factory=list)
+    dinner_mode: str = "normal"    # P6: normal / light / skip
 
 
 def _build_quick_meal_prompt(req: QuickMealPlanRequest) -> str:
@@ -4471,6 +4472,17 @@ def _build_quick_meal_prompt(req: QuickMealPlanRequest) -> str:
     expiring_block = "；".join(expiring) if expiring else "（暂无快过期食材）"
     normal_block = "；".join(normal) if normal else "（冰箱空的，推荐通用食材即可）"
 
+    # P6: 晚餐偏好感知 — 替代原有的简陋判断
+    _dm_hint = ""
+    if req.meal == "dinner":
+        _mode = req.dinner_mode or "normal"
+        if _mode == "light":
+            _dm_hint = "4. 晚餐轻量模式：每餐热量控制在午餐的 60% 左右，少油、少主食，可省略主食或仅用少量杂粮，汤类菜品优先选清淡的蛋花汤/蔬菜汤，避免红烧/油炸/大补汤\n"
+        elif _mode == "skip":
+            _dm_hint = "4. 晚餐轻断食模式：本餐用户不吃晚饭。3 套方案都改为【水果+饮品+零嘴】风格（如苹果、香蕉、蓝莓、酸奶、坚果、柠檬水等），菜名可保留清淡款但量减半，reason 里提醒用户多喝水早点休息\n"
+        else:
+            _dm_hint = f"4. {meal_cn == '晚餐' and '有老人' in family_tags_str and '晚餐建议清淡量少，可省略主食，可选择不吃晚餐或仅用汤/水果' or ''}"
+
     return f"""你是家庭饮食顾问。请根据以下条件为【{req.target_date} {meal_cn}】推荐 3 套方案：
 
 【冰箱食材·优先消耗🔴过期】
@@ -4490,8 +4502,7 @@ def _build_quick_meal_prompt(req: QuickMealPlanRequest) -> str:
    - 方案A：快手菜（15分钟完成，少洗锅）
    - 方案B：营养汤（暖胃滋补，适合{season_cn}季）
    - 方案C：省心主食（面/粥/焖饭，一个锅搞定）
-4. {meal_cn == '晚餐' and '有老人' in family_tags_str and '晚餐建议清淡量少，可省略主食，可选择不吃晚餐或仅用汤/水果' or ''}
-
+{_dm_hint}
 严格按 JSON 返回（不要 markdown 代码块，不要解释）：
 {{
   "plans": [

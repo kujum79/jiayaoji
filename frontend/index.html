@@ -37791,6 +37791,7 @@ function _qpLoadPlans(isRefresh) {
             family_tags: _qpGetFamilyTags(),
             season: _qpGetSeason(),
             fridge_items: _qpGetFridgeForAPI(),
+            dinner_mode: (function(){ try { return (lsGet('mealPrefs')||{}).dinnerMode || 'normal'; } catch(e) { return 'normal'; } })(),
         }),
     }).then(function(r){ clearTimeout(timeoutId); return r.json(); }).then(function(data){
         _qpState.loading = false;
@@ -37825,6 +37826,30 @@ function _qpToggleDinnerSkip(skip) {
     prefs.dinnerMode = skip ? 'skip' : 'normal';
     try { lsSet('mealPrefs', prefs); } catch(e) {}
     _qpLoadPlans(true);
+    // 同步刷新三餐计划页（如果打开着）
+    try { if (typeof _renderMealPlanBody === 'function' && _mealPlanState && _mealPlanState.styles) _renderMealPlanBody(); } catch(e2) {}
+}
+// P6: 晚餐偏好三档设置（我家 Tab 晚餐偏好卡 + 首页快规划 + 三餐计划页 通用）
+function _p6SetDinnerMode(mode) {
+    if (['normal','light','skip'].indexOf(mode) < 0) return;
+    var prefs = {};
+    try { prefs = JSON.parse(lsGet('mealPrefs') || '{}'); } catch(e) { prefs = {}; }
+    var oldMode = prefs.dinnerMode || 'normal';
+    prefs.dinnerMode = mode;
+    try { lsSet('mealPrefs', JSON.stringify(prefs)); } catch(e2) {}
+    // 反馈 toast
+    var _msgMap = {
+        normal: '🍚 晚餐已设为正常模式',
+        light: '🥗 晚餐已设为轻量模式（少油少油无主食）',
+        skip: '🌙 晚餐已设为轻断食（多喝水 · 早点休息）'
+    };
+    showToast(_msgMap[mode]);
+    // 刷新我家 Tab 的卡
+    try { if (typeof renderFamily === 'function') renderFamily(); } catch(e3) {}
+    // 刷新首页 AI 快规划（如果打开着）
+    try { if (typeof _qpLoadPlans === 'function') _qpLoadPlans(true); } catch(e4) {}
+    // 刷新三餐计划页（如果打开着）
+    try { if (typeof _renderMealPlanBody === 'function' && _mealPlanState && _mealPlanState.styles) _renderMealPlanBody(); } catch(e5) {}
 }
 
 // 渲染 3 方案卡片
@@ -46222,6 +46247,40 @@ function renderFamily() {
         if (dgPickBtn) dgPickBtn.addEventListener('click', function() { _openDiningGroupSwitcher(); });
         var smBtn = document.getElementById('singleMealBtn');
         if (smBtn) smBtn.addEventListener('click', function() { toggleSingleMealBanner(); });
+    })();
+    // P6: 晚餐偏好设置卡 — 三档单选（正常/少吃/不吃）
+    (function() {
+        try {
+            var _mp = JSON.parse(lsGet('mealPrefs') || '{}');
+            var _dm = _mp.dinnerMode || 'normal'; // normal | light | skip
+            var _titleMap = { normal: '🍚 晚餐偏好', light: '🥗 晚餐偏好', skip: '🌙 晚餐偏好' };
+            var _descMap = {
+                normal: '和午餐量一样（常规两菜一汤+主食）',
+                light: '轻量晚餐（午餐量的 60%，少油无主食）',
+                skip: '轻断食（不吃晚饭，多喝水早点休息）'
+            };
+            var _tagMap = { normal: '常规', light: '轻量', skip: '轻断食' };
+            var topCardStyle = 'background:white;border:1px solid #F3F4F6;border-radius:16px;box-shadow:0 1px 4px rgba(0,0,0,0.04);margin-bottom:12px;';
+            var html = '<div style="' + topCardStyle + 'padding:12px 16px;">'
+                + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">'
+                + '<div style="display:flex;align-items:center;gap:6px;"><span style="font-size:16px;">' + _titleMap[_dm] + '</span><span style="font-size:13px;color:#374151;font-weight:600;">晚餐偏好</span></div>'
+                + '<span style="font-size:11px;color:#9A3412;background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:1px 8px;font-weight:600;">当前：' + _tagMap[_dm] + '</span>'
+                + '</div>'
+                + '<div style="display:flex;gap:6px;margin-bottom:8px;">';
+            ['normal','light','skip'].forEach(function(m) {
+                var active = m === _dm;
+                var bg = active ? '#FFF7ED' : '#FFFFFF';
+                var bd = active ? '#F97316' : '#E5E7EB';
+                var color = active ? '#C2410C' : '#6B7280';
+                var wt = active ? '800' : '600';
+                var labels = { normal: '🍚 正常吃', light: '🥗 少吃', skip: '🌙 不吃' };
+                html += '<button type="button" onclick="_p6SetDinnerMode(\'' + m + '\')" style="flex:1;padding:7px 4px;border:1px solid ' + bd + ';border-radius:10px;background:' + bg + ';color:' + color + ';font-size:12px;font-weight:' + wt + ';cursor:pointer;line-height:1.2;">' + labels[m] + '</button>';
+            });
+            html += '</div>'
+                + '<div style="font-size:11px;color:#9CA3AF;line-height:1.5;">💡 ' + _descMap[_dm] + '</div>'
+                + '</div>';
+            familyList.insertAdjacentHTML('beforeend', html);
+        } catch(e) {}
     })();
     // V162: 膳食日记/我的外食/我的复刻/我的创作 四大模块 2×2 一级入口卡
     function _renderDiaryTopCard() {
@@ -78355,6 +78414,16 @@ function _buildMealPlanPrompt(dateStr, ctx, styleCount) {
     if (ctx.recentMeals) p += '【历史食谱】\n'+ctx.recentMeals+'\n\n';
     if (ctx.dietaryGuideline) p += '【膳食指南约束 P9】\n'+ctx.dietaryGuideline+'\n\n';
     p += '推荐要求：\n1. 尽量使用家中已有食材\n2. 遵守成员忌口和健康关注\n3. 符合当季时令\n4. 避免与近7天重复\n5. 每道菜给出简短标签\n6. 每餐次给出推荐理由（breakfastReason/lunchReason/dinnerReason），说明该餐搭配的合理性，且必须显式引用《中国居民膳食指南》，例如"根据《中国居民膳食指南》推荐每日应摄入300g奶类"\n7. 每餐菜品排序规则：第一道必须是主食（米饭/杂粮饭/面条/粥/馒头/饼等，不可省略）；第二道推荐汤类菜品（如排骨汤/鱼汤/豆腐汤/蛋花汤/羹类等，若无汤类则推荐蔬菜类）；第三道及以后为主菜/副菜\n8. 优先补足"【膳食指南约束 P9】"中近3天偏低的类别（如蔬菜吃少了就多安排深色蔬菜，奶类不足就推荐牛奶/酸奶搭配）；若水果类缺口≥50%，必须在三餐或加餐中安排独立水果菜品（如苹果/香蕉/蓝莓/草莓等，不依赖奶类饮品混合来分摊）；超过目标120%的类别今天适当减少\n9. 三餐菜品覆盖的不同食材（含加餐）每天合计应达到≥12种、每周≥25种，盐、烹调油、添加糖严格控制在每日上限内\n10. 3天方案内部，同一菜品名称在全部餐次和日期中合计最多出现1次（允许菜品中的相同食材单独出现，但整道菜全名不可重复，如"牛肉炒莲藕"出现后，任何一天/一餐不得再出现"牛肉炒莲藕"）\n11. 【新增·必须输出】每个 style 必须包含以下三个跟踪字段：\n    - usedFromFridge: 数组，列出本方案三餐从冰箱用掉的所有食材及大致用量，如 ["猪肉×500g","青椒×3个","菠菜×1把"]；若某餐没用到冰箱食材则写 []\n    - missingItems: 数组，列出做这整套三餐方案缺少的调料/辅料名称（不必写量），如 ["豆瓣酱","姜","生抽"]；如果家里基本有齐就返回 []\n    - skippedDinner: 布尔值，晚餐是否需要跳过（true=晚餐推荐"轻断食"文案，dinner 数组可保留菜品但建议用户跳过）\n\n';
+    // P6: 晚餐偏好三档感知
+    try {
+        var _p6mp = JSON.parse(lsGet('mealPrefs') || '{}');
+        var _p6dm = _p6mp.dinnerMode || 'normal';
+        if (_p6dm === 'skip') {
+            p += '⚠️ 【晚餐轻断食模式】用户今晚不吃晚饭。所有方案的晚餐(dinner)数组可给出清淡的水果/饮品/零嘴（如苹果、酸奶、坚果），并将 skippedDinner 设为 true，dinnerReason 写"今晚轻断食，多喝水早点休息"。\n\n';
+        } else if (_p6dm === 'light') {
+            p += '⚠️ 【晚餐轻量模式】用户希望晚餐清淡少油、量少，可省略主食或仅用少量杂粮饭，dinner 菜品控制在午餐的 60% 量，避免红烧/油炸/大补汤，优先蛋花汤/蔬菜汤/清炒蔬菜。\n\n';
+        }
+    } catch(e) {}
     p += '严格按以下JSON格式返回（不要包含markdown代码块标记）：\n';
     if (hasExisting) {
         p += '{"styles":[{"name":"快手风","breakfast":[{"name":"菜名","tag":"标签"}],"lunch":[{"name":"菜名","tag":"标签"}],"dinner":[{"name":"菜名","tag":"标签"}],"breakfastReason":"早餐搭配理由","lunchReason":"午餐搭配理由","dinnerReason":"晚餐搭配理由","usedFromFridge":["猪肉×500g","青椒×3个","菠菜×1把"],"missingItems":["豆瓣酱","姜"],"skippedDinner":false},{"name":"养生风","breakfast":[...],"lunch":[...],"dinner":[...],"breakfastReason":"...","lunchReason":"...","dinnerReason":"...","usedFromFridge":[...],"missingItems":[...],"skippedDinner":false}]}';
