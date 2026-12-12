@@ -124,7 +124,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
             "text_fast": "deepseek-ai/DeepSeek-V4-Flash",
         },
         # V711r: 提到首位（priority=1）——硅基流动 deepseek 实测稳定可用、速度快
-        "priority": 1,
+        # V712: siliconflow 402 Payment Required 额度耗尽 → 降为次选（priority=2）
+        "priority": 2,
         "cost": 0.0000001,  # 约 0.1元/百万token
     },
     "dashscope": {
@@ -138,7 +139,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         # V374: 未配置 Key 时彻底禁用——不进入路由、不发起任何请求、不再产生 AI 失败日志；
         # 配置 Key 后才自动启用，且优先级排到最后（仅作显式配置后的兜底）。
         "enabled": bool(os.getenv("DASHSCOPE_API_KEY", "") or os.getenv("ALIYUN_API_KEY", "")),
-        "priority": 9,
+        # V712: siliconflow 402 → dashscope 提为首选（priority=0）
+        "priority": 0,
         "cost": 0.0000003,
     },
     "deepseek": {
