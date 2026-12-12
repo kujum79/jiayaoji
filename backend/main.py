@@ -8278,6 +8278,17 @@ def admin_alert_test() -> Dict[str, Any]:
     raise RuntimeError("V565 告警链路自检（admin_alert_test 故意抛出）")
 
 
+@app.post("/api/admin/monthly-report")
+async def admin_monthly_report() -> Dict[str, Any]:
+    """V713: 手动触发月度成本报告推送（超管用，限频 60 秒 1 次）。"""
+    now = time.time()
+    if now - _last_alert_test_ts.get("ts2", 0) < 60:
+        return {"ok": False, "error": "测试过于频繁"}
+    _last_alert_test_ts["ts2"] = now
+    await _send_monthly_budget_report()
+    return {"ok": True, "msg": "月度报告已推送，请查告警群"}
+
+
 @app.post("/api/admin/usage")
 def admin_ai_usage() -> Dict[str, Any]:
     """V363: 今日 AI 配额使用快照（超管系统监控用）。"""
