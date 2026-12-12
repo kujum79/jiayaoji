@@ -8289,6 +8289,19 @@ async def admin_monthly_report() -> Dict[str, Any]:
     return {"ok": True, "msg": "月度报告已推送，请查告警群"}
 
 
+@app.get("/api/admin/env-check")
+async def admin_env_check() -> Dict[str, Any]:
+    """V714: 诊断环境变量加载情况。"""
+    import os
+    return {
+        "DEEPSEEK_API_KEY_present": bool(os.getenv("DEEPSEEK_API_KEY")),
+        "DEEPSEEK_API_KEY_len": len(os.getenv("DEEPSEEK_API_KEY", "")),
+        "DASHSCOPE_API_KEY_present": bool(os.getenv("DASHSCOPE_API_KEY")),
+        "SILICONFLOW_API_KEY_present": bool(os.getenv("SILICONFLOW_API_KEY")),
+        "ALERT_WEBHOOK_URL_present": bool(os.getenv("ALERT_WEBHOOK_URL")),
+    }
+
+
 @app.post("/api/admin/usage")
 def admin_ai_usage() -> Dict[str, Any]:
     """V363: 今日 AI 配额使用快照（超管系统监控用）。"""
