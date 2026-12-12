@@ -37767,12 +37767,11 @@ function _qpLoadPlans(isRefresh) {
       +   '<div class="qp-dots"><span></span><span></span><span></span></div>'
       + '</div>';
 
-    // 检查缓存（同 tab + 同 meal + 同冰箱快照 30 秒内复用）
-    var fridgeSnap = JSON.stringify(_qpGetFridgeForAPI().map(function(i){return i.name + (i.expiring?'!':'');}).sort());
-    var newKey = _qpGetDateKey() + '|' + _qpState.meal + '|' + fridgeSnap;
+    // 检查缓存（同日期 + 同 meal 缓存 24h，只有换一批/过天才刷新）
+    var newKey = _qpGetDateKey() + '|' + _qpState.meal;
     var cached = null;
     try { cached = lsGet('_qpCache_' + newKey); } catch(e) {}
-    if (!isRefresh && cached && cached.plans && Date.now() - (cached.ts || 0) < 60000) {
+    if (!isRefresh && cached && cached.plans && Date.now() - (cached.ts || 0) < 86400000) {
         _qpRenderPlans(cached.plans);
         _qpState.loading = false;
         return;
