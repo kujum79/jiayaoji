@@ -37890,12 +37890,17 @@ function _qpRenderPlans(plans) {
         // V718b: 区域名短化 — "快手菜"→"快手："、"营养汤"→"营养："、"省心主食"→"省心："
         var styleLabel = ({'快手菜':'快手：','营养汤':'营养：','省心主食':'省心：','省心主食里':'省心：'})[planStyle] || planStyle;
 
-        // V719b: 每道菜极简 — checkbox + 菜名，无外框，无 tag
+        // V719b: 每道菜极简 — checkbox + 菜名，无外框，无 tag；tooltip 显示 tag + dish_ingredients
         var dishChips = (plan.dishes || []).map(function(d) {
             var nm = String(d.name || '').trim();
             var tag = d.tag ? String(d.tag).trim() : '';
-            // tag 移到 title tooltip 里，不显示在菜名右边
-            var tip = tag || '';
+            // V722: dish_ingredients — 单道菜的冰箱用量
+            var di = Array.isArray(d.dish_ingredients) ? d.dish_ingredients : [];
+            // tooltip: tag, 食材×量、食材×量
+            var tipParts = [];
+            if (tag) tipParts.push(tag);
+            if (di.length) tipParts.push(di.join('、'));
+            var tip = tipParts.join('，');
             return '<label style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;cursor:pointer;margin:0 6px 0 0;font-size:12px;" title="' + escapeHtml(tip) + '">'
                  + '<input type="checkbox" class="qp-dish-cb" data-plan="' + idx + '" value="' + escapeHtml(nm) + '" style="width:12px;height:12px;accent-color:#F97316;">'
                  + '<span style="color:#374151;">' + escapeHtml(nm) + '</span>'
@@ -38330,23 +38335,23 @@ function _qpFallbackPlans() {
     var seasonalSoup = { 春:'菠菜豆腐汤', 夏:'冬瓜番茄汤', 秋:'山药排骨汤', 冬:'萝卜羊肉汤' }[season] || '番茄蛋花汤';
     if (meal === 'breakfast') {
         return [
-            { name:'方案A·快手菜', dishes:[{name:'番茄鸡蛋面',tag:'快手'},{name:'凉拌黄瓜',tag:'清爽'}], used_from_fridge:['鸡蛋×2','番茄×1','黄瓜×1'], missing_items:['面条(可选)'], reason:'15分钟搞定，番茄鸡蛋最百搭' },
-            { name:'方案B·营养汤', dishes:[{name:'小米南瓜粥',tag:'暖胃'},{name:'煮鸡蛋',tag:'蛋白'},{name:'凉拌菠菜',tag:'补铁'}], used_from_fridge:['小米×1杯','南瓜×200g','菠菜×1把','鸡蛋×2'], missing_items:[], reason:'一碗粥配蛋白，养胃好消化' },
-            { name:'方案C·省心主食', dishes:[{name:'葱花鸡蛋饼',tag:'快手'},{name:'小米粥',tag:'暖胃'}], used_from_fridge:['面粉×150g','鸡蛋×2','小米×半杯'], missing_items:['葱(可选)'], reason:'一锅搞定，适合早上着急' },
+            { name:'方案A·快手菜', dishes:[{name:'番茄鸡蛋面',tag:'快手',dish_ingredients:['鸡蛋×2','番茄×1']},{name:'凉拌黄瓜',tag:'清爽',dish_ingredients:['黄瓜×1']}], used_from_fridge:['鸡蛋×2','番茄×1','黄瓜×1'], missing_items:['面条(可选)'], reason:'15分钟搞定，番茄鸡蛋最百搭' },
+            { name:'方案B·营养汤', dishes:[{name:'小米南瓜粥',tag:'暖胃',dish_ingredients:['小米×半杯','南瓜×200g']},{name:'煮鸡蛋',tag:'蛋白',dish_ingredients:['鸡蛋×2']},{name:'凉拌菠菜',tag:'补铁',dish_ingredients:['菠菜×1把']}], used_from_fridge:['小米×1杯','南瓜×200g','菠菜×1把','鸡蛋×2'], missing_items:[], reason:'一碗粥配蛋白，养胃好消化' },
+            { name:'方案C·省心主食', dishes:[{name:'葱花鸡蛋饼',tag:'快手',dish_ingredients:['面粉×150g','鸡蛋×2']},{name:'小米粥',tag:'暖胃',dish_ingredients:['小米×半杯']}], used_from_fridge:['面粉×150g','鸡蛋×2','小米×半杯'], missing_items:['葱(可选)'], reason:'一锅搞定，适合早上着急' },
         ];
     }
     if (meal === 'lunch') {
         return [
-            { name:'方案A·快手菜', dishes:[{name:'青椒肉丝',tag:'快手'},{name:'清炒菠菜',tag:'补铁'},{name:'米饭',tag:'主食'}], used_from_fridge:['猪肉×500g','青椒×3个','菠菜×1把'], missing_items:['豆瓣酱(可选)'], reason:'猪肉快过期优先消耗，15分钟三道菜' },
-            { name:'方案B·营养汤', dishes:[{name:seasonalSoup,tag:'滋补'},{name:'米饭',tag:'主食'},{name:'白灼绿叶菜',tag:'清淡'}], used_from_fridge:['绿叶菜×1把'], missing_items:['排骨(可选)'], reason:season+'季喝'+seasonalSoup+'暖胃，一道汤一碗饭' },
-            { name:'方案C·省心主食', dishes:[{name:'电饭煲焖饭',tag:'快手'},{name:'凉拌黄瓜',tag:'清爽'}], used_from_fridge:[], missing_items:['大米','黄瓜'], reason:'一个锅搞定，焖饭时可以干别的' },
+            { name:'方案A·快手菜', dishes:[{name:'青椒肉丝',tag:'快手',dish_ingredients:['猪肉×300g','青椒×3个']},{name:'清炒菠菜',tag:'补铁',dish_ingredients:['菠菜×1把']},{name:'米饭',tag:'主食',dish_ingredients:[]}], used_from_fridge:['猪肉×500g','青椒×3个','菠菜×1把'], missing_items:['豆瓣酱(可选)'], reason:'猪肉快过期优先消耗，15分钟三道菜' },
+            { name:'方案B·营养汤', dishes:[{name:seasonalSoup,tag:'滋补',dish_ingredients:[seasonalSoup==='山药排骨汤'?'山药×200g':seasonalSoup==='萝卜羊肉汤'?'萝卜×300g':'绿叶菜×1把']},{name:'米饭',tag:'主食',dish_ingredients:[]},{name:'白灼绿叶菜',tag:'清淡',dish_ingredients:['绿叶菜×1把']}], used_from_fridge:['绿叶菜×1把'], missing_items:['排骨(可选)'], reason:season+'季喝'+seasonalSoup+'暖胃，一道汤一碗饭' },
+            { name:'方案C·省心主食', dishes:[{name:'电饭煲焖饭',tag:'快手',dish_ingredients:[]},{name:'凉拌黄瓜',tag:'清爽',dish_ingredients:['黄瓜×1']}], used_from_fridge:[], missing_items:['大米','黄瓜'], reason:'一个锅搞定，焖饭时可以干别的' },
         ];
     }
     // dinner
     return [
-        { name:'方案A·快手菜', dishes:[{name:'番茄鸡蛋面',tag:'快手'},{name:'白灼小白菜',tag:'清淡'}], used_from_fridge:['番茄×1','鸡蛋×2','小白菜×1把'], missing_items:['面条'], reason:'晚上吃点清淡的，好消化' },
-        { name:'方案B·营养汤', dishes:[{name:seasonalSoup,tag:'暖胃'},{name:'小米饭',tag:'主食'}], used_from_fridge:[], missing_items:['小米','排骨(可选)'], reason:'一碗汤配小米饭，暖胃不油腻' },
-        { name:'方案C·省心主食', dishes:[{name:'皮蛋瘦肉粥',tag:'省心'}], used_from_fridge:[], missing_items:['皮蛋','瘦肉'], reason:'一锅粥搞定全家晚餐' },
+        { name:'方案A·快手菜', dishes:[{name:'番茄鸡蛋面',tag:'快手',dish_ingredients:['番茄×1','鸡蛋×2']},{name:'白灼小白菜',tag:'清淡',dish_ingredients:['小白菜×1把']}], used_from_fridge:['番茄×1','鸡蛋×2','小白菜×1把'], missing_items:['面条'], reason:'晚上吃点清淡的，好消化' },
+        { name:'方案B·营养汤', dishes:[{name:seasonalSoup,tag:'暖胃',dish_ingredients:[]},{name:'小米饭',tag:'主食',dish_ingredients:[]}], used_from_fridge:[], missing_items:['小米','排骨(可选)'], reason:'一碗汤配小米饭，暖胃不油腻' },
+        { name:'方案C·省心主食', dishes:[{name:'皮蛋瘦肉粥',tag:'省心',dish_ingredients:[]}], used_from_fridge:[], missing_items:['皮蛋','瘦肉'], reason:'一锅粥搞定全家晚餐' },
     ];
 }
 

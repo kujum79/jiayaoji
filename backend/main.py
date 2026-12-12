@@ -4508,13 +4508,15 @@ def _build_quick_meal_prompt(req: QuickMealPlanRequest) -> str:
   "plans": [
     {{
       "name": "方案X·风格",
-      "dishes": [{{"name": "菜名", "tag": "标签"}}],
-      "used_from_fridge": ["食材×用量"],
+      "dishes": [{{"name": "菜名", "tag": "标签", "dish_ingredients": ["鸡蛋×2", "番茄×1"]}}],
+      "used_from_fridge": ["食材×用量（所有菜合计）"],
       "missing_items": ["缺少的调料/辅料，若不需要则返回 []"],
       "reason": "一句话推荐理由"
     }}
   ]
-}}"""
+}}
+
+⚠️ dish_ingredients 是这**单独一道菜**从冰箱用了什么，用于鼠标悬停提示；used_from_fridge 是整套方案合计。"""
 
 
 @app.post("/api/quick_meal_plan", dependencies=[Depends(check_ai_quota)])
@@ -4569,9 +4571,11 @@ async def quick_meal_plan(req: QuickMealPlanRequest):
                 if isinstance(d, dict):
                     nm = str(d.get("name", "")).strip()
                     if nm:
-                        dishes.append({"name": nm, "tag": str(d.get("tag", "")).strip()})
+                        di = d.get("dish_ingredients", [])
+                        di_list = [str(x).strip() for x in di if str(x).strip()] if isinstance(di, list) else []
+                        dishes.append({"name": nm, "tag": str(d.get("tag", "")).strip(), "dish_ingredients": di_list})
                 elif isinstance(d, str) and d.strip():
-                    dishes.append({"name": d.strip(), "tag": ""})
+                    dishes.append({"name": d.strip(), "tag": "", "dish_ingredients": []})
         if not dishes:
             continue
         used = p.get("used_from_fridge", [])
