@@ -37939,7 +37939,18 @@ function _qpRenderPlans(plans) {
           + '</div>';
     }
 
+    // Phase 7: 反向检测 — 三餐计划是否已规划过这一餐
+    var _qpDateKey = _qpGetDateKey();
+    var _qpAlready = _p7GetApplied(_qpDateKey, _qpState.meal);
+    var _qpWarnHtml = '';
+    if (_qpAlready && _qpAlready.source === 'mp') {
+        _qpWarnHtml = '<div style="margin-bottom:8px;padding:8px 12px;background:#FEF3C7;border:1px solid #FCD34D;border-radius:8px;font-size:11px;color:#92400E;font-weight:600;line-height:1.5;">'
+            + '⚠️ 三餐计划已规划过这一餐。再次"一键加入"会覆盖已选菜品并重新扣减冰箱。'
+            + '</div>';
+    }
+
     listEl.innerHTML = ''
+      + _qpWarnHtml
       + '<div style="border:1px solid #E5E7EB;border-radius:12px;padding:10px 12px;background:#fff;">'
       +   '<div style="display:flex;flex-wrap:wrap;gap:2px;">' + chipHtml + '</div>'
       +   usedHtml + shopHtml
@@ -37964,6 +37975,37 @@ function _qpToggleReasons(btn) {
     var show = box.style.display === 'none';
     box.style.display = show ? 'block' : 'none';
     btn.innerHTML = show ? '💡 推荐理由 ▲' : '💡 推荐理由 ▼';
+}
+
+// Phase 7: 已规划标记 — 统一 key + 读写函数
+// 标记结构：{ "2026-12-12_breakfast": { source:"qp|mp", ts:1234567890, usedFromFridge:[...], missingItems:[...] } }
+function _p7GetAppliedMap() {
+    try { return JSON.parse(lsGet('_p7AppliedMeals') || '{}'); } catch(e) { return {}; }
+}
+function _p7MarkApplied(dateKey, mealKey, source, usedArr, missingArr) {
+    try {
+        var m = _p7GetAppliedMap();
+        m[dateKey + '_' + mealKey] = {
+            source: source || 'unknown',
+            ts: Date.now(),
+            usedFromFridge: Array.isArray(usedArr) ? usedArr.slice() : [],
+            missingItems: Array.isArray(missingArr) ? missingArr.slice() : [],
+        };
+        lsSet('_p7AppliedMeals', JSON.stringify(m));
+    } catch(e) {}
+}
+function _p7IsApplied(dateKey, mealKey) {
+    return !!_p7GetAppliedMap()[dateKey + '_' + mealKey];
+}
+function _p7GetApplied(dateKey, mealKey) {
+    return _p7GetAppliedMap()[dateKey + '_' + mealKey] || null;
+}
+function _p7ClearApplied(dateKey, mealKey) {
+    try {
+        var m = _p7GetAppliedMap();
+        delete m[dateKey + '_' + mealKey];
+        lsSet('_p7AppliedMeals', JSON.stringify(m));
+    } catch(e) {}
 }
 
 // 一键加入勾选的菜品
@@ -38031,6 +38073,16 @@ function _qpApplySelected() {
     }
 
     showToast('✅ 已加入 ' + selected.length + ' 道菜 — 冰箱扣食材 + 采购清单已更新');
+    // Phase 7: 标记已规划 — 让三餐计划页知道这一餐已经处理过
+    // 如果之前是 mp 标记（被三餐计划覆盖过），现在 qp 重新应用 = 覆盖，先清理再写入
+    try {
+        var _prev = _p7GetApplied(dateKey, mealKey);
+        if (_prev && _prev.source === 'mp') {
+            _p7ClearApplied(dateKey, mealKey);
+            showToast('🔄 覆盖三餐计划的选择：已重新扣减冰箱');
+        }
+        _p7MarkApplied(dateKey, mealKey, 'qp', mergedUsed, mergedMissing);
+    } catch(e) {}
     _qpRefreshPlans();
 }
 
@@ -79149,6 +79201,20 @@ function _renderMealPlanBody() {
         return;
     }
     var html = '';
+    // Phase 7: 检测哪些餐已被首页快规划处理过 → 顶部显示提示条
+    var _mpDateKey = _mealPlanState.dateKey;
+    var _mpQpApplied = [];
+    ['breakfast','lunch','dinner'].forEach(function(mk) {
+        var a = _p7GetApplied(_mpDateKey, mk);
+        if (a && a.source === 'qp') _mpQpApplied.push({ meal: mk, applied: a });
+    });
+    if (_mpQpApplied.length) {
+        var _mpQpNames = _mpQpApplied.map(function(x){ return {breakfast:'早餐',lunch:'午餐',dinner:'晚餐'}[x.meal]; }).join('、');
+        html += '<div style="margin-bottom:10px;padding:10px 14px;background:#FEF3C7;border:1px solid #FCD34D;border-radius:10px;font-size:11px;color:#92400E;font-weight:600;line-height:1.7;">'
+            + '📍 检测到：<b>' + _mpQpNames + '</b> 已由「首页快规划」选择并扣过冰箱。<br>'
+            + '若在三餐计划覆盖这些餐，保存时将 <b>统一重新扣减冰箱（覆盖首页的扣减）</b>，采购清单自动去重。'
+            + '</div>';
+    }
     html += '<div class="mp-section-row"><span class="mp-section-title">当日规划</span>' + _aiBadgeHtml({ isAIGenerated: true }) + '<div class="mp-cards">';
     for (var i=0; i<_mealPlanState.styles.length; i++) {
         var s = _mealPlanState.styles[i];
@@ -79698,36 +79764,57 @@ function saveMealPlan() {
     showToast('✅ 已保存并确认三餐（'+result.total+'道菜+加餐'+ getPlannedSnacks(_mealPlanState.dateKey).length +'项）');
     if (typeof renderDiary==='function') renderDiary();
 
-    // ===== P5: 自动联动 — 扣冰箱 + 合并采购清单 =====
+    // ===== P5 + P7: 自动联动 — 扣冰箱 + 合并采购清单（Phase 7 guard 防重复扣）=====
     try {
         var curStyle = _mealPlanState.styles[_mealPlanState.currentStyle];
-        // 扣冰箱 usedFromFridge
+        var _mpDateKey = _mealPlanState.dateKey;
+        var _mpMeals = ['breakfast', 'lunch', 'dinner'];
+        // Phase 7 guard: 哪些餐已被首页 qp 处理过 → 这些餐跳过"扣冰箱"（避免重复扣），但采购清单仍可合并去重
+        var _alreadyDeducted = {};
+        _mpMeals.forEach(function(mk) {
+            var applied = _p7GetApplied(_mpDateKey, mk);
+            if (applied && applied.source === 'qp') _alreadyDeducted[mk] = true;
+        });
+        var _anyAlready = Object.keys(_alreadyDeducted).length > 0;
+
+        // 扣冰箱 usedFromFridge — 只有未被首页处理过才扣
         if (curStyle && Array.isArray(curStyle.usedFromFridge) && curStyle.usedFromFridge.length) {
-            var _fid = (typeof getFamilyId === 'function') ? (getFamilyId() || '') : '';
-            var _fkey = (_fid ? _fid + '_' : '') + 'fridgeItems';
-            var _fridge = JSON.parse(lsGet(_fkey) || '[]');
-            var _deduct = 0;
-            curStyle.usedFromFridge.forEach(function(entry) {
-                var m = String(entry).match(/^([\u4e00-\u9fa5A-Za-z]+)×?\s*(.*)$/);
-                if (!m) return;
-                var _name = m[1];
-                _fridge.forEach(function(it) {
-                    var _n = String(it.name || it.Name || '');
-                    if (_n && (_n === _name || _n.indexOf(_name) >= 0 || _name.indexOf(_n) >= 0)) {
-                        if (!it.expiring) { it.expiring = true; _deduct++; }
-                    }
+            if (!_anyAlready) {
+                var _fid = (typeof getFamilyId === 'function') ? (getFamilyId() || '') : '';
+                var _fkey = (_fid ? _fid + '_' : '') + 'fridgeItems';
+                var _fridge = JSON.parse(lsGet(_fkey) || '[]');
+                var _deduct = 0;
+                curStyle.usedFromFridge.forEach(function(entry) {
+                    var m = String(entry).match(/^([\u4e00-\u9fa5A-Za-z]+)×?\s*(.*)$/);
+                    if (!m) return;
+                    var _name = m[1];
+                    _fridge.forEach(function(it) {
+                        var _n = String(it.name || it.Name || '');
+                        if (_n && (_n === _name || _n.indexOf(_name) >= 0 || _name.indexOf(_n) >= 0)) {
+                            if (!it.expiring) { it.expiring = true; _deduct++; }
+                        }
+                    });
                 });
-            });
-            if (_deduct) { lsSet(_fkey, JSON.stringify(_fridge)); setTimeout(function(){ showToast('📦 冰箱 ' + _deduct + ' 种已标记即将用完'); }, 1500); }
-        }
-        // 合并采购清单 missingItems
-        if (curStyle && Array.isArray(curStyle.missingItems) && curStyle.missingItems.length) {
-            if (typeof mergeShoppingList === 'function') {
-                mergeShoppingList(curStyle.missingItems, 'AI三餐计划·' + _mealPlanState.dateKey + '·' + curStyle.name);
-                setTimeout(function(){ showToast('🛒 ' + curStyle.missingItems.length + ' 种补购食材已加采购清单'); }, 2000);
+                if (_deduct) { lsSet(_fkey, JSON.stringify(_fridge)); setTimeout(function(){ showToast('📦 冰箱 ' + _deduct + ' 种已标记即将用完'); }, 1500); }
+            } else {
+                // 已被首页处理过 → 跳过，不重复扣，但提示用户
+                var _skippedList = Object.keys(_alreadyDeducted).map(function(mk){ return {breakfast:'早餐',lunch:'午餐',dinner:'晚餐'}[mk]; }).join('、');
+                setTimeout(function(){ showToast('📦 '+_skippedList+' 已由首页快规划扣过冰箱，本次跳过（不重复扣）'); }, 1500);
             }
         }
-    } catch(e2) { console.warn('P5 联动失败（不阻断保存）', e2); }
+        // 合并采购清单 missingItems — mergeShoppingList 内部已做去重，重复写安全
+        if (curStyle && Array.isArray(curStyle.missingItems) && curStyle.missingItems.length) {
+            if (typeof mergeShoppingList === 'function') {
+                mergeShoppingList(curStyle.missingItems, 'AI三餐计划·' + _mpDateKey + '·' + curStyle.name);
+                setTimeout(function(){ showToast('🛒 ' + curStyle.missingItems.length + ' 种补购食材已加采购清单（自动去重）'); }, 2000);
+            }
+        }
+
+        // Phase 7: 标记三餐计划 source=mp，覆盖首页 qp 标记（"后应用的 merge 前者"）
+        _mpMeals.forEach(function(mk) {
+            _p7MarkApplied(_mpDateKey, mk, 'mp', curStyle ? curStyle.usedFromFridge : [], curStyle ? curStyle.missingItems : []);
+        });
+    } catch(e2) { console.warn('P5+P7 联动失败（不阻断保存）', e2); }
 }
 
 // ============================================================
