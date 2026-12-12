@@ -37715,17 +37715,29 @@ function _qpLoadPlans(isRefresh) {
         listEl.innerHTML = '<div style="font-size:13px;color:#9CA3AF;text-align:center;padding:20px 0;">登录后获取 AI 推荐方案</div>';
         return;
     }
-    if (_qpState.loading) return;
-    _qpState.loading = true;
 
-    // 晚餐跳过偏好
+    // V717: 先检查晚餐跳过偏好（命中则秒出，不显示 loading）
     var prefs = {};
     try { prefs = lsGet('mealPrefs') || {}; } catch(e) {}
     if (_qpState.meal === 'dinner' && prefs.dinnerMode === 'skip') {
         _qpRenderDinnerSkipped(listEl);
-        _qpState.loading = false;
         return;
     }
+
+    // V717: 先检查缓存（命中则秒出，不显示 loading 动画）
+    var newKey = _qpGetDateKey() + '|' + _qpState.meal;
+    var cached = null;
+    try { cached = lsGet('_qpCache_' + newKey); } catch(e) {}
+    console.log('[QP] loadPlans tab=' + _qpState.tab + ' meal=' + _qpState.meal + ' dateKey=' + _qpGetDateKey() + ' isRefresh=' + !!isRefresh + ' hasCached=' + !!cached + ' cachedPlans=' + (cached ? cached.plans.length : 'N/A') + ' ageSec=' + (cached ? Math.floor((Date.now() - cached.ts)/1000) : 'N/A'));
+    if (!isRefresh && cached && cached.plans && cached.plans.length > 0 && Date.now() - (cached.ts || 0) < 86400000) {
+        _qpState.plans = cached.plans;
+        _qpRenderPlans(cached.plans);
+        return;
+    }
+
+    // 缓存 miss，开始 loading
+    if (_qpState.loading) return;
+    _qpState.loading = true;
 
     // Loading UI：potrace 追踪官方 PNG → 精确 SVG + 分层动画（inline 确保 CSS 动画生效）
     listEl.innerHTML = ''
@@ -37770,17 +37782,6 @@ function _qpLoadPlans(isRefresh) {
       +   '<div class="qp-text">AI 大厨正在为您搭配营养…</div>'
       +   '<div class="qp-dots"><span></span><span></span><span></span></div>'
       + '</div>';
-
-    // 检查缓存（同日期 + 同 meal 缓存 24h，只有换一批/过天才刷新）
-    var newKey = _qpGetDateKey() + '|' + _qpState.meal;
-    var cached = null;
-    try { cached = lsGet('_qpCache_' + newKey); } catch(e) {}
-    if (!isRefresh && cached && cached.plans && cached.plans.length > 0 && Date.now() - (cached.ts || 0) < 86400000) {
-        _qpState.plans = cached.plans;  // V716: 缓存命中也要填 plans！
-        _qpRenderPlans(cached.plans);
-        _qpState.loading = false;
-        return;
-    }
 
     // 调后端 API（fetch with 60s timeout）
     var controller = new AbortController();
