@@ -37771,7 +37771,8 @@ function _qpLoadPlans(isRefresh) {
     var newKey = _qpGetDateKey() + '|' + _qpState.meal;
     var cached = null;
     try { cached = lsGet('_qpCache_' + newKey); } catch(e) {}
-    if (!isRefresh && cached && cached.plans && Date.now() - (cached.ts || 0) < 86400000) {
+    if (!isRefresh && cached && cached.plans && cached.plans.length > 0 && Date.now() - (cached.ts || 0) < 86400000) {
+        _qpState.plans = cached.plans;  // V716: 缓存命中也要填 plans！
         _qpRenderPlans(cached.plans);
         _qpState.loading = false;
         return;
@@ -37801,12 +37802,16 @@ function _qpLoadPlans(isRefresh) {
             _qpState.plans = data.plans;
             _qpRenderPlans(data.plans);
         } else {
-            // 降级到内置模板
-            _qpRenderPlans(_qpFallbackPlans());
+            // 降级到内置模板 —— V716: 也要填 _qpState.plans，否则一键加入永远 fail
+            var fb = _qpFallbackPlans();
+            _qpState.plans = fb;
+            _qpRenderPlans(fb);
         }
     }).catch(function(err){
         _qpState.loading = false;
-        _qpRenderPlans(_qpFallbackPlans());
+        var fb = _qpFallbackPlans();
+        _qpState.plans = fb;  // V716: catch 里也要填 plans！
+        _qpRenderPlans(fb);
     });
 }
 
