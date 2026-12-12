@@ -149,7 +149,7 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "models": {
             "text": "deepseek-chat",
         },
-        "priority": 4,
+        "priority": 3,  # V714: 提到 3 作为第 3 优先（dashscope→siliconflow→deepseek 官方→pollinations→agnes）
         "cost": 0.0000005,
     },
     # V119: 图像兜底（免费无 Key 公共服务，GET /prompt/{prompt} 返回图片二进制）
