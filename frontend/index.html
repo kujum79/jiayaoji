@@ -78054,6 +78054,14 @@ async function _generateMealPlanStyles(planDate) {
         if (parsed && parsed.styles && parsed.styles.length>=2) {
             // V387: AI 返回方案也按实际就餐人数裁剪，防止 1 人食出现多人份菜量
             parsed.styles = _trimStylesForServings(parsed.styles, _mealPlanEffectiveServings());
+            // P5: AI 字段补全 — usedFromFridge/missingItems/skippedDinner 任何一个漏了都给默认值
+            if (Array.isArray(parsed.styles)) {
+                parsed.styles.forEach(function(st){
+                    if (!Array.isArray(st.usedFromFridge)) st.usedFromFridge = [];
+                    if (!Array.isArray(st.missingItems)) st.missingItems = [];
+                    if (typeof st.skippedDinner !== 'boolean') st.skippedDinner = false;
+                });
+            }
             // AI 成功：更新方案并重新渲染
             if (existingStyle) {
                 // 去重：若已有计划与AI方案同名，替换而非重复添加
@@ -78346,12 +78354,12 @@ function _buildMealPlanPrompt(dateStr, ctx, styleCount) {
     if (ctx.knowledgeBits) p += '【知识库参考】\n'+ctx.knowledgeBits+'\n\n';
     if (ctx.recentMeals) p += '【历史食谱】\n'+ctx.recentMeals+'\n\n';
     if (ctx.dietaryGuideline) p += '【膳食指南约束 P9】\n'+ctx.dietaryGuideline+'\n\n';
-    p += '推荐要求：\n1. 尽量使用家中已有食材\n2. 遵守成员忌口和健康关注\n3. 符合当季时令\n4. 避免与近7天重复\n5. 每道菜给出简短标签\n6. 每餐次给出推荐理由（breakfastReason/lunchReason/dinnerReason），说明该餐搭配的合理性，且必须显式引用《中国居民膳食指南》，例如"根据《中国居民膳食指南》推荐每日应摄入300g奶类"\n7. 每餐菜品排序规则：第一道必须是主食（米饭/杂粮饭/面条/粥/馒头/饼等，不可省略）；第二道推荐汤类菜品（如排骨汤/鱼汤/豆腐汤/蛋花汤/羹类等，若无汤类则推荐蔬菜类）；第三道及以后为主菜/副菜\n8. 优先补足"【膳食指南约束 P9】"中近3天偏低的类别（如蔬菜吃少了就多安排深色蔬菜，奶类不足就推荐牛奶/酸奶搭配）；若水果类缺口≥50%，必须在三餐或加餐中安排独立水果菜品（如苹果/香蕉/蓝莓/草莓等，不依赖奶类饮品混合来分摊）；超过目标120%的类别今天适当减少\n9. 三餐菜品覆盖的不同食材（含加餐）每天合计应达到≥12种、每周≥25种，盐、烹调油、添加糖严格控制在每日上限内\n10. 3天方案内部，同一菜品名称在全部餐次和日期中合计最多出现1次（允许菜品中的相同食材单独出现，但整道菜全名不可重复，如"牛肉炒莲藕"出现后，任何一天/一餐不得再出现"牛肉炒莲藕"）\n\n';
+    p += '推荐要求：\n1. 尽量使用家中已有食材\n2. 遵守成员忌口和健康关注\n3. 符合当季时令\n4. 避免与近7天重复\n5. 每道菜给出简短标签\n6. 每餐次给出推荐理由（breakfastReason/lunchReason/dinnerReason），说明该餐搭配的合理性，且必须显式引用《中国居民膳食指南》，例如"根据《中国居民膳食指南》推荐每日应摄入300g奶类"\n7. 每餐菜品排序规则：第一道必须是主食（米饭/杂粮饭/面条/粥/馒头/饼等，不可省略）；第二道推荐汤类菜品（如排骨汤/鱼汤/豆腐汤/蛋花汤/羹类等，若无汤类则推荐蔬菜类）；第三道及以后为主菜/副菜\n8. 优先补足"【膳食指南约束 P9】"中近3天偏低的类别（如蔬菜吃少了就多安排深色蔬菜，奶类不足就推荐牛奶/酸奶搭配）；若水果类缺口≥50%，必须在三餐或加餐中安排独立水果菜品（如苹果/香蕉/蓝莓/草莓等，不依赖奶类饮品混合来分摊）；超过目标120%的类别今天适当减少\n9. 三餐菜品覆盖的不同食材（含加餐）每天合计应达到≥12种、每周≥25种，盐、烹调油、添加糖严格控制在每日上限内\n10. 3天方案内部，同一菜品名称在全部餐次和日期中合计最多出现1次（允许菜品中的相同食材单独出现，但整道菜全名不可重复，如"牛肉炒莲藕"出现后，任何一天/一餐不得再出现"牛肉炒莲藕"）\n11. 【新增·必须输出】每个 style 必须包含以下三个跟踪字段：\n    - usedFromFridge: 数组，列出本方案三餐从冰箱用掉的所有食材及大致用量，如 ["猪肉×500g","青椒×3个","菠菜×1把"]；若某餐没用到冰箱食材则写 []\n    - missingItems: 数组，列出做这整套三餐方案缺少的调料/辅料名称（不必写量），如 ["豆瓣酱","姜","生抽"]；如果家里基本有齐就返回 []\n    - skippedDinner: 布尔值，晚餐是否需要跳过（true=晚餐推荐"轻断食"文案，dinner 数组可保留菜品但建议用户跳过）\n\n';
     p += '严格按以下JSON格式返回（不要包含markdown代码块标记）：\n';
     if (hasExisting) {
-        p += '{"styles":[{"name":"快手风","breakfast":[{"name":"菜名","tag":"标签"}],"lunch":[{"name":"菜名","tag":"标签"}],"dinner":[{"name":"菜名","tag":"标签"}],"breakfastReason":"早餐搭配理由","lunchReason":"午餐搭配理由","dinnerReason":"晚餐搭配理由"},{"name":"养生风","breakfast":[...],"lunch":[...],"dinner":[...],"breakfastReason":"...","lunchReason":"...","dinnerReason":"..."}]}';
+        p += '{"styles":[{"name":"快手风","breakfast":[{"name":"菜名","tag":"标签"}],"lunch":[{"name":"菜名","tag":"标签"}],"dinner":[{"name":"菜名","tag":"标签"}],"breakfastReason":"早餐搭配理由","lunchReason":"午餐搭配理由","dinnerReason":"晚餐搭配理由","usedFromFridge":["猪肉×500g","青椒×3个","菠菜×1把"],"missingItems":["豆瓣酱","姜"],"skippedDinner":false},{"name":"养生风","breakfast":[...],"lunch":[...],"dinner":[...],"breakfastReason":"...","lunchReason":"...","dinnerReason":"...","usedFromFridge":[...],"missingItems":[...],"skippedDinner":false}]}';
     } else {
-        p += '{"styles":[{"name":"家常风","breakfast":[{"name":"菜名","tag":"标签"}],"lunch":[{"name":"菜名","tag":"标签"}],"dinner":[{"name":"菜名","tag":"标签"}],"breakfastReason":"早餐搭配理由","lunchReason":"午餐搭配理由","dinnerReason":"晚餐搭配理由"},{"name":"快手风","breakfast":[...],"lunch":[...],"dinner":[...],"breakfastReason":"...","lunchReason":"...","dinnerReason":"..."},{"name":"养生风","breakfast":[...],"lunch":[...],"dinner":[...],"breakfastReason":"...","lunchReason":"...","dinnerReason":"..."}]}';
+        p += '{"styles":[{"name":"家常风","breakfast":[{"name":"菜名","tag":"标签"}],"lunch":[{"name":"菜名","tag":"标签"}],"dinner":[{"name":"菜名","tag":"标签"}],"breakfastReason":"早餐搭配理由","lunchReason":"午餐搭配理由","dinnerReason":"晚餐搭配理由","usedFromFridge":["猪肉×500g","青椒×3个","菠菜×1把"],"missingItems":["豆瓣酱","姜"],"skippedDinner":false},{"name":"快手风","breakfast":[...],"lunch":[...],"dinner":[...],"breakfastReason":"...","lunchReason":"...","dinnerReason":"...","usedFromFridge":[...],"missingItems":[...],"skippedDinner":false},{"name":"养生风","breakfast":[...],"lunch":[...],"dinner":[...],"breakfastReason":"...","lunchReason":"...","dinnerReason":"...","usedFromFridge":[...],"missingItems":[...],"skippedDinner":false}]}';
     }
     return p;
 }
@@ -79109,8 +79117,24 @@ function _renderMealPlanBody() {
         if (mealNutritionDishes.length > 0 && typeof renderMealRecommendation === 'function') {
             html += '<div class="mp-reason-wrap" style="display:none;">' + renderMealRecommendation(mk, mealNutritionDishes) + '</div>';
         }
+        // P5: 如果 style.skippedDinner=true 且是晚餐，替换为温馨语
+        if (mk === 'dinner' && style.skippedDinner) {
+            html += '<div style="margin:6px 0 10px;padding:10px 14px;background:linear-gradient(135deg,#FEF3C7,#FDE68A);border:1px solid #FCD34D;border-radius:10px;font-size:12px;color:#92400E;font-weight:600;">🌙 已设晚餐轻断食 · 多喝水 · 早点休息 · 你的胃会感谢你的 ❤️</div>';
+        }
         html += '</div>';
     }
+
+    // P5: 联动摘要区 — AI 返回的 usedFromFridge / missingItems
+    try {
+        var _used = style.usedFromFridge || [];
+        var _miss = style.missingItems || [];
+        if (_used.length || _miss.length) {
+            html += '<div style="margin:8px 0 12px;padding:10px 12px;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;font-size:12px;line-height:1.9;">';
+            if (_used.length) html += '<span style="color:#166534;font-weight:700;">✅ 冰箱要用：</span><span style="color:#15803D;">' + escapeHtml(_used.join('、')) + '</span>';
+            if (_miss.length) html += (_used.length ? '<br>' : '') + '<span style="color:#C2410C;font-weight:700;">⚠️ 需补购：</span><span style="color:#B45309;">' + escapeHtml(_miss.join('、')) + '</span>';
+            html += '</div>';
+        }
+    } catch(e) {}
 
     // 手动添加区
     // 第1行：[手动添加] [早餐] [输入框] [勾选框]
@@ -79604,6 +79628,37 @@ function saveMealPlan() {
     closeMealPlanPage(true);
     showToast('✅ 已保存并确认三餐（'+result.total+'道菜+加餐'+ getPlannedSnacks(_mealPlanState.dateKey).length +'项）');
     if (typeof renderDiary==='function') renderDiary();
+
+    // ===== P5: 自动联动 — 扣冰箱 + 合并采购清单 =====
+    try {
+        var curStyle = _mealPlanState.styles[_mealPlanState.currentStyle];
+        // 扣冰箱 usedFromFridge
+        if (curStyle && Array.isArray(curStyle.usedFromFridge) && curStyle.usedFromFridge.length) {
+            var _fid = (typeof getFamilyId === 'function') ? (getFamilyId() || '') : '';
+            var _fkey = (_fid ? _fid + '_' : '') + 'fridgeItems';
+            var _fridge = JSON.parse(lsGet(_fkey) || '[]');
+            var _deduct = 0;
+            curStyle.usedFromFridge.forEach(function(entry) {
+                var m = String(entry).match(/^([\u4e00-\u9fa5A-Za-z]+)×?\s*(.*)$/);
+                if (!m) return;
+                var _name = m[1];
+                _fridge.forEach(function(it) {
+                    var _n = String(it.name || it.Name || '');
+                    if (_n && (_n === _name || _n.indexOf(_name) >= 0 || _name.indexOf(_n) >= 0)) {
+                        if (!it.expiring) { it.expiring = true; _deduct++; }
+                    }
+                });
+            });
+            if (_deduct) { lsSet(_fkey, JSON.stringify(_fridge)); setTimeout(function(){ showToast('📦 冰箱 ' + _deduct + ' 种已标记即将用完'); }, 1500); }
+        }
+        // 合并采购清单 missingItems
+        if (curStyle && Array.isArray(curStyle.missingItems) && curStyle.missingItems.length) {
+            if (typeof mergeShoppingList === 'function') {
+                mergeShoppingList(curStyle.missingItems, 'AI三餐计划·' + _mealPlanState.dateKey + '·' + curStyle.name);
+                setTimeout(function(){ showToast('🛒 ' + curStyle.missingItems.length + ' 种补购食材已加采购清单'); }, 2000);
+            }
+        }
+    } catch(e2) { console.warn('P5 联动失败（不阻断保存）', e2); }
 }
 
 // ============================================================
