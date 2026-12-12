@@ -7964,6 +7964,122 @@ async def _alert_post(text: str) -> None:
         pass  # 告警通道自身故障不再告警，静默放弃
 
 
+# ===== V713: 每月 AI 成本结算 + 充值建议（每月 1 号 09:00 推群机器人） =====
+_MONTHLY_BUDGET_TASK_STARTED = False
+
+def _fmt_cost(yuan: float) -> str:
+    return f"¥{yuan:.2f}"
+
+async def _send_monthly_budget_report() -> None:
+    """汇总上月 AI 成本 + 当前 provider 状态，推给超管群。"""
+    try:
+        from backend.model_config import (
+            get_ai_cost_summary, get_provider_health, PROVIDERS,
+            load_budget, _month_key
+        )
+        now_ts = time.time()
+        cur_month = _month_key(now_ts)
+        # 上月
+        from datetime import datetime, timedelta
+        prev_date = datetime.now().replace(day=1) - timedelta(days=1)
+        prev_month = f"{prev_date.year:04d}-{prev_date.month:02d}"
+
+        # 上月成本
+        prev_cost = get_ai_cost_summary(prev_month)
+        # 本月（截至今天）
+        cur_cost = get_ai_cost_summary(cur_month)
+        # 预算
+        budget = load_budget().get("monthly", 0)
+        # provider 健康
+        health = get_provider_health()
+
+        # 构建消息
+        lines = []
+        lines.append(f"📊 家肴记 AI 月度结算 ({prev_month})")
+        lines.append(f"——————————————")
+        lines.append(f"上月调用：{prev_cost['total_calls']} 次 | tokens：{prev_cost['total_tokens']:,}")
+        lines.append(f"上月成本：{_fmt_cost(prev_cost['total_cost'])}")
+        if budget > 0:
+            pct = (prev_cost['total_cost'] / budget * 100) if budget > 0 else 0
+            lines.append(f"月度预算：{_fmt_cost(budget)}（使用率 {pct:.0f}%）")
+        lines.append(f"本月至今：{_fmt_cost(cur_cost['total_cost'])}")
+        lines.append("")
+        lines.append(f"📋 供应商状态：")
+        provider_emoji = {
+            "siliconflow": "🔵 硅基流动", "dashscope": "🟣 千问 DashScope",
+            "deepseek": "🔴 DeepSeek 官方", "agnes": "🟡 Agnes", "pollinations": "🟢 Pollinations(免费)"
+        }
+        for name, cfg in PROVIDERS.items():
+            pcfg = health.get(name, {})
+            cooling = pcfg.get("cooling", False)
+            usable = cfg.get("enabled", True) and bool(cfg.get("api_key") or cfg.get("public"))
+            cost = (prev_cost.get("by_provider", {}).get(name, {}).get("cost", 0))
+            calls = (prev_cost.get("by_provider", {}).get(name, {}).get("calls", 0))
+            status = "🟢 正常" if usable and not cooling else ("🟠 熔断中" if cooling else "🔴 未启用")
+            emoji = provider_emoji.get(name, name)
+            line2 = f"  {emoji} {status} | {calls} 次 | {_fmt_cost(cost)}"
+            lines.append(line2)
+
+        # 充值建议
+        lines.append("")
+        lines.append("💡 充值建议：")
+        if prev_cost['total_cost'] > 0:
+            lines.append(f"• 上月实际花费 {_fmt_cost(prev_cost['total_cost'])}，建议主账户充值 {_fmt_cost(max(20, prev_cost['total_cost'] * 1.5))}（1.5 倍缓冲）")
+        # 402 检测
+        cool_list = [n for n, h in health.items() if h.get("cooling")]
+        if cool_list:
+            lines.append(f"• ⚠️ 有 {len(cool_list)} 家 provider 处于熔断：{', '.join(cool_list)}，建议立即检查额度/Key")
+        # 预算超限提醒
+        if budget > 0 and prev_cost['total_cost'] >= budget * 0.9:
+            lines.append(f"• ⚠️ 上月已达预算 90%+，请考虑调预算或优化 Prompt 降 tokens")
+        lines.append("")
+        lines.append("（此消息由家肴记后端每月 1 号 09:00 自动推送）")
+
+        msg = "\n".join(lines)
+        await _alert_post(msg)
+        print(f"[monthly-budget] 已推送上月 {prev_month} 成本报告")
+    except Exception as e:
+        print(f"[monthly-budget] 推送失败：{e}")
+
+async def _monthly_budget_scheduler() -> None:
+    """V713: 每月 1 号 09:00 推月度成本报告。"""
+    global _MONTHLY_BUDGET_TASK_STARTED
+    if _MONTHLY_BUDGET_TASK_STARTED:
+        return
+    _MONTHLY_BUDGET_TASK_STARTED = True
+    await asyncio.sleep(60)  # 等其他 startup 跑完
+    # 启动后先判断：如果今天刚好是 1 号且还没推过，立即推
+    try:
+        from datetime import datetime
+        if datetime.now().day == 1 and datetime.now().hour < 10:
+            await _send_monthly_budget_report()
+    except Exception:
+        pass
+    while True:
+        try:
+            from datetime import datetime, timedelta
+            now = datetime.now()
+            # 下一个月 1 号 09:00
+            if now.month == 12:
+                nxt = datetime(now.year + 1, 1, 1, 9, 0, 0)
+            else:
+                nxt = datetime(now.year, now.month + 1, 1, 9, 0, 0)
+            wait = (nxt - now).total_seconds()
+            # 安全锁：最多等 40 天，避免浮点精度溢出
+            wait = max(60.0, min(wait, 40 * 86400))
+            await asyncio.sleep(wait)
+            await _send_monthly_budget_report()
+        except Exception as e:
+            print(f"[monthly-budget] scheduler 异常：{e}")
+            await asyncio.sleep(3600)
+
+# Startup hook
+if _MONTHLY_BUDGET_TASK_STARTED == False:  # 用 False 触发，global 会在函数里设 True
+    @app.on_event("startup")
+    async def _monthly_budget_startup() -> None:
+        asyncio.create_task(_monthly_budget_scheduler())
+
+
 def _fire_alert(payload: Dict[str, Any]) -> None:
     if not ALERT_WEBHOOK_URL:
         return
