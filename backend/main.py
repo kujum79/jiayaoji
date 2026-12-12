@@ -8078,6 +8078,61 @@ if _MONTHLY_BUDGET_TASK_STARTED == False:  # 用 False 触发，global 会在函
     @app.on_event("startup")
     async def _monthly_budget_startup() -> None:
         asyncio.create_task(_monthly_budget_scheduler())
+        asyncio.create_task(_provider_health_probe_scheduler())  # V715: 熔断恢复主动探测
+
+
+# ===== V715: Provider 熔断恢复主动探测 =====
+async def _provider_health_probe_scheduler() -> None:
+    """每 90 秒：
+    1. 对冷却中的 provider 发一个超短 ping 探测是否已恢复（充值、限流解）
+    2. 一旦成功立刻清冷却，让下次真实请求能走通
+    """
+    await asyncio.sleep(60)  # 等 startup 跑完
+    while True:
+        try:
+            from backend.model_config import (
+                PROVIDERS, _PROVIDER_HEALTH, _provider_cooling,
+                _mark_provider_ok, get_provider_health
+            )
+            now = time.time()
+            cooling_providers = [
+                n for n in PROVIDERS
+                if _provider_cooling(n) and PROVIDERS[n].get('api_key')
+            ]
+            if cooling_providers:
+                for name in cooling_providers:
+                    try:
+                        cfg = PROVIDERS[name]
+                        model = cfg.get('models', {}).get('text', '') if isinstance(cfg.get('models'), dict) else ''
+                        if not model or not cfg.get('api_key'):
+                            continue
+                        async with httpx.AsyncClient(timeout=8) as client:
+                            r = await client.post(
+                                f"{cfg['base_url']}/chat/completions",
+                                headers={
+                                    'Authorization': f"Bearer {cfg['api_key']}",
+                                    'Content-Type': 'application/json'
+                                },
+                                json={
+                                    "model": model,
+                                    "messages": [{"role": "user", "content": "hi"}],
+                                    "max_tokens": 3,  # 极短 ping
+                                }
+                            )
+                            if r.status_code == 200:
+                                _mark_provider_ok(name)
+                                print(f"[probe] {name} 探测恢复成功 ✅ 清冷却")
+                            elif r.status_code in (401, 403):
+                                # 401 Key 错 → 不重试，跳过
+                                pass
+                    except httpx.HTTPStatusError as e:
+                        # 429/402 等 → 继续冷却，等下次
+                        pass
+                    except Exception:
+                        pass
+        except Exception as e:
+            print(f"[probe] scheduler 异常：{e}")
+        await asyncio.sleep(90)
 
 
 def _fire_alert(payload: Dict[str, Any]) -> None:

@@ -656,7 +656,11 @@ async def _call_with_retry(
                 _cool_down(name, 90.0)  # agnes reasoning 耗尽 → 熔断 90s
                 raise
             if _is_payment_required(exc):
-                _cool_down(name, 300.0)  # siliconflow 没钱 → 熔断 300s
+                # V715: 402 Payment Required 只记 fail 不熔断！
+                # 原因：用户随时可能充值，让每次请求都有机会探测到已充值
+                # 之前 300s 熔断导致充值后还要等 5 分钟才能恢复，体验差
+                st = _PROVIDER_HEALTH.setdefault(name, {"fails": 0, "until": 0})
+                st["fails"] = float(st.get("fails") or 0) + 1
                 raise
             if attempt >= max_retries or not _is_retryable(exc):
                 if _is_rate_limited(exc):
