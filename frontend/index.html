@@ -5094,7 +5094,7 @@ async function _submitFeedback() {
                             style="padding:4px 10px;border:none;background:transparent;font-size:15px;font-weight:700;cursor:pointer;color:#9CA3AF;border-bottom:2px solid transparent;">明日做啿？</button>
                 </div>
                 <span style="flex:1;"></span>
-                <button class="hd-plus-btn" onclick="openMealPlanPage()" title="规划食谱">＋</button>
+                <button class="hd-pill-btn" onclick="_qpApplySelected()" title="将勾选菜品一键加入今日食谱" style="background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-color:#EA580C;">一键加入</button>
                 <button class="hd-pill-btn" onclick="_hdRecordCurrent()" title="记录本餐实际吃了什么">记录</button>
             </div>
             <!-- 三餐可折叠横排 + 换一批 -->
@@ -37878,44 +37878,75 @@ function _qpRenderPlans(plans) {
         return;
     }
 
-    // 3 套独立方案卡片
-    var planCards = plans.map(function(plan, idx) {
+    // V717: 按区域分组渲染（快手/营养/省心）+ 跨方案自由勾选 + 动态合并缺/冰箱
+    var sections = plans.map(function(plan, idx) {
         var styleMatch = String(plan.name || '').match(/\u65b9\u6848([A-Z])\u00b7(.+)/);
         var planLetter = styleMatch ? styleMatch[1] : (idx + 1);
         var planStyle = styleMatch ? styleMatch[2].trim() : String(plan.name || '');
 
+        // 每道菜：单独 checkbox，默认**不勾选**，hover 变橙，title tooltip 显示 tag
         var dishChips = (plan.dishes || []).map(function(d) {
             var nm = String(d.name || '').trim();
-            var tag = d.tag ? ' <span style="color:#F97316;font-size:10px;">' + escapeHtml(d.tag) + '</span>' : '';
-            return '<label style="display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border:1px solid #E5E7EB;border-radius:12px;background:#F9FAFB;cursor:pointer;margin:1px;font-size:12px;">'
-                 + '<input type="checkbox" class="qp-plan-cb" data-plan="' + idx + '" value="' + escapeHtml(nm) + '" checked style="width:11px;height:11px;accent-color:#F97316;">'
-                 + '<span style="font-weight:600;color:#374151;">' + escapeHtml(nm) + '</span>' + tag
+            var tag = d.tag ? String(d.tag).trim() : '';
+            var tip = tag;
+            return '<label style="display:inline-flex;align-items:center;gap:3px;padding:4px 10px;border:1px solid #E5E7EB;border-radius:14px;background:#fff;cursor:pointer;margin:2px;font-size:12px;transition:all 0.15s;" onmouseover="this.style.background=\'#FFF7ED\';this.style.borderColor=\'#F97316\'" onmouseout="this.style.background=\'#fff\';this.style.borderColor=\'#E5E7EB\'" title="' + escapeHtml(tip) + '">'
+                 + '<input type="checkbox" class="qp-dish-cb" data-plan="' + idx + '" value="' + escapeHtml(nm) + '" style="width:12px;height:12px;accent-color:#F97316;">'
+                 + '<span style="font-weight:600;color:#374151;">' + escapeHtml(nm) + '</span>'
+                 + (tag ? '<span style="color:#F97316;font-size:10px;margin-left:1px;">' + escapeHtml(tag) + '</span>' : '')
                  + '</label>';
         }).join('');
 
-        var usedHtml = (plan.used_from_fridge && plan.used_from_fridge.length)
-            ? '<div style="font-size:10px;color:#059669;margin-top:3px;">📦 ' + escapeHtml(plan.used_from_fridge.join('、')) + '</div>'
-            : '<div style="font-size:10px;color:#10B981;margin-top:3px;">🎉 冰箱够</div>';
-        var missHtml = (plan.missing_items && plan.missing_items.length)
-            ? '<div style="font-size:10px;color:#B45309;margin-top:2px;">⚠️ 缺：' + escapeHtml(plan.missing_items.join('、')) + '</div>'
-            : '';
-        var reasonHtml = plan.reason
-            ? '<div style="font-size:10px;color:#6B7280;margin-top:4px;padding:4px 6px;background:#FEF3C7;border-radius:6px;line-height:1.5;">💡 ' + escapeHtml(plan.reason) + '</div>'
-            : '';
-
-        return '<div style="border:1px solid #E5E7EB;border-radius:10px;padding:8px 10px;background:#fff;margin-bottom:6px;">'
-            + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">'
-            + '<span style="font-size:12px;font-weight:800;color:#9A3412;">📋 方案' + planLetter + '·' + escapeHtml(planStyle) + '</span>'
-            + '<button type="button" onclick="_qpApplyPlan(' + idx + ')" style="padding:3px 10px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">一键加入 +</button>'
-            + '</div>'
-            + '<div style="display:flex;flex-wrap:wrap;gap:1px;">' + dishChips + '</div>'
-            + usedHtml
-            + missHtml
-            + reasonHtml
+        // 区域名 title tooltip 显示 reason
+        var reasonTip = plan.reason ? String(plan.reason).trim() : '';
+        return '<div style="margin-bottom:6px;">'
+            + '<div style="font-size:12px;font-weight:800;color:#9A3412;margin-bottom:3px;cursor:help;" title="' + escapeHtml(reasonTip) + '">▸ ' + escapeHtml(planStyle) + '</div>'
+            + '<div style="display:flex;flex-wrap:wrap;">' + dishChips + '</div>'
             + '</div>';
     }).join('');
 
-    listEl.innerHTML = _qpWarnHtml + planCards;
+    // 底部动态汇总区（根据勾选了哪些方案，合并 used_from_fridge + missing_items）
+    var footerHtml = '<div id="qpDynamicFooter" style="margin-top:8px;padding:8px 10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;font-size:11px;display:none;">'
+        + '<div id="qpFooterContent" style="line-height:1.6;"></div>'
+        + '</div>';
+
+    listEl.innerHTML = _qpWarnHtml + sections + footerHtml;
+
+    // 绑定 checkbox change → 实时更新底部汇总
+    var allCbs = listEl.querySelectorAll('.qp-dish-cb');
+    allCbs.forEach(function(cb) {
+        cb.addEventListener('change', _qpUpdateFooter);
+    });
+}
+
+// V717: 底部动态汇总 — 按勾选的方案合并 used_from_fridge + missing_items 去重
+function _qpUpdateFooter() {
+    var selectedPlanIdx = {};
+    var cbs = document.querySelectorAll('.qp-dish-cb:checked');
+    cbs.forEach(function(cb) { selectedPlanIdx[cb.getAttribute('data-plan')] = true; });
+
+    var footer = document.getElementById('qpDynamicFooter');
+    var content = document.getElementById('qpFooterContent');
+    if (!footer || !content) return;
+
+    var idxList = Object.keys(selectedPlanIdx);
+    if (!idxList.length) { footer.style.display = 'none'; return; }
+
+    var plans = _qpState.plans || [];
+    var usedSet = {}, missSet = {};
+    idxList.forEach(function(i) {
+        var p = plans[parseInt(i)];
+        if (!p) return;
+        (p.used_from_fridge || []).forEach(function(u) { usedSet[u] = true; });
+        (p.missing_items || []).forEach(function(m) { missSet[m] = true; });
+    });
+
+    var usedArr = Object.keys(usedSet);
+    var missArr = Object.keys(missSet);
+    var html = '';
+    if (usedArr.length) html += '<div style="color:#059669;">📦 冰箱要用：' + escapeHtml(usedArr.join('、')) + '</div>';
+    if (missArr.length) html += '<div style="color:#B45309;margin-top:2px;">⚠️ 缺：' + escapeHtml(missArr.join('、')) + '</div>';
+    content.innerHTML = html;
+    footer.style.display = html ? 'block' : 'none';
 }
 
 // Phase 1: 按方案一键加入（独立方案卡片）
@@ -38047,19 +38078,36 @@ function _p7ClearApplied(dateKey, mealKey) {
     } catch(e) {}
 }
 
-// 一键加入勾选的菜品
+// V717: 统一一键加入 — 读跨方案勾选 + 动态合并 used/missing
 function _qpApplySelected() {
     var cbs = document.querySelectorAll('.qp-dish-cb:checked');
     if (!cbs || !cbs.length) { showToast('请至少勾选 1 道菜'); return; }
+
+    // 1. 收集勾选项 + 对应方案索引
     var selected = [];
-    cbs.forEach(function(cb){ selected.push(cb.value); });
+    var planIdxSet = {};
+    cbs.forEach(function(cb) {
+        selected.push(cb.value);
+        planIdxSet[cb.getAttribute('data-plan')] = true;
+    });
+
+    // 2. 从勾选的方案里合并 used_from_fridge + missing_items（去重）
+    var plans = _qpState.plans || [];
+    var usedSet = {}, missSet = {}, dishTagMap = {};
+    Object.keys(planIdxSet).forEach(function(i) {
+        var p = plans[parseInt(i)];
+        if (!p) return;
+        (p.used_from_fridge || []).forEach(function(u) { usedSet[u] = true; });
+        (p.missing_items || []).forEach(function(m) { missSet[m] = true; });
+        (p.dishes || []).forEach(function(d) { dishTagMap[String(d.name || '').trim()] = d.tag || ''; });
+    });
+    var mergedUsed = Object.keys(usedSet);
+    var mergedMissing = Object.keys(missSet);
+
     var mealKey = _qpState.meal;
     var dateKey = _qpGetDateKey();
-    var mergedDishes = _qpState.mergedDishes || [];
-    var mergedUsed = _qpState.mergedUsed || [];
-    var mergedMissing = _qpState.mergedMissing || [];
 
-    // 1. 写入当日三餐计划
+    // 3. 写入 dietCalendar
     try {
         var cal = getDietCalendar() || {};
         if (!cal[dateKey]) cal[dateKey] = {};
@@ -38068,8 +38116,7 @@ function _qpApplySelected() {
         var existingNames = (md.dishes || []).map(function(d){ return typeof d === 'string' ? d : (d.name || ''); });
         selected.forEach(function(name){
             if (existingNames.indexOf(name) < 0) {
-                var dishObj = mergedDishes.find(function(d){ return d.name === name; });
-                md.dishes.push({ name: name, tag: dishObj ? (dishObj.tags || []).join('/') : '' });
+                md.dishes.push({ name: name, tag: dishTagMap[name] || '' });
                 existingNames.push(name);
             }
         });
@@ -38077,7 +38124,7 @@ function _qpApplySelected() {
         setDietCalendar(cal);
     } catch(e) { console.warn('_qpApplySelected cal err', e); }
 
-    // 2. 扣冰箱
+    // 4. 扣冰箱（用合并后的 used）
     try {
         var fid = getFamilyId() || '';
         var fKey = (fid ? fid + '_' : '') + 'fridgeItems';
@@ -38106,14 +38153,12 @@ function _qpApplySelected() {
         }
     } catch(e) { console.warn('_qpApplySelected fridge err', e); }
 
-    // 3. 合并采购清单
+    // 5. 合并采购清单
     if (mergedMissing.length) {
         mergeShoppingList(mergedMissing, 'AI推荐·' + dateKey + mealKey);
     }
 
-    showToast('✅ 已加入 ' + selected.length + ' 道菜 — 冰箱扣食材 + 采购清单已更新');
-    // Phase 7: 标记已规划 — 让三餐计划页知道这一餐已经处理过
-    // 如果之前是 mp 标记（被三餐计划覆盖过），现在 qp 重新应用 = 覆盖，先清理再写入
+    // 6. Phase 7 标记
     try {
         var _prev = _p7GetApplied(dateKey, mealKey);
         if (_prev && _prev.source === 'mp') {
@@ -38122,7 +38167,12 @@ function _qpApplySelected() {
         }
         _p7MarkApplied(dateKey, mealKey, 'qp', mergedUsed, mergedMissing);
     } catch(e) {}
-    _qpRefreshPlans();
+
+    showToast('✅ 已加入 ' + selected.length + ' 道菜' + (mergedMissing.length ? ' · 缺 ' + mergedMissing.length + ' 项已加采购清单' : ''));
+
+    // 重置勾选 + 刷新底部
+    cbs.forEach(function(cb){ cb.checked = false; });
+    _qpUpdateFooter();
 }
 
 // 旧的单方案一键加入（保留兼容，但现在 UI 不再调用它）
