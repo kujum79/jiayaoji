@@ -37355,16 +37355,36 @@ function renderHomeIngrTags() {
                     if (!items.length) {
                         simpleBox.innerHTML = '<span style="font-size:13px;color:#6B7280;">冰箱空了 · 点击去食材页添加</span>';
                     } else {
-                        var top3 = items.slice(0, 3);
-                        var rest = items.length - 3;
-                        // emoji 前缀：按 category 猜
-                        var _emojiByCat = { '蔬菜': '🥬', '水果': '🍎', '肉蛋奶': '🥚', '主粮': '🍚', '调味品': '🧂', '海鲜': '🦐', '其他': '📦' };
-                        var fmtSimple = function (it) {
-                            var qty = (it.quantity && String(it.quantity).length) ? ('×' + it.quantity) : '';
-                            return '<span style="font-size:14px;color:#065F46;font-weight:600;">' + escapeHtml(it.name) + qty + '</span>';
-                        };
-                        var html = top3.map(fmtSimple).join('');
-                        // V740d5oK: 末尾加「查看全部›」，margin-left:auto 让它跑到行最右
+                        // V726: 按 3 大类统计数量 —— 肉(鱼虾)、蛋(奶)、冰箱蔬菜
+                        // 从现有 category 字段归类：
+                        //   肉(鱼虾) = 肉蛋奶里的肉类 + 水产
+                        //   蛋(奶)   = 肉蛋奶里的蛋类/奶类
+                        //   冰箱蔬菜 = 蔬菜
+                        var _meatFish = [], _eggDairy = [], _veggie = [];
+                        items.forEach(function(it) {
+                            var cat = it.category || '';
+                            var name = (it.name || '').toString();
+                            if (cat === '蔬菜') {
+                                _veggie.push(it);
+                            } else if (cat === '水产') {
+                                _meatFish.push(it);  // 鱼虾 ∈ 肉(鱼虾) 类
+                            } else if (cat === '肉蛋奶') {
+                                // 从 name 判断：蛋/奶/牛奶/酸奶/奶酪 → 蛋(奶)类；其余 → 肉(鱼虾)类
+                                if (/蛋|奶|牛奶|酸奶|奶酪|奶粉|炼乳/.test(name)) {
+                                    _eggDairy.push(it);
+                                } else {
+                                    _meatFish.push(it);
+                                }
+                            }
+                        });
+                        var cls = [
+                            { label: '🥩 肉（鱼虾）', count: _meatFish.length, color: '#B91C1C' },
+                            { label: '🥚 蛋（奶）',   count: _eggDairy.length, color: '#B45309' },
+                            { label: '🥬 冰箱蔬菜',   count: _veggie.length,   color: '#15803D' },
+                        ];
+                        var html = cls.map(function(c) {
+                            return '<span style="font-size:14px;color:' + c.color + ';font-weight:600;">' + c.label + '×' + c.count + '种</span>';
+                        }).join('');
                         html += '<span onclick="event.stopPropagation();document.getElementById(\'pageHome\').classList.add(\'slide-up\');document.querySelector(\'.main-app\').style.display=\'flex\';switchTab(\'fridge\');" '
                               + 'style="margin-left:auto;font-size:11px;color:#059669;font-weight:500;cursor:pointer;">查看全部 ›</span>';
                         simpleBox.innerHTML = html;
