@@ -4450,7 +4450,7 @@ class QuickMealPlanRequest(BaseModel):
 
 
 def _build_quick_meal_prompt(req: QuickMealPlanRequest) -> str:
-    """极简 Prompt：首页轻规划专用（不走九项全约束）。"""
+    """V722: 极简 Prompt — 首页轻规划专用，餐次差异化 + 人数用量约束。"""
     meal_cn = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐"}.get(req.meal, "午餐")
     season_cn = req.season or ("冬" if 12 <= int(req.target_date[5:7] or 12) <= 2 or 3 <= int(req.target_date[5:7] or 3) <= 5 else "夏")
     family_tags_str = "、".join(req.family_tags) if req.family_tags else "普通家庭"
@@ -4472,16 +4472,38 @@ def _build_quick_meal_prompt(req: QuickMealPlanRequest) -> str:
     expiring_block = "；".join(expiring) if expiring else "（暂无快过期食材）"
     normal_block = "；".join(normal) if normal else "（冰箱空的，推荐通用食材即可）"
 
-    # P6: 晚餐偏好感知 — 替代原有的简陋判断
+    # V722: 餐次差异化风格指令
+    _meal_style = ""
+    if req.meal == "breakfast":
+        _meal_style = """3. 3 套方案风格必须不同，且全部符合【早餐】定位：
+   - 方案A·快手早餐：10分钟搞定，粥/面条/煎蛋/小笼包/豆浆/油条，避免重口和红烧
+   - 方案B·营养早餐：蛋+奶+主食+少量蔬菜水果，平衡蛋白/碳水/纤维，如鸡蛋牛奶配全麦面包、小米粥配煮蛋和凉拌黄瓜
+   - 方案C·省心早餐：即食/预制品快速搭配，如燕麦粥+坚果+酸奶、速冻包子+小米粥"""
+    elif req.meal == "lunch":
+        _meal_style = """3. 3 套方案风格必须不同，且全部符合【午餐】定位（热量充足，下午有精力）：
+   - 方案A·快手午餐：一荤一素一主食，15分钟搞定，如番茄炒蛋配米饭、青椒肉丝配手擀面
+   - 方案B·营养午餐：汤+主菜+主食，暖胃滋补适合{season}季，如莲藕排骨汤+土豆炖牛肉配米饭
+   - 方案C·省心午餐：焖饭/焖面/一个锅搞定，如土豆排骨焖饭、香菇鸡肉焖面""".replace("{season}", season_cn)
+    else:
+        _meal_style = """3. 3 套方案风格必须不同，且全部符合【晚餐】定位（少油、易消化、分量比午餐少 20-30%）：
+   - 方案A·快手晚餐：清淡炒菜+少量主食，15分钟搞定，如清炒时蔬配杂粮饭、番茄豆腐汤配馒头
+   - 方案B·营养晚餐：汤为主、主菜为辅，暖胃不油腻，如紫菜蛋花汤+清蒸鱼配小米饭
+   - 方案C·省心晚餐：粥/面/轻食组合，如南瓜小米粥配凉拌黄瓜、蔬菜鸡蛋面"""
+
+    # P6: 晚餐偏好感知
     _dm_hint = ""
     if req.meal == "dinner":
         _mode = req.dinner_mode or "normal"
         if _mode == "light":
-            _dm_hint = "4. 晚餐轻量模式：每餐热量控制在午餐的 60% 左右，少油、少主食，可省略主食或仅用少量杂粮，汤类菜品优先选清淡的蛋花汤/蔬菜汤，避免红烧/油炸/大补汤\n"
+            _dm_hint = "4. 晚餐轻量模式：热量控制在午餐的 60% 左右，少油、少主食，可省略主食或仅用少量杂粮，汤类优先清淡的蛋花汤/蔬菜汤，避免红烧/油炸/大补汤\n"
         elif _mode == "skip":
-            _dm_hint = "4. 晚餐轻断食模式：本餐用户不吃晚饭。3 套方案都改为【水果+饮品+零嘴】风格（如苹果、香蕉、蓝莓、酸奶、坚果、柠檬水等），菜名可保留清淡款但量减半，reason 里提醒用户多喝水早点休息\n"
+            _dm_hint = "4. 晚餐轻断食模式：本餐用户不吃晚饭。3 套方案都改为【水果+饮品+零嘴】风格（如苹果、香蕉、蓝莓、酸奶、坚果、柠檬水等），reason 里提醒多喝水早点休息\n"
         else:
-            _dm_hint = f"4. {meal_cn == '晚餐' and '有老人' in family_tags_str and '晚餐建议清淡量少，可省略主食，可选择不吃晚餐或仅用汤/水果' or ''}"
+            _dm_hint = f"4. 有老人家庭晚餐建议清淡量少，可省略主食或仅用汤/水果\n" if "有老人" in family_tags_str else ""
+
+    # V722: 人数用量指令
+    n = req.dining_count
+    _n_hint = f"🔴 用量规则：本餐 {n} 人，每道菜每种食材的具体用量必须乘以人数！例如 2 人番茄炒蛋用【番茄×2、鸡蛋×4】，4 人则番茄×4、鸡蛋×8；汤类一人一份约 250-300ml；主食按每人干重 50-70g 大米/面。dish_ingredients 和 used_from_fridge 都要反映实际用量。"
 
     return f"""你是家庭饮食顾问。请根据以下条件为【{req.target_date} {meal_cn}】推荐 3 套方案：
 
@@ -4495,21 +4517,20 @@ def _build_quick_meal_prompt(req: QuickMealPlanRequest) -> str:
 【家庭标签】{family_tags_str}
 【用餐】{req.dining_count}人
 
+{_n_hint}
+
 ⚠️ 硬约束（必须遵守）：
 1. 优先使用🔴即将过期食材，必须在 used_from_fridge 里精确标注用掉了多少
 2. 每套方案最多允许缺 1-2 样调料（如生抽、姜、葱、盐、糖）；如果缺 ≥3 样，自动换一道菜！
-3. 3 套方案风格必须不同：
-   - 方案A：快手菜（15分钟完成，少洗锅）
-   - 方案B：营养汤（暖胃滋补，适合{season_cn}季）
-   - 方案C：省心主食（面/粥/焖饭，一个锅搞定）
+{_meal_style}
 {_dm_hint}
 严格按 JSON 返回（不要 markdown 代码块，不要解释）：
 {{
   "plans": [
     {{
       "name": "方案X·风格",
-      "dishes": [{{"name": "菜名", "tag": "标签", "dish_ingredients": ["鸡蛋×2", "番茄×1"]}}],
-      "used_from_fridge": ["食材×用量（所有菜合计）"],
+      "dishes": [{{"name": "菜名", "tag": "标签", "dish_ingredients": ["鸡蛋×4（2人×2）", "番茄×2"]}}],
+      "used_from_fridge": ["番茄×2", "鸡蛋×4", "小米×100g"],
       "missing_items": ["缺少的调料/辅料，若不需要则返回 []"],
       "reason": "一句话推荐理由"
     }}
