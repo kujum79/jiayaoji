@@ -95757,10 +95757,7 @@ function _jrTextPanel() {
       + '    placeholder="例如：番茄鸡蛋面！今天教大家做一个超简单的番茄鸡蛋面...（复制视频分享时那段文字就行）"'
       + '    style="width:100%;min-height:140px;padding:12px;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;resize:vertical;box-sizing:border-box;outline:none;font-family:inherit;"'
       + '    onfocus="this.style.borderColor=\'#F97316\'" onblur="this.style.borderColor=\'#E5E7EB\'"></textarea>'
-      + '  <div style="display:flex;gap:8px;margin-top:10px;">'
-      + '    <button onclick="_jrReadClipboard(\'' + famFid + '\')" style="flex:1;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📋 从剪贴板识别</button>'
-      + '    <button onclick="_jrParseText(\'' + famFid + '\')" style="flex:1;padding:12px;border:1px dashed #F97316;background:#FFF7ED;color:#EA580C;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别</button>'
-      + '  </div>'
+      + '  <button onclick="_jrAutoParse(\'' + famFid + '\')" style="width:100%;margin-top:10px;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别菜谱</button>'
       + '</div>';
 }
 function _jrImagePanel() {
@@ -95808,6 +95805,30 @@ function _jrRenderImgGrid() {
     var famFid = typeof getFamilyId === 'function' ? (getFamilyId() || '') : '';
     html += '<button onclick="_jrParseImages(\'' + famFid + '\')" style="width:100%;margin-top:10px;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别</button>';
     grid.insertAdjacentHTML('afterend', html);
+}
+// V800: 智能一键识别——先看 textarea，没内容自动读剪贴板
+async function _jrAutoParse(famFid) {
+    var ta = document.getElementById('jrTextArea');
+    var text = (ta ? ta.value : '').trim();
+    // 1. textarea 里有内容 → 直接识别（用户手动粘贴过）
+    if (text.length >= 3) {
+        _jrParseText(famFid);
+        return;
+    }
+    // 2. 没内容 → 自动读剪贴板
+    if (navigator.clipboard && navigator.clipboard.readText) {
+        try {
+            var clipText = await navigator.clipboard.readText();
+            if (clipText && clipText.trim().length >= 3) {
+                ta.value = clipText;
+                _jrParseText(famFid);
+                return;
+            }
+        } catch(e) { /* 剪贴板权限被拒，继续往下 */ }
+    }
+    // 3. 剪贴板也没 → 提示用户手动粘贴
+    alert('请先粘贴视频分享文案或菜谱文字，再点此按钮');
+    if (ta) ta.focus();
 }
 function _jrReadClipboard(famFid) {
     if (!navigator.clipboard || !navigator.clipboard.readText) {
