@@ -37650,8 +37650,8 @@ function _qpGetDiningCount() {
 }
 function _qpGetFridgeForAPI() {
     try {
-        var fid = getFamilyId() || '';
-        var raw = lsGet((fid ? fid + '_' : '') + 'fridgeItems') || [];
+        // V721: 用 lsGetJSON 读（自动 JSON.parse），不要再手动拼前缀（lsGet 内部 familyKey 会自动拼 fid_）
+        var raw = lsGetJSON('fridgeItems') || [];
         if (!Array.isArray(raw)) raw = [];
         return raw.map(function(it){
             return {
@@ -37802,8 +37802,8 @@ function _qpLoadPlans(isRefresh) {
     }).then(function(r){ clearTimeout(timeoutId); return r.json(); }).then(function(data){
         _qpState.loading = false;
         if (data && Array.isArray(data.plans) && data.plans.length) {
-            // 缓存 60 秒
-            try { lsSet('_qpCache_' + newKey, { plans: data.plans, ts: Date.now() }); } catch(e) {}
+            // V721: 缓存 24h（用 lsSetJSON 正确序列化，之前 lsSet 对象会变成 "[object Object]"）
+            try { lsSetJSON('_qpCache_' + newKey, { plans: data.plans, ts: Date.now() }); } catch(e) {}
             _qpState.plans = data.plans;
             _qpRenderPlans(data.plans);
         } else {
