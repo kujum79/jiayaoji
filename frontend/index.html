@@ -37902,7 +37902,7 @@ function _qpRenderPlans(plans) {
             if (tag) tipParts.push(tag);
             if (di.length) tipParts.push(di.join('、'));
             var tip = tipParts.join('，');
-            return '<label style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;cursor:pointer;margin:0 6px 0 0;font-size:12px;" title="' + escapeHtml(tip) + '">'
+            return '<label class="qp-tip-hover" style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;cursor:pointer;margin:0 6px 0 0;font-size:12px;" data-tip="' + escapeHtml(tip) + '">'
                  + '<input type="checkbox" class="qp-dish-cb" data-plan="' + idx + '" value="' + escapeHtml(nm) + '" style="width:12px;height:12px;accent-color:#F97316;">'
                  + '<span style="color:#374151;">' + escapeHtml(nm) + '</span>'
                  + '</label>';
@@ -37912,7 +37912,7 @@ function _qpRenderPlans(plans) {
         var reasonTip = plan.reason ? String(plan.reason).trim() : '';
         // V719b: 区域名和菜品同一行
         return '<div style="margin-bottom:4px;display:flex;align-items:flex-start;flex-wrap:wrap;">'
-            + '<div style="font-size:12px;font-weight:800;color:#9A3412;margin-right:6px;flex-shrink:0;cursor:help;" title="' + escapeHtml(reasonTip) + '">' + escapeHtml(styleLabel) + '</div>'
+            + '<div class="qp-tip-hover" style="font-size:12px;font-weight:800;color:#9A3412;margin-right:6px;flex-shrink:0;cursor:help;" data-tip="' + escapeHtml(reasonTip) + '">' + escapeHtml(styleLabel) + '</div>'
             + '<div style="display:flex;flex-wrap:wrap;">' + dishChips + '</div>'
             + '</div>';
     }).join('');
@@ -37929,6 +37929,69 @@ function _qpRenderPlans(plans) {
     allCbs.forEach(function(cb) {
         cb.addEventListener('change', _qpUpdateFooter);
     });
+
+    // V725: 初始化自定义 tooltip（最大宽度屏幕80%，自动换行，移动端安全）
+    _qpInitTooltips(listEl);
+}
+
+// V725: 自定义 tooltip（替代原生 title，支持宽度限制 + 自动换行 + 移动端 touch）
+var _qpTipEl = null;
+var _qpTipHideTimer = null;
+function _qpInitTooltips(scopeEl) {
+    if (!scopeEl) return;
+    if (!_qpTipEl) {
+        _qpTipEl = document.createElement('div');
+        _qpTipEl.style.cssText = 'position:fixed;z-index:2147483647;max-width:80vw;min-width:80px;padding:6px 10px;background:rgba(31,41,55,0.92);color:#F9FAFB;font-size:12px;line-height:1.5;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,0.2);pointer-events:none;white-space:normal;word-break:break-word;overflow-wrap:break-word;opacity:0;transition:opacity 0.15s ease;display:none;';
+        document.body.appendChild(_qpTipEl);
+    }
+    var els = scopeEl.querySelectorAll('.qp-tip-hover');
+    els.forEach(function(el) {
+        el.addEventListener('mouseenter', _qpShowTip);
+        el.addEventListener('mouseleave', _qpHideTip);
+        el.addEventListener('touchstart', function(e) {
+            // 移动端：阻止默认选中，显示 tooltip 1.5s 后自动隐藏
+            e.preventDefault();
+            _qpShowTip(e);
+            clearTimeout(_qpTipHideTimer);
+            _qpTipHideTimer = setTimeout(_qpHideTip, 2000);
+        }, {passive: false});
+    });
+}
+function _qpShowTip(e) {
+    var el = e.currentTarget;
+    var tip = el.getAttribute('data-tip') || '';
+    if (!tip) return;
+    if (el._qpTipLocked) return;
+    _qpTipEl.textContent = tip;
+    _qpTipEl.style.display = 'block';
+    _qpTipEl.style.opacity = '1';
+    // 等布局完成再定位
+    var pos = _qpComputeTipPos(el);
+    _qpTipEl.style.left = pos.x + 'px';
+    _qpTipEl.style.top = pos.y + 'px';
+}
+function _qpHideTip() {
+    if (!_qpTipEl) return;
+    _qpTipEl.style.opacity = '0';
+    setTimeout(function() { _qpTipEl.style.display = 'none'; }, 150);
+}
+function _qpComputeTipPos(anchor) {
+    var rect = anchor.getBoundingClientRect();
+    var tw = _qpTipEl.offsetWidth;
+    var th = _qpTipEl.offsetHeight;
+    var pad = 8;
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    // 默认在锚点下方
+    var x = rect.left;
+    var y = rect.bottom + pad;
+    // 超出屏幕右边 → 右对齐
+    if (x + tw > vw - pad) x = vw - tw - pad;
+    if (x < pad) x = pad;
+    // 超出屏幕下边 → 放到锚点上方
+    if (y + th > vh - pad) y = rect.top - th - pad;
+    if (y < pad) y = pad;
+    return {x: x, y: y};
 }
 
 // V717: 底部动态汇总 — 按勾选的方案合并 used_from_fridge + missing_items 去重
