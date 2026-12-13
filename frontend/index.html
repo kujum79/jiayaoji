@@ -37768,16 +37768,14 @@ function _qpSwitchMeal(meal) {
         if (!el) return;
         var s;
         if (on) { s = active; }
-        else if (_qpIsMealSkipped(mealName)) { s = skipped; }  // V733: 主动 skip 最深灰
-        else if (_qpIsMealPassed(mealName)) { s = passed; }
+        else if (_qpIsMealSkipped(mealName)) { s = skipped; }
+        else if (_qpIsMealPassed(mealName, _qpState.tab)) { s = passed; }  // V733 fix: 传 tab
         else { s = idle; }
         el.style.background = s.background; el.style.color = s.color; el.style.border = s.border;
         if (s.cursor) el.style.cursor = s.cursor;
-        // 更新 label（带"跳过"或"已过"标签）
-        var label = _qpMealLabel(mealName);
+        var label = _qpMealLabel(mealName, _qpState.tab);  // V733 fix: 传 tab
         if (isDinner) { label += on ? ' ▲' : ' ▼'; }
         el.innerHTML = label;
-        // V733: 被跳过的餐次按钮不可点击（用户已经选了不吃）
         el.style.pointerEvents = _qpIsMealSkipped(mealName) && !on ? 'none' : 'auto';
     };
     apply('quickPlanMealBreakfast', meal === 'breakfast', 'breakfast', false);
@@ -37798,12 +37796,6 @@ function _qpLoadPlans(isRefresh) {
     var listEl = document.getElementById('quickPlanList');
     if (!listEl) return;
 
-    // V733: 首次加载时初始化餐次按钮（含"已过饭点"灰显），只做一次
-    if (!_qpState._mealBarInit) {
-        _qpState._mealBarInit = true;
-        _qpSwitchMeal(_qpState.meal);
-        return;  // _qpSwitchMeal 会再次调进来
-    }
     if (!isLogined()) {
         listEl.innerHTML = '<div style="font-size:13px;color:#9CA3AF;text-align:center;padding:20px 0;">登录后获取 AI 推荐方案</div>';
         return;
@@ -38526,9 +38518,9 @@ function openShoppingListModal() {
 }
 
 function renderHomeDiaryCard() {
-    // V740e: 极简模式——调用 _qpLoadPlans()，加载 AI 轻规划 3 方案卡片
+    // V740e: 极简模式——首次调用 _qpSwitchMeal（初始化按钮 + 加载 plans）
     if (window.APP_CONFIG && window.APP_CONFIG.ENABLE_SIMPLIFIED_HOME) {
-        try { _qpLoadPlans(); } catch (e) { console.warn('_qpLoadPlans err', e); }
+        try { _qpSwitchMeal(_qpState.meal); } catch (e) { console.warn('_qpSwitchMeal err', e); }
         return;
     }
     try { _repairSparseBreakfasts(); } catch (e) {}
