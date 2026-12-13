@@ -5121,15 +5121,21 @@ async function _submitFeedback() {
         <!-- V740: 食养堂——按 ENABLE_FOOD_EDUCATION 开关切换双版本 -->
         <!-- 极简版：节气小贴士（ENABLE_FOOD_EDUCATION=false 时显示） -->
         <div class="home-card" id="homeSolarTipCard" data-flag="!ENABLE_FOOD_EDUCATION" style="padding:12px 14px;background:linear-gradient(135deg,#FFF7ED,#FFEDD5);border:1px solid #FED7AA;border-radius:14px;margin-top:6px;">
-            <!-- V740: 食养管家入口移至此处——极简节气小贴士卡右上角 -->
+            <!-- V736: 食养小贴士 + 集食录入口（Path C 前置） -->
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
                 <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-                    <span style="font-size:13px;font-weight:700;color:#C2410C;white-space:nowrap;">🌤️ 今日AI节气小贴士</span>
+                    <span style="font-size:13px;font-weight:700;color:#C2410C;white-space:nowrap;">🌤️ 食养小贴士</span>
                 </div>
-                <button onclick="openSpecialPlanBoard()" title="食养管家·智能规划"
-                        style="flex:0 0 auto;padding:3px 10px;background:linear-gradient(135deg,#7C3AED,#8B5CF6);color:#fff;border:none;border-radius:10px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;box-shadow:0 2px 4px rgba(124,58,237,.2);">
-                    ✨ 食养管家
-                </button>
+                <div style="display:flex;gap:4px;">
+                    <button onclick="_jrOpen()" title="✨ 集食录 — 视频/图片/文字一键转食谱"
+                            style="padding:3px 10px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:10px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;box-shadow:0 2px 4px rgba(249,115,22,.25);">
+                        ✨ 集食录
+                    </button>
+                    <button onclick="openSpecialPlanBoard()" title="食养管家·智能规划"
+                            style="padding:3px 10px;background:linear-gradient(135deg,#7C3AED,#8B5CF6);color:#fff;border:none;border-radius:10px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;box-shadow:0 2px 4px rgba(124,58,237,.2);">
+                        ✨ 食养管家
+                    </button>
+                </div>
             </div>
             <!-- V740c: 日期 + 天气预报 同排显示 -->
             <!-- V740d5h: 天气行默认隐藏，只有"已登录 + 有家庭住址"才显示；未登录/新用户不应显示杭州/服务器IP城市 -->
@@ -95658,6 +95664,245 @@ __runAfterSync(function() {
         });
     } catch(e){}
 })();
+
+// ========== V736: 集食录前端 ==========
+var _jrState = { tab: 'text', loading: false, recipe: null };
+
+function _jrOpen() {
+    var existed = document.getElementById('jrModal');
+    if (existed) { existed.style.display = 'flex'; _jrReset(); return; }
+    var html =
+        '<div id="jrModal" onclick="if(event.target===this)_jrClose()" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;">'
+      + '<div style="background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;max-height:92vh;overflow-y:auto;box-shadow:0 -8px 30px rgba(0,0,0,.15);">'
+      + '  <div style="position:sticky;top:0;background:#fff;padding:16px 20px;border-bottom:1px solid #F3F4F6;display:flex;justify-content:space-between;align-items:center;z-index:2;">'
+      + '    <div style="font-size:16px;font-weight:800;color:#C2410C;">🍜 集食录</div>'
+      + '    <button onclick="_jrClose()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#9CA3AF;line-height:1;">×</button>'
+      + '  </div>'
+      + '  <div id="jrBody" style="padding:16px 20px;"></div>'
+      + '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    _jrReset();
+}
+function _jrClose() {
+    var m = document.getElementById('jrModal');
+    if (m) m.style.display = 'none';
+}
+function _jrReset() {
+    _jrState = { tab: 'text', loading: false, recipe: null };
+    _jrRender();
+}
+function _jrRender() {
+    var body = document.getElementById('jrBody');
+    if (!body) return;
+    if (_jrState.recipe) { _jrRenderRecipe(body); return; }
+    if (_jrState.loading) {
+        body.innerHTML = '<div style="text-align:center;padding:40px 0;color:#F97316;">'
+                       + '<div style="font-size:32px;">🍳</div>'
+                       + '<div style="margin-top:8px;font-weight:700;">AI大厨正在抄写菜谱...</div>'
+                       + '<div style="font-size:12px;color:#9CA3AF;margin-top:4px;">预计 5-15 秒</div></div>';
+        return;
+    }
+    body.innerHTML =
+        // Tab 切换（Path C 文字优先）
+        '<div style="display:flex;gap:4px;margin-bottom:14px;background:#F3F4F6;padding:4px;border-radius:12px;">'
+      + '  <button onclick="_jrSwitchTab(\'text\')" id="jrTabText" style="flex:1;padding:8px;font-size:13px;font-weight:700;border:none;border-radius:9px;cursor:pointer;background:' + (_jrState.tab==='text'?'#fff':'transparent') + ';color:' + (_jrState.tab==='text'?'#C2410C':'#9CA3AF') + ';box-shadow:' + (_jrState.tab==='text'?'0 1px 3px rgba(0,0,0,.1)':'none') + ';">📝 粘贴文案</button>'
+      + '  <button onclick="_jrSwitchTab(\'image\')" id="jrTabImg" style="flex:1;padding:8px;font-size:13px;font-weight:700;border:none;border-radius:9px;cursor:pointer;background:' + (_jrState.tab==='image'?'#fff':'transparent') + ';color:' + (_jrState.tab==='image'?'#C2410C':'#9CA3AF') + ';box-shadow:' + (_jrState.tab==='image'?'0 1px 3px rgba(0,0,0,.1)':'none') + ';">📷 视频截图</button>'
+      + '</div>'
+      + (_jrState.tab === 'text' ? _jrTextPanel() : _jrImagePanel());
+}
+function _jrSwitchTab(tab) { _jrState.tab = tab; _jrRender(); }
+function _jrTextPanel() {
+    var famFid = typeof getFamilyId === 'function' ? (getFamilyId() || '') : '';
+    return '<div>'
+      + '  <div style="font-size:12px;color:#9CA3AF;margin-bottom:6px;">'
+      + '    复制抖音/小红书的分享文案或视频链接（AI 会自动提炼）'
+      + '  </div>'
+      + '  <textarea id="jrTextArea" autofocus'
+      + '    placeholder="例如：番茄鸡蛋面！今天教大家做一个超简单的番茄鸡蛋面...（复制视频分享时那段文字就行）"'
+      + '    style="width:100%;min-height:140px;padding:12px;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;resize:vertical;box-sizing:border-box;outline:none;font-family:inherit;"'
+      + '    onfocus="this.style.borderColor=\'#F97316\'" onblur="this.style.borderColor=\'#E5E7EB\'"></textarea>'
+      + '  <div style="display:flex;gap:8px;margin-top:10px;">'
+      + '    <button onclick="_jrReadClipboard()" style="flex:1;padding:12px;border:1px dashed #F97316;background:#FFF7ED;color:#EA580C;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📋 从剪贴板读取</button>'
+      + '    <button onclick="_jrParseText(\'' + famFid + '\')" style="flex:1;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别</button>'
+      + '  </div>'
+      + '</div>';
+}
+function _jrImagePanel() {
+    return '<div>'
+      + '  <div style="font-size:12px;color:#9CA3AF;margin-bottom:8px;">'
+      + '    复制抖音/小红书链接，或截取 1-3 张关键画面（成品/食材/步骤），AI 即可生成菜谱'
+      + '  </div>'
+      + '  <div id="jrImgGrid" style="display:flex;gap:8px;flex-wrap:wrap;"></div>'
+      + '  <input type="file" accept="image/*" multiple onchange="_jrOnPickFiles(this.files)" '
+      + '    style="display:none;" id="jrImgInput">'
+      + '  <button onclick="document.getElementById(\'jrImgInput\').click()" '
+      + '    style="width:100%;margin-top:10px;padding:12px;border:1px dashed #F97316;background:#FFF7ED;color:#EA580C;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📷 选择视频截图</button>'
+      + '</div>';
+}
+var _jrImages = [];
+function _jrOnPickFiles(files) {
+    if (!files || !files.length) return;
+    var readOne = function(i) {
+        if (i >= files.length || _jrImages.length >= 5) { _jrRenderImgGrid(); return; }
+        var reader = new FileReader();
+        reader.onload = function(e) {
+            _jrImages.push(e.target.result);
+            readOne(i + 1);
+        };
+        reader.readAsDataURL(files[i]);
+    };
+    readOne(0);
+}
+function _jrRenderImgGrid() {
+    var grid = document.getElementById('jrImgGrid');
+    if (!grid) return;
+    var html = '';
+    for (var i = 0; i < _jrImages.length; i++) {
+        html += '<div style="position:relative;width:80px;height:80px;border-radius:10px;overflow:hidden;">'
+              + '  <img src="' + _jrImages[i] + '" style="width:100%;height:100%;object-fit:cover;">'
+              + '  <button onclick="_jrImages.splice(' + i + ',1);_jrRenderImgGrid();" style="position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.5);color:#fff;border:none;cursor:pointer;font-size:12px;line-height:1;">×</button>'
+              + '</div>';
+    }
+    if (_jrImages.length < 5) {
+        html += '<button onclick="document.getElementById(\'jrImgInput\').click()" '
+              + 'style="width:80px;height:80px;border:1.5px dashed #FED7AA;background:#FFF7ED;border-radius:10px;color:#C2410C;font-size:28px;cursor:pointer;">＋</button>';
+    }
+    grid.innerHTML = html;
+    // 加识别按钮
+    var famFid = typeof getFamilyId === 'function' ? (getFamilyId() || '') : '';
+    html += '<button onclick="_jrParseImages(\'' + famFid + '\')" style="width:100%;margin-top:10px;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别</button>';
+    grid.insertAdjacentHTML('afterend', html);
+}
+function _jrReadClipboard() {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+        alert('您的浏览器不支持自动读剪贴板，请长按输入框手动粘贴');
+        return;
+    }
+    navigator.clipboard.readText().then(function(text) {
+        var ta = document.getElementById('jrTextArea');
+        if (ta) ta.value = text || '';
+    }).catch(function() { alert('剪贴板读取被拒绝，请手动粘贴'); });
+}
+async function _jrParseText(famFid) {
+    var ta = document.getElementById('jrTextArea');
+    var text = (ta ? ta.value : '').trim();
+    if (text.length < 3) { alert('请粘贴视频分享文案或菜谱文字'); return; }
+    _jrState.loading = true; _jrRender();
+    try {
+        var r = await fetch('/api/recipe_from_text', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-family-id': famFid },
+            body: JSON.stringify({ text: text, familyId: famFid }),
+        });
+        var d = await r.json();
+        if (!d.ok) { alert(d.error || '识别失败'); _jrState.loading = false; _jrRender(); return; }
+        _jrState.recipe = d.recipe;
+        _jrState.sourceText = text;
+        _jrState.loading = false;
+        _jrRender();
+    } catch(e) { alert('网络错误，请重试'); _jrState.loading = false; _jrRender(); }
+}
+async function _jrParseImages(famFid) {
+    if (!_jrImages.length) { alert('请先上传截图'); return; }
+    _jrState.loading = true; _jrRender();
+    try {
+        var r = await fetch('/api/recipe_from_images', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-family-id': famFid },
+            body: JSON.stringify({ images: _jrImages, familyId: famFid }),
+        });
+        var d = await r.json();
+        if (!d.ok) { alert(d.error || '识别失败'); _jrState.loading = false; _jrRender(); return; }
+        _jrState.recipe = d.recipe;
+        _jrState.loading = false;
+        _jrRender();
+    } catch(e) { alert('网络错误，请重试'); _jrState.loading = false; _jrRender(); }
+}
+function _jrRenderRecipe(body) {
+    var r = _jrState.recipe || {};
+    var ing = r.ingredients || [];
+    var steps = r.steps || [];
+    var tips = r.tips || [];
+    var h =
+        '<div style="padding-top:8px;">'
+      + '  <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">'
+      + '    <span style="font-size:20px;font-weight:800;color:#C2410C;">🥘 ' + (r.dish_name || '未命名') + '</span>'
+      + '  </div>'
+      + '  <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">'
+      + (r.style_tag ? '<span style="background:#FEF3C7;color:#92400E;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:600;">' + r.style_tag + '</span>' : '')
+      + (r.difficulty ? '<span style="background:#DBEAFE;color:#1E40AF;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:600;">' + r.difficulty + '</span>' : '')
+      + (r.time_minutes ? '<span style="background:#FCE7F3;color:#9D174D;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:600;">⏱️ ' + r.time_minutes + '分钟</span>' : '')
+      + (r.servings ? '<span style="background:#DCFCE7;color:#166534;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:600;">' + r.servings + '</span>' : '')
+      + '  </div>'
+      // 食材
+      + '  <div style="margin-bottom:14px;">'
+      + '    <div style="font-size:13px;font-weight:700;color:#374151;margin-bottom:6px;">🥕 食材用量（AI估算，可编辑）</div>'
+      + '    <div style="display:flex;flex-wrap:wrap;gap:6px;">';
+    for (var i = 0; i < ing.length; i++) {
+        h += '<span onclick="_jrEditIng(' + i + ')" style="background:#F3F4F6;color:#374151;padding:5px 10px;border-radius:12px;font-size:12px;cursor:pointer;" title="点击编辑">'
+           + (ing[i].name || '') + ' <span style="color:#6B7280;">' + (ing[i].amount || '') + '</span></span>';
+    }
+    h += '    </div></div>'
+      // 步骤
+      + '  <div style="margin-bottom:14px;">'
+      + '    <div style="font-size:13px;font-weight:700;color:#374151;margin-bottom:8px;">👨‍🍳 步骤</div>';
+    for (var j = 0; j < steps.length; j++) {
+        h += '<div style="display:flex;gap:10px;margin-bottom:8px;">'
+           + '  <div style="width:24px;height:24px;border-radius:50%;background:#F97316;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;">' + (steps[j].step || (j+1)) + '</div>'
+           + '  <div style="flex:1;font-size:13px;color:#374151;line-height:1.5;">'
+           + (steps[j].action || '')
+           + (steps[j].detail ? '<div style="color:#9CA3AF;font-size:12px;margin-top:2px;">' + steps[j].detail + '</div>' : '')
+           + '  </div></div>';
+    }
+    h += '  </div>';
+    if (tips.length) {
+        h += '  <div style="margin-bottom:14px;">'
+           + '    <div style="font-size:13px;font-weight:700;color:#374151;margin-bottom:6px;">💡 小贴士</div>';
+        for (var t = 0; t < tips.length; t++) {
+            h += '<div style="font-size:12px;color:#6B7280;margin-bottom:3px;">• ' + tips[t] + '</div>';
+        }
+        h += '  </div>';
+    }
+    h += '  <div style="font-size:11px;color:#D97706;background:#FEF3C7;padding:6px 10px;border-radius:8px;margin-bottom:14px;">⚠️ 用量是 AI 估算的，可点击食材标签修改</div>'
+      // 按钮组
+      + '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'
+      + '    <button onclick="_jrSave()" style="padding:12px;border:none;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📥 保存到食谱库</button>'
+      + '    <button onclick="_jrReedit()" style="padding:12px;border:1px solid #E5E7EB;background:#fff;color:#6B7280;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🔄 换一条</button>'
+      + '  </div></div>';
+    body.innerHTML = h;
+}
+function _jrEditIng(i) {
+    var ing = _jrState.recipe.ingredients[i];
+    if (!ing) return;
+    var nv = prompt('修改用量（单位：克/毫升/个/份）', ing.amount || '');
+    if (nv === null) return;
+    _jrState.recipe.ingredients[i].amount = nv.trim();
+    _jrRender();
+}
+function _jrReedit() { _jrState.recipe = null; _jrImages = []; _jrRender(); }
+async function _jrSave() {
+    if (!_jrState.recipe) return;
+    var famFid = typeof getFamilyId === 'function' ? (getFamilyId() || '') : '';
+    var r = await fetch('/api/recipes/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-family-id': famFid },
+        body: JSON.stringify({
+            recipe: _jrState.recipe,
+            familyId: famFid,
+            source_text: _jrState.sourceText || '',
+            source_url: '',
+            note: '',
+        }),
+    });
+    var d = await r.json();
+    if (d.ok) {
+        alert('✅ 已保存到"我的食谱库"！可以在首页"集食录"里看到。');
+        _jrClose();
+    } else {
+        alert('保存失败：' + (d.error || '未知错误'));
+    }
+}
+
 </script>
 </body>
 </html>

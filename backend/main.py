@@ -9279,6 +9279,264 @@ async def daily_lesson(req: DailyLessonReq) -> Dict[str, Any]:
     return {"ok": True, "source": source, "lesson": lesson}
 
 
+# ========== V736: 集食录 — 视频/文字/图片 → 食谱 ==========
+
+# 食谱整理 Prompt（多模态/文本通用）
+_RECIPE_EXTRACT_PROMPT = (
+    "你是一个菜谱整理专家。请根据以下内容（可能是视频截图里的画面、美食分享文案、或二者结合），\n"
+    "提取出一份清晰的菜谱。\n\n"
+    "严格按以下 JSON 格式返回，不要输出任何 JSON 之外的文字：\n"
+    '{\n'
+    '  "dish_name": "菜名（如：番茄鸡蛋面）",\n'
+    '  "style_tag": "风格标签（快手/清淡/滋补/下饭/面食/汤品 等，选1-2个）",\n'
+    '  "difficulty": "难度（简单/中等/复杂）",\n'
+    '  "time_minutes": 估算制作时间（数字，分钟）,\n'
+    '  "servings": "份量（如 2人份）",\n'
+    '  "ingredients": [\n'
+    '    {"name": "番茄", "amount": "1个", "note": "切块"},\n'
+    '    {"name": "鸡蛋", "amount": "2个", "note": "打散"}\n'
+    '  ],\n'
+    '  "steps": [\n'
+    '    {"step": 1, "action": "番茄切块，鸡蛋打散加盐", "detail": "..."},\n'
+    '    {"step": 2, "action": "热锅下油，炒鸡蛋至凝固盛出", "detail": "..."}\n'
+    '  ],\n'
+    '  "tips": ["小贴士1", "小贴士2"],\n'
+    '  "source_note": "用量是 AI 根据画面/文案估算的，建议根据实际情况调整"\n'
+    '}\n\n'
+    "注意：\n"
+    "- 如果文案或画面中没提到具体用量，请根据经验补充合理估算（如'盐适量'→'盐2g'）；\n"
+    "- steps 至少 3 步，每步要具体；\n"
+    "- ingredients 要全，包括主料、调料；\n"
+    "- 如果识别不到任何有效内容，返回 {\"dish_name\": \"\", \"ingredients\": [], \"steps\": []}。"
+)
+
+
+class RecipeFromTextReq(BaseModel):
+    """文字/分享文案 → 食谱"""
+    text: str = Field(default="", max_length=20000)
+    familyId: str = Field(default="", max_length=40)
+
+
+class RecipeFromImagesReq(BaseModel):
+    """图片 data_url 列表 → 食谱（多模态识别）"""
+    images: List[str] = Field(default_factory=list)  # data URL 数组
+    familyId: str = Field(default="", max_length=40)
+
+
+class SaveRecipeReq(BaseModel):
+    """保存到我的食谱库"""
+    recipe: Dict[str, Any]
+    familyId: str = Field(default="", max_length=40)
+    source_text: str = Field(default="", max_length=2000)   # 来源文案（原文）
+    source_url: str = Field(default="", max_length=500)    # 来源链接
+    note: str = Field(default="", max_length=500)
+
+
+def _recipes_db():
+    """V736: 食谱库 SQLite 连接（带 familyId 隔离）"""
+    _FH_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = _sqlite3.connect(str(_FH_DB_PATH), timeout=10)
+    conn.row_factory = _sqlite3.Row
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS collected_recipes (
+            id           TEXT PRIMARY KEY,
+            family_id    TEXT DEFAULT '',
+            dish_name    TEXT DEFAULT '',
+            recipe_json  TEXT DEFAULT '{}',
+            source_text  TEXT DEFAULT '',
+            source_url   TEXT DEFAULT '',
+            note         TEXT DEFAULT '',
+            created_at   TEXT DEFAULT '',
+            updated_at   TEXT DEFAULT ''
+        )
+    """)
+    conn.commit()
+    return conn
+
+
+@app.post("/api/recipe_from_text", dependencies=[Depends(check_ai_quota)])
+async def recipe_from_text(req: RecipeFromTextReq):
+    """V736: 美食分享文案 → 食谱 JSON。
+    用户从抖音/小红书复制的分享文案丢进来，AI 整理成结构化菜谱。"""
+    text = (req.text or "").strip()
+    if len(text) < 3:
+        return {"ok": False, "error": "请粘贴美食视频的分享文案或菜谱文字内容"}
+
+    messages = [
+        {"role": "system", "content": _RECIPE_EXTRACT_PROMPT},
+        {"role": "user", "content": f"请从以下美食内容中整理出菜谱：\n\n{text[:8000]}"}
+    ]
+    try:
+        content = await call_qwen(
+            messages, json_mode=True, max_tokens=2500,
+            task_type="recipe_extract", timeout=30.0,
+        )
+    except HTTPException as exc:
+        return {"ok": False, "error": exc.detail}
+
+    try:
+        recipe = extract_json_object(content)
+    except Exception:
+        return {"ok": False, "error": "AI 返回内容解析失败，请换一段文案试试"}
+
+    if not recipe.get("dish_name") and not recipe.get("ingredients"):
+        return {"ok": False, "error": "未能从这段文字里识别出菜谱内容，请确认是美食视频的分享文案"}
+
+    return {"ok": True, "recipe": recipe}
+
+
+@app.post("/api/recipe_from_images", dependencies=[Depends(check_ai_quota)])
+async def recipe_from_images(req: RecipeFromImagesReq):
+    """V736: 视频截图 → 食谱 JSON（多模态大模型看画面识别）。
+    用户上传 1-3 张视频关键帧，AI 看图识别食材 + 步骤。"""
+    images = [i for i in (req.images or []) if i and isinstance(i, str) and i.startswith("data:image/")]
+    if not images:
+        return {"ok": False, "error": "请先上传至少 1 张视频截图"}
+    if len(images) > 5:
+        images = images[:5]
+
+    content_parts = []
+    for url in images:
+        content_parts.append({"type": "image_url", "image_url": {"url": url}})
+    content_parts.append({"type": "text", "text": _RECIPE_EXTRACT_PROMPT + "\n\n请仔细看这些图片，识别出菜谱。"})
+
+    messages = [{"role": "user", "content": content_parts}]
+    try:
+        content, _provider = await route_vision(
+            messages, max_tokens=2500, timeout=45.0, task_type="recipe_extract"
+        )
+    except HTTPException as exc:
+        return {"ok": False, "error": exc.detail}
+    except Exception as exc:
+        return {"ok": False, "error": f"图片识别失败：{exc}"}
+
+    try:
+        recipe = extract_json_object(content)
+    except Exception:
+        return {"ok": False, "error": "AI 返回内容解析失败，请换几张截图试试"}
+
+    if not recipe.get("dish_name") and not recipe.get("ingredients"):
+        return {"ok": False, "error": "未能从图片里识别出菜谱内容，请确认是美食视频截图"}
+
+    return {"ok": True, "recipe": recipe}
+
+
+@app.get("/api/recipes")
+async def list_recipes(request: Request):
+    """V736: 列出该家庭收藏的食谱。"""
+    fid = (request.headers.get("x-family-id") or "").strip()
+    if not fid:
+        return {"ok": False, "error": "未登录"}
+    try:
+        conn = _recipes_db()
+        rows = conn.execute(
+            "SELECT id, dish_name, recipe_json, source_text, source_url, note, created_at "
+            "FROM collected_recipes WHERE family_id = ? ORDER BY created_at DESC LIMIT 100",
+            (fid,)
+        ).fetchall()
+        items = []
+        for r in rows:
+            try:
+                recipe = json.loads(r["recipe_json"] or "{}")
+            except Exception:
+                recipe = {}
+            items.append({
+                "id": r["id"],
+                "dish_name": r["dish_name"] or recipe.get("dish_name", ""),
+                "style_tag": recipe.get("style_tag", ""),
+                "time_minutes": recipe.get("time_minutes", 0),
+                "ingredients_count": len(recipe.get("ingredients", [])),
+                "note": r["note"] or "",
+                "source_url": r["source_url"] or "",
+                "created_at": r["created_at"] or "",
+            })
+        conn.close()
+        return {"ok": True, "items": items}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.get("/api/recipes/{rid}")
+async def get_recipe(rid: str, request: Request):
+    """V736: 获取单个食谱详情（完整 recipe_json）。"""
+    fid = (request.headers.get("x-family-id") or "").strip()
+    if not fid:
+        return {"ok": False, "error": "未登录"}
+    try:
+        conn = _recipes_db()
+        r = conn.execute(
+            "SELECT * FROM collected_recipes WHERE id = ? AND family_id = ?", (rid, fid)
+        ).fetchone()
+        conn.close()
+        if not r:
+            return {"ok": False, "error": "食谱不存在"}
+        try:
+            recipe = json.loads(r["recipe_json"] or "{}")
+        except Exception:
+            recipe = {}
+        return {"ok": True, "recipe": recipe, "meta": {
+            "source_text": r["source_text"] or "",
+            "source_url": r["source_url"] or "",
+            "note": r["note"] or "",
+            "created_at": r["created_at"] or "",
+        }}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.post("/api/recipes/save")
+async def save_recipe(req: SaveRecipeReq, request: Request):
+    """V736: 保存食谱到库（新存 + 更新）。"""
+    fid = (request.headers.get("x-family-id") or "").strip() or (req.familyId or "").strip()
+    if not fid:
+        return {"ok": False, "error": "未登录"}
+    recipe = req.recipe or {}
+    dish_name = (recipe.get("dish_name") or "未命名食谱").strip()[:60]
+    rid = recipe.get("_id") or f"rcp_{uuid.uuid4().hex[:16]}"
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        conn = _recipes_db()
+        existing = conn.execute(
+            "SELECT id FROM collected_recipes WHERE id = ? AND family_id = ?", (rid, fid)
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE collected_recipes SET dish_name=?, recipe_json=?, source_text=?, source_url=?, note=?, updated_at=? "
+                "WHERE id=? AND family_id=?",
+                (dish_name, json.dumps(recipe, ensure_ascii=False),
+                 req.source_text[:2000], req.source_url[:500], req.note[:500], now,
+                 rid, fid)
+            )
+        else:
+            conn.execute(
+                "INSERT INTO collected_recipes (id, family_id, dish_name, recipe_json, source_text, source_url, note, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (rid, fid, dish_name, json.dumps(recipe, ensure_ascii=False),
+                 req.source_text[:2000], req.source_url[:500], req.note[:500], now, now)
+            )
+        conn.commit()
+        conn.close()
+        return {"ok": True, "id": rid}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.delete("/api/recipes/{rid}")
+async def delete_recipe(rid: str, request: Request):
+    """V736: 删除食谱。"""
+    fid = (request.headers.get("x-family-id") or "").strip()
+    if not fid:
+        return {"ok": False, "error": "未登录"}
+    try:
+        conn = _recipes_db()
+        conn.execute("DELETE FROM collected_recipes WHERE id = ? AND family_id = ?", (rid, fid))
+        conn.commit()
+        conn.close()
+        return {"ok": True}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 # V157: 文件末尾补跑别名注册——覆盖定义在本块之后的 /api/daily-tip、/api/weather、
 # /api/migration 等 POST 路由（catch-all 仅 GET，POST 别名无被吞风险；已注册路径自动去重）
 _register_api_prefix_aliases()
