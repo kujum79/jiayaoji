@@ -9332,6 +9332,11 @@ class SaveRecipeReq(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
+class RecipeDetailReq(BaseModel):
+    """获取/删除单个食谱"""
+    rid: str = Field(default="", max_length=40)
+
+
 def _recipes_db():
     """V736: 食谱库 SQLite 连接（带 familyId 隔离）"""
     _FH_DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -9421,10 +9426,10 @@ async def recipe_from_images(req: RecipeFromImagesReq):
     return {"ok": True, "recipe": recipe}
 
 
-@app.get("/api/recipes")
-async def list_recipes(request: Request):
-    """V736: 列出该家庭收藏的食谱。"""
-    fid = (request.headers.get("x-family-id") or "").strip()
+@app.post("/api/recipes/list")
+async def list_recipes(req: Request):
+    """V736: 列出该家庭收藏的食谱。POST 避开 GET catch-all（/{path:path} 静态回退）吞路由。"""
+    fid = (req.headers.get("x-family-id") or "").strip()
     if not fid:
         return {"ok": False, "error": "未登录"}
     try:
@@ -9456,10 +9461,11 @@ async def list_recipes(request: Request):
         return {"ok": False, "error": str(exc)}
 
 
-@app.get("/api/recipes/{rid}")
-async def get_recipe(rid: str, request: Request):
-    """V736: 获取单个食谱详情（完整 recipe_json）。"""
-    fid = (request.headers.get("x-family-id") or "").strip()
+@app.post("/api/recipes/detail")
+async def get_recipe(req: Request, body: RecipeDetailReq):
+    """V736: 获取单个食谱详情。POST 避开 GET catch-all。"""
+    fid = (req.headers.get("x-family-id") or "").strip()
+    rid = body.rid
     if not fid:
         return {"ok": False, "error": "未登录"}
     try:
@@ -9521,10 +9527,11 @@ async def save_recipe(req: SaveRecipeReq, request: Request):
         return {"ok": False, "error": str(exc)}
 
 
-@app.delete("/api/recipes/{rid}")
-async def delete_recipe(rid: str, request: Request):
-    """V736: 删除食谱。"""
-    fid = (request.headers.get("x-family-id") or "").strip()
+@app.post("/api/recipes/delete")
+async def delete_recipe(body: RecipeDetailReq, req: Request):
+    """V736: 删除食谱。POST 避开 catch-all。"""
+    fid = (req.headers.get("x-family-id") or "").strip()
+    rid = body.rid
     if not fid:
         return {"ok": False, "error": "未登录"}
     try:
