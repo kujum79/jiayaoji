@@ -95929,7 +95929,7 @@ function _jrRenderRecipe(body) {
     h += '  <div style="font-size:11px;color:#D97706;background:#FEF3C7;padding:6px 10px;border-radius:8px;margin-bottom:14px;">⚠️ 用量是 AI 估算的，可点击食材标签修改</div>'
       // 按钮组
       + '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'
-      + '    <button onclick="_jrSave()" style="padding:12px;border:none;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📥 保存到食谱库</button>'
+      + '    <button onclick="_jrSave()" style="padding:12px;border:none;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📥 保存到家庭文库</button>'
       + '    <button onclick="_jrReedit()" style="padding:12px;border:1px solid #E5E7EB;background:#fff;color:#6B7280;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🔄 换一条</button>'
       + '  </div></div>';
     body.innerHTML = h;
@@ -95943,27 +95943,55 @@ function _jrEditIng(i) {
     _jrRender();
 }
 function _jrReedit() { _jrState.recipe = null; _jrImages = []; _jrRender(); }
-async function _jrSave() {
+function _jrSave() {
     if (!_jrState.recipe) return;
-    var famFid = typeof getFamilyId === 'function' ? (getFamilyId() || '') : '';
-    var r = await fetch('/api/recipes/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-family-id': famFid },
-        body: JSON.stringify({
-            recipe: _jrState.recipe,
-            familyId: famFid,
-            source_text: _jrState.sourceText || '',
-            source_url: '',
-            note: '',
-        }),
-    });
-    var d = await r.json();
-    if (d.ok) {
-        alert('✅ 已保存到"我的食谱库"！可以在首页"集食录"里看到。');
-        _jrClose();
-    } else {
-        alert('保存失败：' + (d.error || '未知错误'));
-    }
+    var r = _jrState.recipe;
+    var now = new Date().toISOString();
+    var maxId = 0;
+    try { dietKnowledge.forEach(function(k) { var n = parseInt(k.id); if (!isNaN(n) && n > maxId) maxId = n; }); } catch(e) {}
+    var newId = 'jr_' + (Date.now());
+    // 构建内容 HTML（文库条目用 HTML content）
+    var ingHtml = (r.ingredients || []).map(function(i) {
+        return '<li>' + (i.name || '') + '：' + (i.amount || '') + (i.note ? '（' + i.note + '）' : '') + '</li>';
+    }).join('');
+    var stepHtml = (r.steps || []).map(function(s) {
+        return '<li><b>Step' + (s.step || '') + '</b>：' + (s.action || '') + (s.detail ? '<br><span style="color:#6B7280;font-size:12px;">' + s.detail + '</span>' : '') + '</li>';
+    }).join('');
+    var tipsHtml = (r.tips || []).map(function(t) { return '💡 ' + t; }).join('；');
+    var content = '<h3 style="margin:6px 0 10px;">🥕 食材用量</h3><ol style="padding-left:18px;">' + ingHtml + '</ol>'
+                + '<h3 style="margin:14px 0 10px;">👨‍🍳 做法步骤</h3><ol style="padding-left:18px;">' + stepHtml + '</ol>'
+                + (tipsHtml ? '<h3 style="margin:14px 0 10px;">💡 小贴士</h3><div style="color:#6B7280;font-size:13px;">' + tipsHtml + '</div>' : '')
+                + '<div style="margin-top:16px;padding:8px 10px;background:#FEF3C7;color:#92400E;border-radius:8px;font-size:12px;">\u26a0\ufe0f ' + (r.source_note || '用量是 AI 估算的，建议根据实际情况调整') + '</div>';
+    // 写入家庭文库（dietKnowledge）
+    var item = {
+        id: newId,
+        layer: 'family',
+        visibility: 'family',
+        ownerId: 'me',
+        ownerName: '我',
+        sourceType: 'collect',
+        title: r.dish_name || '未命名菜谱',
+        mainCategory: 'recipe',
+        subCategory: r.sub_category || '快手菜',
+        sub2Category: r.sub2_category || '',
+        content: content,
+        rawRecipe: JSON.stringify(r),
+        tags: [r.sub_category || '快手菜', r.style_tag].filter(Boolean),
+        timeMin: r.time_minutes || 0,
+        servings: r.servings || '',
+        difficulty: r.difficulty || '简单',
+        source: '集食录',
+        sourceText: _jrState.sourceText || '',
+        sourceUrl: '',
+        stats: { ref: 0, replication: 0, download: 0 },
+        createdAt: now,
+        updatedAt: now,
+        auditStatus: 'approved',
+    };
+    dietKnowledge.push(item);
+    try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
+    alert('✅ 已保存到「家庭文库 → 📖 食谱 → ' + (r.sub_category || '快手菜') + '」分类下！\n\n可在食养堂里分享给家人。');
+    _jrClose();
 }
 
 </script>
