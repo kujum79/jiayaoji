@@ -37628,12 +37628,29 @@ function renderSimpleMealCard() {
 // ============================================================
 // V740e: 首页 AI 轻规划 —— Phase 1b + Phase 3
 // ============================================================
-// V733: 根据当前时间智能选默认餐次（避免下午还默认早餐浪费 API）
+// V733: 餐次是否被用户主动跳过（dinnerMode=skip 或未来的 breakfastMode=skip）
+function _qpIsMealSkipped(meal) {
+    var prefs = {};
+    try { prefs = JSON.parse(lsGet('mealPrefs') || '{}'); } catch(e) { prefs = {}; }
+    if (meal === 'dinner')    return prefs.dinnerMode === 'skip';
+    if (meal === 'breakfast') return prefs.breakfastMode === 'skip';
+    return false;  // 午餐不支持跳过（主餐必须）
+}
+// V733: 根据当前时间智能选默认餐次（跳过被 skip 的 + 已过饭点的，避免浪费 API）
 function _qpGetDefaultMeal() {
     var h = new Date().getHours();
-    if (h >= 0 && h < 10) return 'breakfast';  // 0-9点：早餐时段
-    if (h >= 10 && h < 14) return 'lunch';      // 10-13点：快到午餐/午餐中
-    return 'dinner';                            // 14点及以后：默认晚餐
+    var order;  // 按"从新到旧"的顺序尝试
+    if (h >= 0 && h < 10)      order = ['breakfast', 'lunch', 'dinner'];
+    else if (h >= 10 && h < 14) order = ['lunch', 'breakfast', 'dinner'];
+    else                         order = ['dinner', 'lunch', 'breakfast'];
+    for (var i = 0; i < order.length; i++) {
+        var m = order[i];
+        if (_qpIsMealSkipped(m)) continue;  // 用户主动跳过 → 跳过
+        if (_qpIsMealPassed(m) && h - (m==='breakfast'?10:m==='lunch'?14:20) > 4) continue;  // 过了很久 → 跳过（4小时内还能救）
+        return m;
+    }
+    // 所有都被跳过了 → 兜底选第一个
+    return order[0];
 }
 // V733: 餐次"已过饭点"判断（用于 tab 标签灰显）
 function _qpIsMealPassed(meal) {
@@ -37646,7 +37663,8 @@ function _qpIsMealPassed(meal) {
 function _qpMealLabel(meal) {
     var icon = {breakfast:'🌅', lunch:'☀️', dinner:'🌙'}[meal];
     var name = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐'}[meal];
-    if (_qpIsMealPassed(meal)) return icon + ' ' + name + '<span style="font-size:10px;margin-left:2px;opacity:0.5;">已过</span>';
+    if (_qpIsMealSkipped(meal)) return icon + ' ' + name + '<span style="font-size:10px;margin-left:2px;opacity:0.5;">跳过</span>';
+    if (_qpIsMealPassed(meal))  return icon + ' ' + name + '<span style="font-size:10px;margin-left:2px;opacity:0.5;">已过</span>';
     return icon + ' ' + name;
 }
 
@@ -37732,20 +37750,25 @@ function _qpSwitchMeal(meal) {
     _qpState.meal = meal;
     var active = { background:'#F97316', color:'#fff', border:'1px solid #F97316' };
     var idle = { background:'#fff', color:'#9CA3AF', border:'1px solid #E5E7EB' };
-    // V733: 过了饭点的按钮灰显加深 + "(已过)" 标签
-    var passed = { background:'#F3F4F6', color:'#D1D5DB', border:'1px solid #E5E7EB' };
+    // V733: 主动跳过最深灰（用户主动选择不吃），时间已过浅灰（客观时间）
+    var passed = { background:'#F3F4F6', color:'#9CA3AF', border:'1px solid #E5E7EB' };
+    var skipped = { background:'#F3F4F6', color:'#6B7280', border:'1px solid #E5E7EB', cursor:'default' };
     var apply = function(id, on, mealName, isDinner) {
         var el = document.getElementById(id);
         if (!el) return;
         var s;
         if (on) { s = active; }
+        else if (_qpIsMealSkipped(mealName)) { s = skipped; }  // V733: 主动 skip 最深灰
         else if (_qpIsMealPassed(mealName)) { s = passed; }
         else { s = idle; }
         el.style.background = s.background; el.style.color = s.color; el.style.border = s.border;
-        // 更新 label（带"已过"标签）
+        if (s.cursor) el.style.cursor = s.cursor;
+        // 更新 label（带"跳过"或"已过"标签）
         var label = _qpMealLabel(mealName);
         if (isDinner) { label += on ? ' ▲' : ' ▼'; }
         el.innerHTML = label;
+        // V733: 被跳过的餐次按钮不可点击（用户已经选了不吃）
+        el.style.pointerEvents = _qpIsMealSkipped(mealName) && !on ? 'none' : 'auto';
     };
     apply('quickPlanMealBreakfast', meal === 'breakfast', 'breakfast', false);
     apply('quickPlanMealLunch', meal === 'lunch', 'lunch', false);
@@ -37776,11 +37799,9 @@ function _qpLoadPlans(isRefresh) {
         return;
     }
 
-    // V717: 先检查晚餐跳过偏好（命中则秒出，不显示 loading）
-    var prefs = {};
-    try { prefs = lsGet('mealPrefs') || {}; } catch(e) {}
-    if (!isRefresh && _qpState.meal === 'dinner' && prefs.dinnerMode === 'skip') {
-        _qpRenderDinnerSkipped(listEl);
+    // V733: 先检查该餐是否被用户主动跳过（命中则秒出提示，不调 API）
+    if (!isRefresh && _qpIsMealSkipped(_qpState.meal)) {
+        _qpRenderMealSkipped(listEl, _qpState.meal);
         return;
     }
 
@@ -37883,21 +37904,30 @@ function _qpLoadPlans(isRefresh) {
 }
 
 // 晚餐跳过 UI
-function _qpRenderDinnerSkipped(listEl) {
+// V733: 通用版——早餐或晚餐被跳过时的渲染
+function _qpRenderMealSkipped(listEl, meal) {
+    var labelMap = { breakfast:['🌅','早餐','好好喝口水'], dinner:['🌙','晚餐','多喝水 · 早点休息'] };
+    var e = labelMap[meal] || labelMap.dinner;
     listEl.innerHTML =
         '<div style="padding:18px;text-align:center;background:linear-gradient(135deg,#FEF3C7,#FDE68A);border-radius:12px;">'
-      + '<div style="font-size:20px;">🌙</div>'
-      + '<div style="font-size:14px;color:#92400E;font-weight:700;margin-top:4px;">今晚已设为轻断食</div>'
-      + '<div style="font-size:12px;color:#B45309;margin-top:2px;">多喝水 · 早点休息 · 你的胃会感谢你的 ❤️</div>'
-      + '<button onclick="_qpToggleDinnerSkip(false)" style="margin-top:10px;padding:4px 12px;font-size:12px;border:1px solid #D97706;background:#fff;border-radius:8px;color:#D97706;cursor:pointer;">改为正常</button>'
+      + '<div style="font-size:24px;">' + e[0] + '</div>'
+      + '<div style="font-size:14px;color:#92400E;font-weight:700;margin-top:4px;">' + e[1] + '已设为跳过</div>'
+      + '<div style="font-size:12px;color:#B45309;margin-top:2px;">' + e[2] + ' · 你的身体会感谢你的 ❤️</div>'
+      + '<button onclick="_qpToggleMealSkip(\'' + meal + '\', false)" style="margin-top:10px;padding:4px 12px;font-size:12px;border:1px solid #D97706;background:#fff;border-radius:8px;color:#D97706;cursor:pointer;">改为正常</button>'
       + '</div>';
 }
-function _qpToggleDinnerSkip(skip) {
+function _qpToggleMealSkip(meal, skip) {
     var prefs = {};
-    try { prefs = lsGet('mealPrefs') || {}; } catch(e) {}
-    prefs.dinnerMode = skip ? 'skip' : 'normal';
-    try { lsSet('mealPrefs', prefs); } catch(e) {}
-    _qpLoadPlans(true);
+    try { prefs = JSON.parse(lsGet('mealPrefs') || '{}'); } catch(e) { prefs = {}; }
+    if (meal === 'dinner')    prefs.dinnerMode = skip ? 'skip' : 'normal';
+    if (meal === 'breakfast') prefs.breakfastMode = skip ? 'skip' : 'normal';
+    try { lsSet('mealPrefs', JSON.stringify(prefs)); } catch(e) {}
+    // V733: 切换后如果当前选中的就是被跳餐，自动跳到下一餐
+    if (_qpIsMealSkipped(_qpState.meal)) {
+        _qpSwitchMeal(_qpGetDefaultMeal());
+    } else {
+        _qpLoadPlans(true);
+    }
     // 同步刷新三餐计划页（如果打开着）
     try { if (typeof _renderMealPlanBody === 'function' && _mealPlanState && _mealPlanState.styles) _renderMealPlanBody(); } catch(e2) {}
 }
