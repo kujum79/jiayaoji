@@ -95758,8 +95758,8 @@ function _jrTextPanel() {
       + '    style="width:100%;min-height:140px;padding:12px;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;resize:vertical;box-sizing:border-box;outline:none;font-family:inherit;"'
       + '    onfocus="this.style.borderColor=\'#F97316\'" onblur="this.style.borderColor=\'#E5E7EB\'"></textarea>'
       + '  <div style="display:flex;gap:8px;margin-top:10px;">'
-      + '    <button onclick="_jrReadClipboard()" style="flex:1;padding:12px;border:1px dashed #F97316;background:#FFF7ED;color:#EA580C;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📋 从剪贴板读取</button>'
-      + '    <button onclick="_jrParseText(\'' + famFid + '\')" style="flex:1;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别</button>'
+      + '    <button onclick="_jrReadClipboard(\'' + famFid + '\')" style="flex:1;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📋 从剪贴板识别</button>'
+      + '    <button onclick="_jrParseText(\'' + famFid + '\')" style="flex:1;padding:12px;border:1px dashed #F97316;background:#FFF7ED;color:#EA580C;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别</button>'
       + '  </div>'
       + '</div>';
 }
@@ -95809,7 +95809,7 @@ function _jrRenderImgGrid() {
     html += '<button onclick="_jrParseImages(\'' + famFid + '\')" style="width:100%;margin-top:10px;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别</button>';
     grid.insertAdjacentHTML('afterend', html);
 }
-function _jrReadClipboard() {
+function _jrReadClipboard(famFid) {
     if (!navigator.clipboard || !navigator.clipboard.readText) {
         alert('您的浏览器不支持自动读剪贴板，请长按输入框手动粘贴');
         return;
@@ -95817,7 +95817,13 @@ function _jrReadClipboard() {
     navigator.clipboard.readText().then(function(text) {
         var ta = document.getElementById('jrTextArea');
         if (ta) ta.value = text || '';
-    }).catch(function() { alert('剪贴板读取被拒绝，请手动粘贴'); });
+        if (text && text.trim().length >= 3) {
+            // 读成功自动开始识别（一步完成）
+            _jrParseText(famFid);
+        } else {
+            alert('剪贴板是空的，请先去抖音/小红书复制分享文案');
+        }
+    }).catch(function() { alert('剪贴板读取被拒绝，请手动粘贴后点"🚀 开始识别"'); });
 }
 async function _jrParseText(famFid) {
     var ta = document.getElementById('jrTextArea');
