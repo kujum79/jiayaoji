@@ -139,8 +139,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         # V374: 未配置 Key 时彻底禁用——不进入路由、不发起任何请求、不再产生 AI 失败日志；
         # 配置 Key 后才自动启用，且优先级排到最后（仅作显式配置后的兜底）。
         "enabled": bool(os.getenv("DASHSCOPE_API_KEY", "") or os.getenv("ALIYUN_API_KEY", "")),
-        # V712: siliconflow 402 → dashscope 提为首选（priority=0）
-        "priority": 0,
+        # V732: dashscope 长期 429 限流，降为最后兜底（priority=4），不让它每次白等
+        "priority": 4,
         "cost": 0.0000003,
     },
     "deepseek": {
@@ -148,8 +148,10 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "api_key": os.getenv("DEEPSEEK_API_KEY", ""),
         "models": {
             "text": "deepseek-chat",
+            "text_fast": "deepseek-chat",  # V732: deepseek-chat 本身已很快(2.8s)，fast档同样用它
         },
-        "priority": 3,  # V714: 提到 3 作为第 3 优先（dashscope→siliconflow→deepseek 官方→pollinations→agnes）
+        # V732: deepseek-chat 实测最快(2.8s)，提到 priority=0 作首选
+        "priority": 0,
         "cost": 0.0000005,
     },
     # V119: 图像兜底（免费无 Key 公共服务，GET /prompt/{prompt} 返回图片二进制）
@@ -191,6 +193,8 @@ def get_provider_order() -> List[Tuple[str, Dict[str, Any]]]:
 
 # V119: 场景路由——以下 task_type 用强档模型（审核评分/营养配餐/复杂推理），其余走快速档
 PRO_MODEL_TASKS = {"audit", "nutrition_plan"}
+# V732: 快档路由——这些任务优先用 fast 模型（首页配餐/每日小贴士等用户体感最敏感的交互）
+FAST_MODEL_TASKS = {"quick_meal_plan", "daily_tip"}
 
 
 def _text_model_sequence(cfg: Dict[str, Any], model_kind: str = "text") -> List[str]:
@@ -705,8 +709,14 @@ async def call_ai(task_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             restrict_free = True
     except Exception as _be:
         print(f"budget check failed: {_be}")
-    # V119: 文本场景路由档位（audit/nutrition_plan 用强档，其余快速档）
-    text_model_kind = "text_pro" if str(payload.get("task_type") or "") in PRO_MODEL_TASKS else "text"
+    # V732: 文本场景路由档位 — FAST_MODEL_TASKS 优先走 fast 模型；PRO_MODEL_TASKS 走强档；其余默认 text
+    _tt = str(payload.get("task_type") or "")
+    if _tt in PRO_MODEL_TASKS:
+        text_model_kind = "text_pro"
+    elif _tt in FAST_MODEL_TASKS:
+        text_model_kind = "text_fast"
+    else:
+        text_model_kind = "text"
     # V285: 熔断中的服务商直接跳过（全部熔断时兜底按原顺序尝试，避免整体不可用）
     _order = get_provider_order()
     _active = [(n, c) for n, c in _order if not _provider_cooling(n)]
