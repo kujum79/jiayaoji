@@ -37636,35 +37636,39 @@ function _qpIsMealSkipped(meal) {
     if (meal === 'breakfast') return prefs.breakfastMode === 'skip';
     return false;  // 午餐不支持跳过（主餐必须）
 }
-// V733: 根据当前时间智能选默认餐次（跳过被 skip 的 + 已过饭点的，避免浪费 API）
-function _qpGetDefaultMeal() {
+// V733: 根据当前 tab + 时间选默认餐次（tomorrow 永远从早餐开始）
+function _qpGetDefaultMeal(tab) {
+    tab = tab || _qpState.tab;
+    if (tab === 'tomorrow') return 'breakfast';  // 明天的第一餐就是早餐！
     var h = new Date().getHours();
-    var order;  // 按"从新到旧"的顺序尝试
+    var order;
     if (h >= 0 && h < 10)      order = ['breakfast', 'lunch', 'dinner'];
     else if (h >= 10 && h < 14) order = ['lunch', 'breakfast', 'dinner'];
     else                         order = ['dinner', 'lunch', 'breakfast'];
     for (var i = 0; i < order.length; i++) {
         var m = order[i];
-        if (_qpIsMealSkipped(m)) continue;  // 用户主动跳过 → 跳过
-        if (_qpIsMealPassed(m) && h - (m==='breakfast'?10:m==='lunch'?14:20) > 4) continue;  // 过了很久 → 跳过（4小时内还能救）
+        if (_qpIsMealSkipped(m)) continue;
+        if (_qpIsMealPassed(m) && h - (m==='breakfast'?10:m==='lunch'?14:20) > 4) continue;
         return m;
     }
-    // 所有都被跳过了 → 兜底选第一个
     return order[0];
 }
-// V733: 餐次"已过饭点"判断（用于 tab 标签灰显）
-function _qpIsMealPassed(meal) {
+// V733: 餐次"已过饭点"判断 —— 只有 today tab 才看时间，tomorrow 永远没到
+function _qpIsMealPassed(meal, tab) {
+    tab = tab || _qpState.tab;
+    if (tab === 'tomorrow') return false;  // 明天的餐次全都还没到！
     var h = new Date().getHours();
     if (meal === 'breakfast') return h >= 10;
     if (meal === 'lunch')     return h >= 14;
     if (meal === 'dinner')    return h >= 20;
     return false;
 }
-function _qpMealLabel(meal) {
+function _qpMealLabel(meal, tab) {
+    tab = tab || _qpState.tab;
     var icon = {breakfast:'🌅', lunch:'☀️', dinner:'🌙'}[meal];
     var name = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐'}[meal];
-    if (_qpIsMealSkipped(meal)) return icon + ' ' + name + '<span style="font-size:10px;margin-left:2px;opacity:0.5;">跳过</span>';
-    if (_qpIsMealPassed(meal))  return icon + ' ' + name + '<span style="font-size:10px;margin-left:2px;opacity:0.5;">已过</span>';
+    if (_qpIsMealSkipped(meal))          return icon + ' ' + name + '<span style="font-size:10px;margin-left:2px;opacity:0.5;">跳过</span>';
+    if (_qpIsMealPassed(meal, tab))      return icon + ' ' + name + '<span style="font-size:10px;margin-left:2px;opacity:0.5;">已过</span>';
     return icon + ' ' + name;
 }
 
@@ -37730,6 +37734,11 @@ function _qpGetFridgeForAPI() {
 // Tab 切换
 function _qpSwitchTab(tab) {
     _qpState.tab = tab;
+    // V733: 切 tab 时自动选默认餐次（tomorrow 永远 breakfast，today 按时间）
+    var defaultMeal = _qpGetDefaultMeal(tab);
+    if (defaultMeal !== _qpState.meal) {
+        _qpState.meal = defaultMeal;
+    }
     var todayBtn = document.getElementById('quickPlanTabToday');
     var tmrBtn = document.getElementById('quickPlanTabTomorrow');
     if (todayBtn) {
@@ -37742,7 +37751,8 @@ function _qpSwitchTab(tab) {
         tmrBtn.style.color = tab === 'tomorrow' ? '#9A3412' : '#9CA3AF';
         tmrBtn.style.borderBottomColor = tab === 'tomorrow' ? '#F97316' : 'transparent';
     }
-    _qpLoadPlans();
+    // V733: 刷新餐次按钮的灰显状态（tomorrow 不应标"已过"）
+    _qpSwitchMeal(_qpState.meal);
 }
 
 // 三餐切换
