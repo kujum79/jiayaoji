@@ -37628,9 +37628,31 @@ function renderSimpleMealCard() {
 // ============================================================
 // V740e: 首页 AI 轻规划 —— Phase 1b + Phase 3
 // ============================================================
+// V733: 根据当前时间智能选默认餐次（避免下午还默认早餐浪费 API）
+function _qpGetDefaultMeal() {
+    var h = new Date().getHours();
+    if (h >= 0 && h < 10) return 'breakfast';  // 0-9点：早餐时段
+    if (h >= 10 && h < 14) return 'lunch';      // 10-13点：快到午餐/午餐中
+    return 'dinner';                            // 14点及以后：默认晚餐
+}
+// V733: 餐次"已过饭点"判断（用于 tab 标签灰显）
+function _qpIsMealPassed(meal) {
+    var h = new Date().getHours();
+    if (meal === 'breakfast') return h >= 10;
+    if (meal === 'lunch')     return h >= 14;
+    if (meal === 'dinner')    return h >= 20;
+    return false;
+}
+function _qpMealLabel(meal) {
+    var icon = {breakfast:'🌅', lunch:'☀️', dinner:'🌙'}[meal];
+    var name = {breakfast:'早餐', lunch:'午餐', dinner:'晚餐'}[meal];
+    if (_qpIsMealPassed(meal)) return icon + ' ' + name + '<span style="font-size:10px;margin-left:2px;opacity:0.5;">已过</span>';
+    return icon + ' ' + name;
+}
+
 var _qpState = {
     tab: 'today',         // 'today' | 'tomorrow'
-    meal: 'breakfast',    // 'breakfast' | 'lunch' | 'dinner'
+    meal: _qpGetDefaultMeal(),  // V733: 智能默认，不再硬编码 breakfast
     loading: false,
     plans: null,
     cacheKey: '',
@@ -37710,17 +37732,24 @@ function _qpSwitchMeal(meal) {
     _qpState.meal = meal;
     var active = { background:'#F97316', color:'#fff', border:'1px solid #F97316' };
     var idle = { background:'#fff', color:'#9CA3AF', border:'1px solid #E5E7EB' };
-    var apply = function(id, on, isDinner) {
+    // V733: 过了饭点的按钮灰显加深 + "(已过)" 标签
+    var passed = { background:'#F3F4F6', color:'#D1D5DB', border:'1px solid #E5E7EB' };
+    var apply = function(id, on, mealName, isDinner) {
         var el = document.getElementById(id);
         if (!el) return;
-        var s = on ? active : idle;
+        var s;
+        if (on) { s = active; }
+        else if (_qpIsMealPassed(mealName)) { s = passed; }
+        else { s = idle; }
         el.style.background = s.background; el.style.color = s.color; el.style.border = s.border;
-        // 晚餐按钮显示/隐藏折叠箭头
-        if (isDinner) el.innerHTML = on ? '🌙 晚餐 ▲' : '🌙 晚餐 ▼';
+        // 更新 label（带"已过"标签）
+        var label = _qpMealLabel(mealName);
+        if (isDinner) { label += on ? ' ▲' : ' ▼'; }
+        el.innerHTML = label;
     };
-    apply('quickPlanMealBreakfast', meal === 'breakfast', false);
-    apply('quickPlanMealLunch', meal === 'lunch', false);
-    apply('quickPlanMealDinner', meal === 'dinner', true);
+    apply('quickPlanMealBreakfast', meal === 'breakfast', 'breakfast', false);
+    apply('quickPlanMealLunch', meal === 'lunch', 'lunch', false);
+    apply('quickPlanMealDinner', meal === 'dinner', 'dinner', true);
     _qpLoadPlans();
 }
 
@@ -37735,6 +37764,13 @@ function _qpRefreshPlans() {
 function _qpLoadPlans(isRefresh) {
     var listEl = document.getElementById('quickPlanList');
     if (!listEl) return;
+
+    // V733: 首次加载时初始化餐次按钮（含"已过饭点"灰显），只做一次
+    if (!_qpState._mealBarInit) {
+        _qpState._mealBarInit = true;
+        _qpSwitchMeal(_qpState.meal);
+        return;  // _qpSwitchMeal 会再次调进来
+    }
     if (!isLogined()) {
         listEl.innerHTML = '<div style="font-size:13px;color:#9CA3AF;text-align:center;padding:20px 0;">登录后获取 AI 推荐方案</div>';
         return;
