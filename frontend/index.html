@@ -17929,17 +17929,6 @@ __runAfterSync(function() {
             else if (oldMain === 'recipe' && oldSub === '宴客菜') {
                 newSub = '家宴';
             }
-            // 3b) V802: recipe/快手菜 → recipe/家宴·快手炒，地域食→小吃，烘焙点→西点
-            else if (oldMain === 'recipe' && oldSub === '快手菜') {
-                newSub = '家宴';
-                newLeaf = '快手炒';
-            }
-            else if (oldMain === 'recipe' && oldSub === '地域食') {
-                newSub = '小吃';
-            }
-            else if (oldMain === 'recipe' && oldSub === '烘焙点') {
-                newSub = '西点';
-            }
             // 4) disease / mother-baby 旧主分类 → shiyang
             else if (oldMain === 'disease' || oldMain === 'mother-baby') {
                 newMain = 'shiyang';
@@ -17966,6 +17955,40 @@ __runAfterSync(function() {
         }
         localStorage.setItem('__v709h_seed_cats_migrated', '1');
     } catch(e) { console.warn('__migrateSeedCategoriesV709h error:', e); }
+});
+// V802: 食谱旧子分类名迁移（快手菜/地域食/烘焙点 → 家宴·快手炒/小吃/西点）
+// 注：V709h flag 已存在老用户浏览器，必须独立 flag
+__runAfterSync(function() {
+    try {
+        if (localStorage.getItem('__v802_recipe_subcats_migrated')) return;
+        var dk = JSON.parse(lsGet('dietKnowledge') || '[]');
+        if (!dk.length) { localStorage.setItem('__v802_recipe_subcats_migrated', '1'); return; }
+        var fixed = 0;
+        dk.forEach(function(k) {
+            if (!k || typeof k !== 'object') return;
+            if (k.mainCategory !== 'recipe') return;
+            var oldSub = k.subCategory || '';
+            var changed = false;
+            if (oldSub === '快手菜') {
+                k.subCategory = '家宴';
+                k.leafCategory = '快手炒';
+                changed = true;
+            } else if (oldSub === '地域食') {
+                k.subCategory = '小吃';
+                changed = true;
+            } else if (oldSub === '烘焙点') {
+                k.subCategory = '西点';
+                changed = true;
+            }
+            if (changed) fixed++;
+        });
+        if (fixed > 0) {
+            lsSet('dietKnowledge', JSON.stringify(dk));
+            dietKnowledge = dk;
+            console.log('[V802] 食谱旧子分类名迁移：' + fixed + ' 条（快手菜/地域食/烘焙点 → 新名）');
+        }
+        localStorage.setItem('__v802_recipe_subcats_migrated', '1');
+    } catch(e) { console.warn('__migrateV802RecipeSubcats error:', e); }
 });
 // V704: 食方文章三级同步 + mainCategory 修正（V703 只改 category，漏了 subCategory/leafCategory/mainCategory）
 __runAfterSync(function() {
@@ -52561,13 +52584,15 @@ const CATEGORY_TREE_DATA = {
         { icon: '🌿', label: '中草药', sub: '中草药' }
     ],
     recipe: [
-        { icon: '🏠', label: '家常', sub: '家常' },
         { icon: '🎉', label: '家宴', sub: '家宴' },
-        { icon: '🏙️', label: '外食', sub: '外食' },
-        { icon: '🀄️', label: '中式', sub: '中式' },
-        { icon: '🇯🇵', label: '日式', sub: '日式' },
-        { icon: '🇰🇷', label: '韩流', sub: '韩流' },
-        { icon: '🌍', label: '欧美', sub: '欧美' }
+        { icon: '🍜', label: '主面食', sub: '主面食' },
+        { icon: '🀄️', label: '中式菜', sub: '中式菜' },
+        { icon: '🥟', label: '小吃', sub: '小吃' },
+        { icon: '🍱', label: '一人食', sub: '一人食' },
+        { icon: '🥐', label: '西点', sub: '西点' },
+        { icon: '🍲', label: '汤羹粥', sub: '汤羹粥' },
+        { icon: '🌍', label: '海外风', sub: '海外风' },
+        { icon: '🍂', label: '季节食养', sub: '季节食养' }
     ],
     shiyang: [
         // V658: 旧子分类已迁往 食谱→食养/各地美食；V663: 改名 特殊人群/脏腑调养
@@ -59250,7 +59275,7 @@ function getKnowledgeCategories() {
     // V710bx3: 女性调养细分类三字精修 —— 养气血/备孕调/孕期调/产后调/哺乳期/更年调
     // V710bx2: 新增女性调养（含气血养护/备孕/孕期/产后恢复/哺乳/更年），删除产后调理
     // V710bx: 分类结构版本号 —— bump 后强制清 localStorage 旧缓存
-    var KC_VERSION = 'v710bx6'; // V711: recipe 新增主面食子分类（主食/包子/饺子/面条/饼/馒头）
+    var KC_VERSION = 'v710bx7'; // V802: recipe 旧子分类全重构——删快手菜/地域食/烘焙点，新增一人食，家宴/中式菜/小吃/西点重做，硬菜括号去掉
     var raw = null;
     try { raw = lsGet('knowledgeCategories'); } catch(e) {}
     var storedVersion = '';
@@ -65681,7 +65706,7 @@ function submitClassificationFeedback(knowledgeId) {
 // ====== 知识添加模态框：子分类联动 ======
 const SUB_CATEGORY_MAP = {
     ingredient: ['主粮', '蔬菜', '水果', '肉蛋奶', '水产', '调料', '干货', '饮料', '中草药'],
-    recipe: ['家常', '家宴', '外食', '中式', '日式', '韩流', '欧美'],
+    recipe: ['家宴', '主面食', '中式菜', '小吃', '一人食', '西点', '汤羹粥', '海外风', '季节食养'],
     solar: ['春季', '夏季', '秋季', '冬季', '四季养生'],
     'food-therapy': ['功效食养', '人群食养', '职业食养', '营养食养'],
     symptom: ['内科症', '外科症', '妇科症', '儿科症', '骨伤', '肿瘤'],
