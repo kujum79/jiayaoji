@@ -17990,6 +17990,28 @@ __runAfterSync(function() {
         localStorage.setItem('__v802_recipe_subcats_migrated', '1');
     } catch(e) { console.warn('__migrateV802RecipeSubcats error:', e); }
 });
+// V803: 季节食养 → 季节食（子分类名精修，3字更简洁）
+__runAfterSync(function() {
+    try {
+        if (localStorage.getItem('__v803_season_renamed')) return;
+        var dk = JSON.parse(lsGet('dietKnowledge') || '[]');
+        if (!dk.length) { localStorage.setItem('__v803_season_renamed', '1'); return; }
+        var fixed = 0;
+        dk.forEach(function(k) {
+            if (!k || typeof k !== 'object') return;
+            if (k.subCategory === '季节食养') { k.subCategory = '季节食'; fixed++; }
+            if (k.category) {
+                k.category = k.category.replace(/季节食养/g, '季节食');
+            }
+        });
+        if (fixed > 0) {
+            lsSet('dietKnowledge', JSON.stringify(dk));
+            dietKnowledge = dk;
+            console.log('[V803] 季节食养→季节食 迁移：' + fixed + ' 条');
+        }
+        localStorage.setItem('__v803_season_renamed', '1');
+    } catch(e) { console.warn('__migrateV803SeasonRenamed error:', e); }
+});
 // V704: 食方文章三级同步 + mainCategory 修正（V703 只改 category，漏了 subCategory/leafCategory/mainCategory）
 __runAfterSync(function() {
     try {
@@ -52592,7 +52614,7 @@ const CATEGORY_TREE_DATA = {
         { icon: '🥐', label: '西点', sub: '西点' },
         { icon: '🍲', label: '汤羹粥', sub: '汤羹粥' },
         { icon: '🌍', label: '海外风', sub: '海外风' },
-        { icon: '🍂', label: '季节食养', sub: '季节食养' }
+        { icon: '🍂', label: '季节食', sub: '季节食' }
     ],
     shiyang: [
         // V658: 旧子分类已迁往 食谱→食养/各地美食；V663: 改名 特殊人群/脏腑调养
@@ -59131,7 +59153,7 @@ var DEFAULT_CATEGORY_TREE = [
             { id: '东南亚', name: '东南亚', order: 4 }, { id: '中东', name: '中东', order: 5 },
             { id: '非洲', name: '非洲', order: 6 }, { id: '意式', name: '意式', order: 7 }, { id: '美式', name: '美式', order: 8 }
         ] },
-        { id: '季节食养', name: '季节食养', order: 9, icon: '🍂', children: [
+        { id: '季节食', name: '季节食', order: 9, icon: '🍂', children: [
             { id: '春养阳', name: '春养阳', order: 1 }, { id: '夏养心', name: '夏养心', order: 2 },
             { id: '秋润肺', name: '秋润肺', order: 3 }, { id: '冬进补', name: '冬进补', order: 4 }
         ] }
@@ -59275,7 +59297,7 @@ function getKnowledgeCategories() {
     // V710bx3: 女性调养细分类三字精修 —— 养气血/备孕调/孕期调/产后调/哺乳期/更年调
     // V710bx2: 新增女性调养（含气血养护/备孕/孕期/产后恢复/哺乳/更年），删除产后调理
     // V710bx: 分类结构版本号 —— bump 后强制清 localStorage 旧缓存
-    var KC_VERSION = 'v710bx7'; // V802: recipe 旧子分类全重构——删快手菜/地域食/烘焙点，新增一人食，家宴/中式菜/小吃/西点重做，硬菜括号去掉
+    var KC_VERSION = 'v710bx8'; // V803: 季节食养→季节食（子分类名3字精修）
     var raw = null;
     try { raw = lsGet('knowledgeCategories'); } catch(e) {}
     var storedVersion = '';
@@ -65706,7 +65728,7 @@ function submitClassificationFeedback(knowledgeId) {
 // ====== 知识添加模态框：子分类联动 ======
 const SUB_CATEGORY_MAP = {
     ingredient: ['主粮', '蔬菜', '水果', '肉蛋奶', '水产', '调料', '干货', '饮料', '中草药'],
-    recipe: ['家宴', '主面食', '中式菜', '小吃', '一人食', '西点', '汤羹粥', '海外风', '季节食养'],
+    recipe: ['家宴', '主面食', '中式菜', '小吃', '一人食', '西点', '汤羹粥', '海外风', '季节食'],
     solar: ['春季', '夏季', '秋季', '冬季', '四季养生'],
     'food-therapy': ['功效食养', '人群食养', '职业食养', '营养食养'],
     symptom: ['内科症', '外科症', '妇科症', '儿科症', '骨伤', '肿瘤'],
@@ -95996,7 +96018,7 @@ var _JR_RECIPE_SUBCATS = {
     '西点': ['面包', '蛋糕', '饼干', '中式糕', '沙拉'],
     '汤羹粥': ['炖汤', '煲粥', '羹汤', '甜汤', '清汤'],
     '海外风': ['西餐', '日料', '韩餐', '东南亚', '意式', '美式', '墨西哥'],
-    '季节食养': ['春养阳', '夏养心', '秋润肺', '冬进补']
+    '季节食': ['春养阳', '夏养心', '秋润肺', '冬进补']
 };
 
 function _jrRecipeCatOptions() {
