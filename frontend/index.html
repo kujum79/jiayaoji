@@ -96090,6 +96090,7 @@ function _jrOnSubCatChange(newSub) {
 }
 
 function _jrSave() {
+    try {
     if (!_jrState.recipe) return;
     var r = _jrState.recipe;
     // 读取用户（或 AI）选择的分类
@@ -96112,7 +96113,7 @@ function _jrSave() {
     var content = '<h3 style="margin:6px 0 10px;">🥕 食材用量</h3><ol style="padding-left:18px;">' + ingHtml + '</ol>'
                 + '<h3 style="margin:14px 0 10px;">👨‍🍳 做法步骤</h3><ol style="padding-left:18px;">' + stepHtml + '</ol>'
                 + (tipsHtml ? '<h3 style="margin:14px 0 10px;">💡 小贴士</h3><div style="color:#6B7280;font-size:13px;">' + tipsHtml + '</div>' : '')
-                + '<div style="margin-top:16px;padding:8px 10px;background:#FEF3C7;color:#92400E;border-radius:8px;font-size:12px;">\u26a0\ufe0f ' + (r.source_note || '用量是 AI 估算的，建议根据实际情况调整') + '</div>';
+                + '<div style="margin-top:16px;padding:8px 10px;background:#FEF3C7;color:#92400E;border-radius:8px;font-size:12px;">⚠️ ' + (r.source_note || '用量是 AI 估算的，建议根据实际情况调整') + '</div>';
     // 写入家庭文库（dietKnowledge）
     var item = {
         id: newId,
@@ -96142,7 +96143,12 @@ function _jrSave() {
     dietKnowledge.push(item);
     try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
     alert('✅ 已保存到「家庭文库 → 📖 食谱 → ' + subCat + (sub2Cat ? ' → ' + sub2Cat : '') + '」分类下！\n\n可在食养堂里分享给家人。');
-    _jrClose();
+    } catch(e) {
+        console.error('_jrSave error:', e);
+        alert('保存出错了：' + (e && e.message ? e.message : e));
+    } finally {
+        _jrClose();
+    }
 }
 
 </script>
