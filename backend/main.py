@@ -4606,6 +4606,9 @@ async def quick_meal_plan(req: QuickMealPlanRequest):
         return {"plans": [], "error": "AI 暂时没方案，请稍后再试", "fallback_available": True}
 
     # 清洗：每个 plan 必须有 dishes/used_from_fridge/missing_items/name/reason
+    # V825: 加 sub_category/sub2_category 透传 + 清洗 name/tag 中混入的规则文字
+    _RULE_NOISE = re.compile(r'细分类|严禁|强制|家宴.*选|sub_category|sub2_category|从下列')
+    _CAT_NAME = re.compile(r'^(家宴|主面食|中式菜|小吃|一人食|西点|汤羹粥|海外风|季节食|快手炒|硬菜|凉菜|蒸菜|火锅|宴客汤|甜品|包子|饺子|面条|饼|馒头|川菜|粤菜|湘菜|鲁菜|楚菜|云贵菜|闽菜|江浙菜|徽菜|京菜|东北菜|华东|华南|华中|华北|西南|西北|东北|中盖饭|减脂食|素食|日便当|三明治|卷饼|面包|蛋糕|饼干|中式糕|沙拉|炖汤|煲粥|羹汤|甜汤|清汤|西餐|日料|韩餐|东南亚|意式|美式|墨西哥|春养阳|夏养心|秋润肺|冬进补)$')
     cleaned = []
     for p in plans[:3]:
         if not isinstance(p, dict):
@@ -4616,11 +4619,26 @@ async def quick_meal_plan(req: QuickMealPlanRequest):
             for d in dishes_raw:
                 if isinstance(d, dict):
                     nm = str(d.get("name", "")).strip()
-                    if nm:
-                        di = d.get("dish_ingredients", [])
-                        di_list = [str(x).strip() for x in di if str(x).strip()] if isinstance(di, list) else []
-                        dishes.append({"name": nm, "tag": str(d.get("tag", "")).strip(), "dish_ingredients": di_list})
-                elif isinstance(d, str) and d.strip():
+                    if not nm or _RULE_NOISE.search(nm):
+                        continue  # 跳过混入规则文字的
+                    # 过滤：如果 name 里带了分类关键词（如"家宴·快手炒 番茄炒蛋"），只取菜名
+                    if '·' in nm:
+                        nm = nm.split('·')[-1].strip()
+                    # 清洗 tag 同样
+                    tag_raw = str(d.get("tag", "")).strip()
+                    tag = "" if _RULE_NOISE.search(tag_raw) else tag_raw
+                    # 清洗 sub_category/sub2_category —— 只保留合法值
+                    sc = str(d.get("sub_category", "")).strip()
+                    s2c = str(d.get("sub2_category", "")).strip()
+                    if not _CAT_NAME.match(sc): sc = ""
+                    if not _CAT_NAME.match(s2c): s2c = ""
+                    di = d.get("dish_ingredients", [])
+                    di_list = [str(x).strip() for x in di if str(x).strip()] if isinstance(di, list) else []
+                    dish_obj = {"name": nm, "tag": tag, "dish_ingredients": di_list}
+                    if sc: dish_obj["sub_category"] = sc
+                    if s2c: dish_obj["sub2_category"] = s2c
+                    dishes.append(dish_obj)
+                elif isinstance(d, str) and d.strip() and not _RULE_NOISE.search(d):
                     dishes.append({"name": d.strip(), "tag": "", "dish_ingredients": []})
         if not dishes:
             continue
