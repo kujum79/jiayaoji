@@ -37894,10 +37894,12 @@ function _qpLoadPlans(isRefresh) {
     // V729: 缓存 key 加 fid 前缀 — 不同家庭独立缓存，V721 去掉 fridgeSnap 时把 fid 也丢了！
     var _fid = (typeof getFamilyId === 'function' ? getFamilyId() : '') || 'anon';
     var newKey = _fid + '|' + _qpGetDateKey() + '|' + _qpState.meal;
+    // V826: schema版本号——加sub_category/sub2_category后旧缓存自动失效
+    var _QP_SCHEMA_VER = 'v2';
     var cached = null;
     try { cached = lsGet('_qpCache_' + newKey); } catch(e) {}
     console.log('[QP] loadPlans tab=' + _qpState.tab + ' meal=' + _qpState.meal + ' dateKey=' + _qpGetDateKey() + ' isRefresh=' + !!isRefresh + ' hasCached=' + !!cached + ' cachedPlans=' + (cached && Array.isArray(cached.plans) ? cached.plans.length : 'N/A') + ' ageSec=' + (cached && cached.ts ? Math.floor((Date.now() - cached.ts)/1000) : 'N/A'));
-    if (!isRefresh && cached && cached.plans && cached.plans.length > 0 && Date.now() - (cached.ts || 0) < 86400000) {
+    if (!isRefresh && cached && cached.plans && cached.plans.length > 0 && cached.schema === _QP_SCHEMA_VER && Date.now() - (cached.ts || 0) < 86400000) {
         _qpState.plans = cached.plans;
         _qpRenderPlans(cached.plans);
         return;
@@ -37971,7 +37973,7 @@ function _qpLoadPlans(isRefresh) {
         _qpState.loading = false;
         if (data && Array.isArray(data.plans) && data.plans.length) {
             // V721: 缓存 24h（用 lsSetJSON 正确序列化，之前 lsSet 对象会变成 "[object Object]"）
-            try { lsSetJSON('_qpCache_' + newKey, { plans: data.plans, ts: Date.now() }); } catch(e) {}
+            try { lsSetJSON('_qpCache_' + newKey, { schema: 'v2', plans: data.plans, ts: Date.now() }); } catch(e) {}
             _qpState.plans = data.plans;
             _qpRenderPlans(data.plans);
         } else {
