@@ -96063,13 +96063,11 @@ function _jrRecipeCatOptions() {
         + sub2List.map(function(s) {
             return '<option value="' + s + '"' + (s === curSub2 ? ' selected' : '') + '>' + s + '</option>';
         }).join('');
-    // V828: 超管显示"公共文库"
-    var isSuperLabel = false;
-    try { isSuperLabel = isSuperAdmin(); } catch(e) {}
-    var libLabel = isSuperLabel ? '🌍 公共文库食谱分类' : '👨‍👩‍👧 家庭文库食谱分类';
+    // V828: 集食录统一入库公共文库
+    var libLabel = '公共文库食谱分类';
     return '<div style="margin-bottom:14px;padding:10px;background:#F9FAFB;border-radius:10px;">'
          + '  <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">'
-         + '    <span style="font-size:12px;font-weight:700;color:#374151;white-space:nowrap;">📖 保存到' + libLabel + '</span>'
+         + '    <span style="font-size:12px;font-weight:700;color:#374151;white-space:nowrap;">保存到' + libLabel + '</span>'
          + '    <span style="font-size:10px;color:#9CA3AF;white-space:nowrap;">（AI已自动选好，可修改）</span>'
          + '  </div>'
          + '  <div style="display:flex;gap:6px;">'
@@ -96120,19 +96118,15 @@ function _jrSave() {
                 + '<h3 style="margin:14px 0 10px;">👨‍🍳 做法步骤</h3><ol style="padding-left:18px;">' + stepHtml + '</ol>'
                 + (tipsHtml ? '<h3 style="margin:14px 0 10px;">💡 小贴士</h3><div style="color:#6B7280;font-size:13px;">' + tipsHtml + '</div>' : '')
                 + '<div style="margin-top:16px;padding:8px 10px;background:#FEF3C7;color:#92400E;border-radius:8px;font-size:12px;">⚠️ ' + (r.source_note || '用量是 AI 估算的，建议根据实际情况调整') + '</div>';
-    // V828: 超管保存到公共文库，否则家庭文库
-    var isSuper = false;
-    try { isSuper = isSuperAdmin(); } catch(e) {}
-    var targetLayer = isSuper ? 'public' : 'family';
-    // 写入文库（dietKnowledge）
+    // V828b: 集食录统一入库公共文库
     var item = {
         id: newId,
-        layer: targetLayer,
-        visibility: isSuper ? 'public' : 'family',
-        ownerId: isSuper ? 'system' : 'me',
-        ownerName: isSuper ? '系统' : '我',
-        familyId: isSuper ? null : (typeof getFamilyId === 'function' ? getFamilyId() : ''),
-        isPublic: isSuper,
+        layer: 'public',
+        visibility: 'public',
+        ownerId: 'system',
+        ownerName: '系统',
+        familyId: null,
+        isPublic: true,
         sourceType: 'collect',
         title: r.dish_name || '未命名菜谱',
         mainCategory: 'recipe',
@@ -96150,12 +96144,11 @@ function _jrSave() {
         stats: { ref: 0, replication: 0, download: 0 },
         createdAt: now,
         updatedAt: now,
-        auditStatus: isSuper ? 'approved' : 'approved',
+        auditStatus: 'approved',
     };
     dietKnowledge.push(item);
     try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
-    var savedTo = isSuper ? '🌍 公共文库' : '👨‍👩‍👧 家庭文库';
-    alert('✅ 已保存到「饮食文库 → ' + savedTo + ' → 📖 食谱 → ' + subCat + (sub2Cat ? ' → ' + sub2Cat : '') + '」分类下！' + (isSuper ? '\n\n公共文库的菜谱所有人可见。' : '\n\n可在饮食文库里分享给家人。'));
+    alert('✅ 已保存到「饮食文库 → 🌍 公共文库 → 📖 食谱 → ' + subCat + (sub2Cat ? ' → ' + sub2Cat : '') + '」分类下！\n\n公共文库的菜谱所有人可见。');
     } catch(e) {
         console.error('_jrSave error:', e);
         alert('保存出错了：' + (e && e.message ? e.message : e));
