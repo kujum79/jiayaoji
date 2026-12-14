@@ -95927,6 +95927,8 @@ function _jrRenderRecipe(body) {
         h += '  </div>';
     }
     h += '  <div style="font-size:11px;color:#D97706;background:#FEF3C7;padding:6px 10px;border-radius:8px;margin-bottom:14px;">⚠️ 用量是 AI 估算的，可点击食材标签修改</div>'
+      // 分类下拉（AI 自动填好 + 用户可改）
+      + _jrRecipeCatOptions()
       // 按钮组
       + '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'
       + '    <button onclick="_jrSave()" style="padding:12px;border:none;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📥 保存到家庭文库</button>'
@@ -95943,9 +95945,71 @@ function _jrEditIng(i) {
     _jrRender();
 }
 function _jrReedit() { _jrState.recipe = null; _jrImages = []; _jrRender(); }
+// V801: 食谱子分类→细分类映射（与 DEFAULT_CATEGORY_TREE 一致）
+var _JR_RECIPE_SUBCATS = {
+    '快手菜': ['小炒', '快手汤', '快手面', '沙拉', '便当'],
+    '宴客菜': ['凉菜', '热菜', '鱼菜', '宴客汤', '甜品'],
+    '中式菜': ['川菜', '粤菜', '湘菜', '鲁菜', '江浙菜', '闽菜', '徽菜', '京菜', '东北菜'],
+    '海外风': ['西餐', '日料', '韩餐', '东南亚', '意式', '美式', '墨西哥'],
+    '汤羹粥': ['炖汤', '煲粥', '羹汤', '甜汤', '清汤'],
+    '烘焙点': ['面包', '蛋糕', '饼干', '中式糕'],
+    '主面食': ['主食', '包子', '饺子', '面条', '饼', '馒头'],
+    '地域食': ['寻味', '夜市', '小吃'],
+    '季节食养': ['春养阳', '夏养心', '秋润肺', '冬进补']
+};
+
+function _jrRecipeCatOptions() {
+    var subCats = Object.keys(_JR_RECIPE_SUBCATS);
+    var curSub = (_jrState.recipe && _jrState.recipe.sub_category) || '快手菜';
+    var curSub2 = (_jrState.recipe && _jrState.recipe.sub2_category) || '';
+    // 子分类 options
+    var subOpts = subCats.map(function(s) {
+        return '<option value="' + s + '"' + (s === curSub ? ' selected' : '') + '>' + s + '</option>';
+    }).join('');
+    // 细分类 options（动态）
+    var sub2List = _JR_RECIPE_SUBCATS[curSub] || [];
+    var sub2Opts = '<option value="">（不选）</option>'
+        + sub2List.map(function(s) {
+            return '<option value="' + s + '"' + (s === curSub2 ? ' selected' : '') + '>' + s + '</option>';
+        }).join('');
+    return '<div style="margin-bottom:14px;padding:10px;background:#F9FAFB;border-radius:10px;">'
+         + '  <div style="font-size:12px;font-weight:700;color:#374151;margin-bottom:8px;">📖 保存到家庭文库分类（AI已自动选好，可修改）</div>'
+         + '  <div style="display:flex;flex-direction:column;gap:6px;">'
+         + '    <div style="display:flex;align-items:center;gap:6px;">'
+         + '      <span style="font-size:12px;color:#6B7280;width:42px;flex-shrink:0;">主分类</span>'
+         + '      <select disabled style="flex:1;padding:7px 10px;border:1px solid #E5E7EB;border-radius:8px;background:#F3F4F6;color:#9CA3AF;font-size:12px;">'
+         + '        <option>📖 食谱</option></select>'
+         + '    </div>'
+         + '    <div style="display:flex;align-items:center;gap:6px;">'
+         + '      <span style="font-size:12px;color:#6B7280;width:42px;flex-shrink:0;">子分类</span>'
+         + '      <select id="jrSubCat" onchange="_jrOnSubCatChange(this.value)" style="flex:1;padding:7px 10px;border:1px solid #D1D5DB;border-radius:8px;background:#fff;font-size:12px;">'
+         +         subOpts + '</select>'
+         + '    </div>'
+         + '    <div style="display:flex;align-items:center;gap:6px;">'
+         + '      <span style="font-size:12px;color:#6B7280;width:42px;flex-shrink:0;">细分类</span>'
+         + '      <select id="jrSub2Cat" style="flex:1;padding:7px 10px;border:1px solid #D1D5DB;border-radius:8px;background:#fff;font-size:12px;">'
+         +         sub2Opts + '</select>'
+         + '    </div>'
+         + '  </div></div>';
+}
+
+function _jrOnSubCatChange(newSub) {
+    var sel2 = document.getElementById('jrSub2Cat');
+    if (!sel2) return;
+    var list = _JR_RECIPE_SUBCATS[newSub] || [];
+    var opts = '<option value="">（不选）</option>'
+        + list.map(function(s) { return '<option value="' + s + '">' + s + '</option>'; }).join('');
+    sel2.innerHTML = opts;
+}
+
 function _jrSave() {
     if (!_jrState.recipe) return;
     var r = _jrState.recipe;
+    // 读取用户（或 AI）选择的分类
+    var subSel = document.getElementById('jrSubCat');
+    var sub2Sel = document.getElementById('jrSub2Cat');
+    var subCat = subSel ? subSel.value : (r.sub_category || '快手菜');
+    var sub2Cat = sub2Sel ? sub2Sel.value : (r.sub2_category || '');
     var now = new Date().toISOString();
     var maxId = 0;
     try { dietKnowledge.forEach(function(k) { var n = parseInt(k.id); if (!isNaN(n) && n > maxId) maxId = n; }); } catch(e) {}
@@ -95972,11 +96036,11 @@ function _jrSave() {
         sourceType: 'collect',
         title: r.dish_name || '未命名菜谱',
         mainCategory: 'recipe',
-        subCategory: r.sub_category || '快手菜',
-        sub2Category: r.sub2_category || '',
+        subCategory: subCat,
+        sub2Category: sub2Cat,
         content: content,
         rawRecipe: JSON.stringify(r),
-        tags: [r.sub_category || '快手菜', r.style_tag].filter(Boolean),
+        tags: [subCat, r.style_tag].filter(Boolean),
         timeMin: r.time_minutes || 0,
         servings: r.servings || '',
         difficulty: r.difficulty || '简单',
@@ -95990,7 +96054,7 @@ function _jrSave() {
     };
     dietKnowledge.push(item);
     try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
-    alert('✅ 已保存到「家庭文库 → 📖 食谱 → ' + (r.sub_category || '快手菜') + '」分类下！\n\n可在食养堂里分享给家人。');
+    alert('✅ 已保存到「家庭文库 → 📖 食谱 → ' + subCat + (sub2Cat ? ' → ' + sub2Cat : '') + '」分类下！\n\n可在食养堂里分享给家人。');
     _jrClose();
 }
 
