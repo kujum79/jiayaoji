@@ -17925,9 +17925,9 @@ __runAfterSync(function() {
                 newSub = '季节食养';
                 if (!newLeaf && oldSub) newLeaf = oldSub; // leaf 存具体节气名
             }
-            // 3) recipe/家宴 → recipe/宴客菜（子分类旧名修正）
-            else if (oldMain === 'recipe' && oldSub === '家宴') {
-                newSub = '宴客菜';
+            // 3) recipe/宴客菜 → recipe/家宴（子分类旧名修正）
+            else if (oldMain === 'recipe' && oldSub === '宴客菜') {
+                newSub = '家宴';
             }
             // 4) disease / mother-baby 旧主分类 → shiyang
             else if (oldMain === 'disease' || oldMain === 'mother-baby') {
@@ -37991,7 +37991,7 @@ function _qpRenderPlans(plans) {
         var planStyle = styleMatch ? styleMatch[2].trim() : String(plan.name || "");
         // V724: strip meal suffix (早餐/午餐/晚餐) — "快手午餐" → "快手"
         planStyle = planStyle.replace(/(早餐|午餐|晚餐)$/, "").trim();
-        var styleLabel = ({'快手菜':'快手','快手':'快手','营养汤':'营养','营养':'营养','省心主食':'省心','省心':'省心'})[planStyle] || planStyle;
+        var styleLabel = ({'快手炒':'快手','快手':'快手','营养汤':'营养','营养':'营养','省心主食':'省心','省心':'省心'})[planStyle] || planStyle;
         // V719b: 每道菜极简 — checkbox + 菜名，无外框，无 tag；tooltip 显示 tag + dish_ingredients
         var dishChips = (plan.dishes || []).map(function(d) {
             var nm = String(d.name || '').trim();
@@ -59055,40 +59055,45 @@ var DEFAULT_CATEGORY_TREE = [
         { id: '饮料', name: '饮料', order: 8, children: [{ id: '谷物饮品', name: '谷物饮品', order: 1 }, { id: '果蔬汁', name: '果蔬汁', order: 2 }, { id: '茶饮原料', name: '茶饮原料', order: 3 }] },
         { id: '中草药', name: '中草药', order: 9, children: [{ id: '常用药材', name: '常用药材', order: 1 }, { id: '药食同源', name: '药食同源', order: 2 }] }
     ] },
-    { id: 'recipe', name: '食谱', icon: '📖', order: 2, children: [ // V705k: 重构——零重叠双维度
-        { id: '快手菜', name: '快手菜', order: 1, children: [
-            { id: '小炒', name: '小炒', order: 1 }, { id: '快手汤', name: '快手汤', order: 2 }, { id: '快手面', name: '快手面', order: 3 },
-            { id: '沙拉', name: '沙拉', order: 4 }, { id: '便当', name: '便当', order: 5 }
+    { id: 'recipe', name: '食谱', icon: '📖', order: 2, children: [ // V802: 重构——删除快手菜+烘焙点+地域食，新增一人食，家宴/中式菜/小吃/西点重构
+        { id: '家宴', name: '家宴', order: 1, children: [
+            { id: '凉菜', name: '凉菜', order: 1 }, { id: '快手炒', name: '快手炒', order: 2 },
+            { id: '硬菜（炖/烧/肉）', name: '硬菜（炖/烧/肉）', order: 3 }, { id: '蒸菜', name: '蒸菜', order: 4 },
+            { id: '宴客汤', name: '宴客汤', order: 5 }, { id: '甜品', name: '甜品', order: 6 }
         ] },
-        { id: '宴客菜', name: '宴客菜', order: 2, children: [
-            { id: '凉菜', name: '凉菜', order: 1 }, { id: '热菜', name: '热菜', order: 2 }, { id: '鱼菜', name: '鱼菜', order: 3 },
-            { id: '宴客汤', name: '宴客汤', order: 4 }, { id: '甜品', name: '甜品', order: 5 }
-        ] },
-        { id: '中式菜', name: '中式菜', order: 3, children: [
-            { id: '川菜', name: '川菜', order: 1 }, { id: '粤菜', name: '粤菜', order: 2 }, { id: '湘菜', name: '湘菜', order: 3 },
-            { id: '鲁菜', name: '鲁菜', order: 4 }, { id: '江浙菜', name: '江浙菜', order: 5 }, { id: '京菜', name: '京菜', order: 6 },
-            { id: '东北菜', name: '东北菜', order: 7 }, { id: '闽菜', name: '闽菜', order: 8 }, { id: '徽菜', name: '徽菜', order: 9 }
-        ] },
-        { id: '海外风', name: '海外风', order: 4, children: [
-            { id: '西餐', name: '西餐', order: 1 }, { id: '日料', name: '日料', order: 2 }, { id: '韩餐', name: '韩餐', order: 3 },
-            { id: '东南亚', name: '东南亚', order: 4 }, { id: '中东', name: '中东', order: 5 },
-            { id: '非洲', name: '非洲', order: 6 }, { id: '意式', name: '意式', order: 7 }, { id: '美式', name: '美式', order: 8 }
-        ] },
-        { id: '汤羹粥', name: '汤羹粥', order: 5, children: [
-            { id: '炖汤', name: '炖汤', order: 1 }, { id: '煲粥', name: '煲粥', order: 2 }, { id: '羹汤', name: '羹汤', order: 3 },
-            { id: '甜汤', name: '甜汤', order: 4 }, { id: '清汤', name: '清汤', order: 5 }
-        ] },
-        { id: '烘焙点', name: '烘焙点', order: 6, children: [
-            { id: '面包', name: '面包', order: 1 }, { id: '蛋糕', name: '蛋糕', order: 2 }, { id: '饼干', name: '饼干', order: 3 },
-            { id: '中式糕', name: '中式糕', order: 4 }
-        ] },
-        { id: '主面食', name: '主面食', order: 7, icon: '🍜', children: [
+        { id: '主面食', name: '主面食', order: 2, icon: '🍜', children: [
             { id: '主食', name: '主食', order: 1 }, { id: '包子', name: '包子', order: 2 },
             { id: '饺子', name: '饺子', order: 3 }, { id: '面条', name: '面条', order: 4 },
             { id: '饼', name: '饼', order: 5 }, { id: '馒头', name: '馒头', order: 6 }
         ] },
-        { id: '地域食', name: '地域食', order: 8, children: [
-            { id: '寻味', name: '寻味', order: 1 }, { id: '夜市', name: '夜市', order: 2 }, { id: '小吃', name: '小吃', order: 3 }
+        { id: '中式菜', name: '中式菜', order: 3, children: [
+            { id: '楚菜', name: '楚菜', optgroup: '华中风', order: 1 }, { id: '湘菜', name: '湘菜', optgroup: '华中风', order: 2 },
+            { id: '川菜', name: '川菜', optgroup: '西南风', order: 3 }, { id: '云贵菜', name: '云贵菜', optgroup: '西南风', order: 4 },
+            { id: '粤菜', name: '粤菜', optgroup: '华南风', order: 5 }, { id: '闽菜', name: '闽菜', optgroup: '华南风', order: 6 },
+            { id: '江浙菜', name: '江浙菜', optgroup: '华东风', order: 7 }, { id: '徽菜', name: '徽菜', optgroup: '华东风', order: 8 },
+            { id: '鲁菜', name: '鲁菜', optgroup: '华东风', order: 9 },
+            { id: '京菜', name: '京菜', optgroup: '北方风', order: 10 }, { id: '东北菜', name: '东北菜', optgroup: '北方风', order: 11 }
+        ] },
+        { id: '小吃', name: '小吃', order: 4, children: [
+            { id: '华东', name: '华东', order: 1 }, { id: '华南', name: '华南', order: 2 }, { id: '华中', name: '华中', order: 3 }, { id: '华北', name: '华北', order: 4 },
+            { id: '西南', name: '西南', order: 5 }, { id: '西北', name: '西北', order: 6 }, { id: '东北', name: '东北', order: 7 }
+        ] },
+        { id: '一人食', name: '一人食', order: 5, children: [
+            { id: '中盖饭', name: '中盖饭', order: 1 }, { id: '减脂食', name: '减脂食', order: 2 },
+            { id: '日便当', name: '日便当', order: 3 }, { id: '三明治', name: '三明治', order: 4 }, { id: '卷饼', name: '卷饼', order: 5 }
+        ] },
+        { id: '西点', name: '西点', order: 6, children: [
+            { id: '面包', name: '面包', order: 1 }, { id: '蛋糕', name: '蛋糕', order: 2 }, { id: '饼干', name: '饼干', order: 3 },
+            { id: '中式糕', name: '中式糕', order: 4 }, { id: '沙拉', name: '沙拉', order: 5 }
+        ] },
+        { id: '汤羹粥', name: '汤羹粥', order: 7, children: [
+            { id: '炖汤', name: '炖汤', order: 1 }, { id: '煲粥', name: '煲粥', order: 2 }, { id: '羹汤', name: '羹汤', order: 3 },
+            { id: '甜汤', name: '甜汤', order: 4 }, { id: '清汤', name: '清汤', order: 5 }
+        ] },
+        { id: '海外风', name: '海外风', order: 8, children: [
+            { id: '西餐', name: '西餐', order: 1 }, { id: '日料', name: '日料', order: 2 }, { id: '韩餐', name: '韩餐', order: 3 },
+            { id: '东南亚', name: '东南亚', order: 4 }, { id: '中东', name: '中东', order: 5 },
+            { id: '非洲', name: '非洲', order: 6 }, { id: '意式', name: '意式', order: 7 }, { id: '美式', name: '美式', order: 8 }
         ] },
         { id: '季节食养', name: '季节食养', order: 9, icon: '🍂', children: [
             { id: '春养阳', name: '春养阳', order: 1 }, { id: '夏养心', name: '夏养心', order: 2 },
@@ -59585,33 +59590,33 @@ function _mergeDefaultSubCategories(kc) {
                     else if (_oldLeaf === '夏季') { _newLeaf = '夏季养心'; }
                     _changed = true;
                 }
-                // 食养 14 篇 → 食谱/快手菜
+                // 食养 14 篇 → 食谱/家宴
                 else if (_oldSub === '食养') {
-                    _newSub = '快手菜';
-                    _newLeaf = ''; // 这些都是综述，直属快手菜
+                    _newSub = '家宴';
+                    _newLeaf = ''; // 这些都是综述，直属家宴
                     _changed = true;
                 }
-                // 家宴 10 篇 → 食谱/宴客菜
+                // 家宴 10 篇 → 食谱/家宴
                 else if (_oldSub === '家宴') {
-                    _newSub = '宴客菜';
+                    _newSub = '家宴';
                     _newLeaf = '';
                     _changed = true;
                 }
-                // gdfc 17 篇（寻味天下）→ 食谱/地域食/寻味
+                // gdfc 17 篇（寻味天下）→ 食谱/小吃
                 else if (_oldSub === 'gdfc' || _oldSub === '寻味天下') {
-                    _newSub = '地域食';
+                    _newSub = '小吃';
                     _newLeaf = '寻味';
                     _changed = true;
                 }
-                // 家常 / 中式（空壳）→ 食谱/快手菜
+                // 家常 / 中式（空壳）→ 食谱/家宴
                 else if (_oldSub === '家常' || _oldSub === '中式') {
-                    _newSub = '快手菜';
+                    _newSub = '家宴';
                     _newLeaf = '';
                     _changed = true;
                 }
-                // 肉食 1 篇 → 食谱/快手菜
+                // 肉食 1 篇 → 食谱/家宴
                 else if (_oldSub === '肉食') {
-                    _newSub = '快手菜';
+                    _newSub = '家宴';
                     _newLeaf = '';
                     _changed = true;
                 }
@@ -95947,20 +95952,20 @@ function _jrEditIng(i) {
 function _jrReedit() { _jrState.recipe = null; _jrImages = []; _jrRender(); }
 // V801: 食谱子分类→细分类映射（与 DEFAULT_CATEGORY_TREE 一致）
 var _JR_RECIPE_SUBCATS = {
-    '快手菜': ['小炒', '快手汤', '快手面', '沙拉', '便当'],
-    '宴客菜': ['凉菜', '热菜', '鱼菜', '宴客汤', '甜品'],
-    '中式菜': ['川菜', '粤菜', '湘菜', '鲁菜', '江浙菜', '闽菜', '徽菜', '京菜', '东北菜'],
-    '海外风': ['西餐', '日料', '韩餐', '东南亚', '意式', '美式', '墨西哥'],
-    '汤羹粥': ['炖汤', '煲粥', '羹汤', '甜汤', '清汤'],
-    '烘焙点': ['面包', '蛋糕', '饼干', '中式糕'],
+    '家宴': ['凉菜', '快手炒', '硬菜（炖/烧/肉）', '蒸菜', '宴客汤', '甜品'],
     '主面食': ['主食', '包子', '饺子', '面条', '饼', '馒头'],
-    '地域食': ['寻味', '夜市', '小吃'],
+    '中式菜': ['楚菜', '湘菜', '川菜', '云贵菜', '粤菜', '闽菜', '江浙菜', '徽菜', '鲁菜', '京菜', '东北菜'],
+    '小吃': ['华东', '华南', '华中', '华北', '西南', '西北', '东北'],
+    '一人食': ['中盖饭', '减脂食', '日便当', '三明治', '卷饼'],
+    '西点': ['面包', '蛋糕', '饼干', '中式糕', '沙拉'],
+    '汤羹粥': ['炖汤', '煲粥', '羹汤', '甜汤', '清汤'],
+    '海外风': ['西餐', '日料', '韩餐', '东南亚', '意式', '美式', '墨西哥'],
     '季节食养': ['春养阳', '夏养心', '秋润肺', '冬进补']
 };
 
 function _jrRecipeCatOptions() {
     var subCats = Object.keys(_JR_RECIPE_SUBCATS);
-    var curSub = (_jrState.recipe && _jrState.recipe.sub_category) || '快手菜';
+    var curSub = (_jrState.recipe && _jrState.recipe.sub_category) || '家宴';
     var curSub2 = (_jrState.recipe && _jrState.recipe.sub2_category) || '';
     // 子分类 options
     var subOpts = subCats.map(function(s) {
