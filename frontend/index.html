@@ -17929,6 +17929,17 @@ __runAfterSync(function() {
             else if (oldMain === 'recipe' && oldSub === '宴客菜') {
                 newSub = '家宴';
             }
+            // 3b) V802: recipe/快手菜 → recipe/家宴·快手炒，地域食→小吃，烘焙点→西点
+            else if (oldMain === 'recipe' && oldSub === '快手菜') {
+                newSub = '家宴';
+                newLeaf = '快手炒';
+            }
+            else if (oldMain === 'recipe' && oldSub === '地域食') {
+                newSub = '小吃';
+            }
+            else if (oldMain === 'recipe' && oldSub === '烘焙点') {
+                newSub = '西点';
+            }
             // 4) disease / mother-baby 旧主分类 → shiyang
             else if (oldMain === 'disease' || oldMain === 'mother-baby') {
                 newMain = 'shiyang';
@@ -59058,7 +59069,7 @@ var DEFAULT_CATEGORY_TREE = [
     { id: 'recipe', name: '食谱', icon: '📖', order: 2, children: [ // V802: 重构——删除快手菜+烘焙点+地域食，新增一人食，家宴/中式菜/小吃/西点重构
         { id: '家宴', name: '家宴', order: 1, children: [
             { id: '凉菜', name: '凉菜', order: 1 }, { id: '快手炒', name: '快手炒', order: 2 },
-            { id: '硬菜（炖/烧/肉）', name: '硬菜（炖/烧/肉）', order: 3 }, { id: '蒸菜', name: '蒸菜', order: 4 },
+            { id: '硬菜', name: '硬菜', order: 3 }, { id: '蒸菜', name: '蒸菜', order: 4 },
             { id: '宴客汤', name: '宴客汤', order: 5 }, { id: '甜品', name: '甜品', order: 6 }
         ] },
         { id: '主面食', name: '主面食', order: 2, icon: '🍜', children: [
@@ -60021,7 +60032,7 @@ function requireSuperAdmin() {
 // 场景标签（多选，与分类互补）
 const SCENE_TAGS = [
     { id: '一人餐', icon: '' },
-    { id: '快手菜', icon: '' },
+    { id: '快手', icon: '' },
     { id: '下饭菜', icon: '' },
     { id: '主菜', icon: '' },
     { id: '宴请', icon: '' },
@@ -66584,19 +66595,19 @@ const AUTO_TAG_MAP = {
 const AUTO_SCENE_TAG_MAP = {
     'solar': ['早餐', '汤品'],
     'recipe': {
-        '家常': ['下饭菜', '快手菜', '一人餐'],
+        '家常': ['下饭菜', '快手', '一人餐'],
         '家宴': ['宴请', '主菜'],
         '川菜': ['下饭菜'],
         '粤菜': ['汤品', '宴请'],
         '汤': ['汤品']
     },
     'ingredient': {
-        '蔬菜': ['减脂', '快手菜'],
+        '蔬菜': ['减脂', '快手'],
         '水产': ['宴请', '主菜']
     },
     'food-therapy': ['汤品'],
     'symptom': ['汤品', '一人餐'],
-    'cooking': ['快手菜'],
+    'cooking': ['快手'],
     'dining-out': ['家庭聚餐', '朋友聚会', '商务宴请', '生日宴', '寿宴', '婚宴', '情侣约会']
 };
 
@@ -95952,7 +95963,7 @@ function _jrEditIng(i) {
 function _jrReedit() { _jrState.recipe = null; _jrImages = []; _jrRender(); }
 // V801: 食谱子分类→细分类映射（与 DEFAULT_CATEGORY_TREE 一致）
 var _JR_RECIPE_SUBCATS = {
-    '家宴': ['凉菜', '快手炒', '硬菜（炖/烧/肉）', '蒸菜', '宴客汤', '甜品'],
+    '家宴': ['凉菜', '快手炒', '硬菜', '蒸菜', '宴客汤', '甜品'],
     '主面食': ['主食', '包子', '饺子', '面条', '饼', '馒头'],
     '中式菜': ['楚菜', '湘菜', '川菜', '云贵菜', '粤菜', '闽菜', '江浙菜', '徽菜', '鲁菜', '京菜', '东北菜'],
     '小吃': ['华东', '华南', '华中', '华北', '西南', '西北', '东北'],
@@ -96013,7 +96024,7 @@ function _jrSave() {
     // 读取用户（或 AI）选择的分类
     var subSel = document.getElementById('jrSubCat');
     var sub2Sel = document.getElementById('jrSub2Cat');
-    var subCat = subSel ? subSel.value : (r.sub_category || '快手菜');
+    var subCat = subSel ? subSel.value : (r.sub_category || '家宴');
     var sub2Cat = sub2Sel ? sub2Sel.value : (r.sub2_category || '');
     var now = new Date().toISOString();
     var maxId = 0;
