@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830s-20261220-family条目混入公共层根因修复-三层过滤封死';
+        var APP_VER = 'V830t-20261220-双栏树公共/家庭pool分离-同条目不重复计数';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62138,10 +62138,16 @@ function _kbBrArticleCount(key) {
     }).length;
 }
 // 选中节点条目：直属优先（文件夹语义）；直属为 0 且非食榜/食文时自动兜底显示子孙全部条目
+// V830s-fix: 公共节点只用 public pool，家庭节点只用 family pool
 function _kbBrItemsForNode(key) {
-    var pool = _kbBrPool();
+    var isFam = _kbBrIsFamKey(key);
+    var fullPool = _kbBrPool();
+    var pool = fullPool.filter(function(k) {
+        if (!k) return false;
+        var layer = String(k.layer || '');
+        return isFam ? layer === 'family' : layer === 'public';
+    });
     var direct = _saLibItemsForPath(key, pool);
-    // V705j: 永远只返回直属条目，不汇总子分类内容（主分类放主分类、子分类放子分类、细分类放细分类）
     return { items: direct, fellBack: false };
 }
 // 只读条目卡片：📎+标题+摘要+标签，无编辑/上传/AI按钮；点击进详情（与现有浏览态一致 showKnowledgeDetail）
@@ -62180,15 +62186,17 @@ function _kbBrRowsHtml(nodes, parentKey, depth, pool) {
     return html;
 }
 // 左栏（约 148px 可滚动）：公共文库分组 + 🏆 食榜（可展开4子榜）+ 家庭文库分组（默认展开）
+// V830s-fix: 公共根和家庭根必须各自用分层 pool，同一条目绝不能在两个分组里同时计数
 function _kbBrTreeHtml(pool) {
     var famOpen = true; // V709b: 家庭文库默认展开
     var famRoots = _kbBrFamRoots();
     var famKey = famOpen ? _KB_FAM_KEY + '|' : '';
-    // V709c: 食榜子榜 key 前缀 + 展开态
+    // V830s-fix: 公共根只用 public layer 条目，家庭根只用 family layer 条目
+    var pubPool = (pool || []).filter(function(k) { return k && String(k.layer || '') === 'public'; });
+    var famPool = (pool || []).filter(function(k) { return k && String(k.layer || '') === 'family'; });
     var sbTabs = _SB_LIB_TABS.filter(function (t) { return isModuleEnabled(t.key); });
     var sbOpen = !!(_kbBrOpen && _kbBrOpen[_KB_BR_SB]);
     var sbBranchHtml = '';
-    // 食榜子榜行（展开时显示）
     if (sbOpen) {
         sbBranchHtml = sbTabs.map(function (t) {
             var childKey = _KB_BR_SB + '|' + t.key;
@@ -62199,16 +62207,14 @@ function _kbBrTreeHtml(pool) {
     var sbSel = _kbBrSel === _KB_BR_SB || sbTabs.some(function (t) { return _kbBrSel === _KB_BR_SB + '|' + t.key; });
     var html = '<div class="sad-tree" id="kbBrTree" style="width:148px;max-width:148px;align-self:stretch;overflow-y:auto;">'
         + '<div class="sad-tree-head"><span>公共文库</span></div>'
-        + _kbBrRowsHtml(_kbBrRoots(), '', 0, pool)
-        // V709c: 食榜改成可展开分支（▶/▼ 三角 + 子榜缩进）
+        + _kbBrRowsHtml(_kbBrRoots(), '', 0, pubPool)
         + '<div class="sad-row' + (sbSel ? ' sel' : '') + '" data-key="' + _KB_BR_SB + '" style="padding-left:7px">'
         + '<span class="sad-chev' + (sbOpen ? ' open' : '') + '">&#9656;</span>'
         + '<span>🏆 食榜</span></div>'
         + sbBranchHtml;
-    // V709b: 家庭文库分组（默认展开，紧贴食榜下方）
     html += '<div class="sad-tree-head" style="margin-top:4px;"><span>家庭文库</span></div>';
     if (famRoots.length) {
-        html += _kbBrRowsHtml(famRoots, famKey, 0, pool);
+        html += _kbBrRowsHtml(famRoots, famKey, 0, famPool);
     } else {
         html += '<div style="padding:4px 7px;font-size:11px;color:#9CA3AF;">暂无家庭分类</div>';
     }
