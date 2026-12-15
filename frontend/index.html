@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830w-20261220-食谱详情页大瘦身-7处精简';
+        var APP_VER = 'V830x-20261220-右上角按钮常驻-保存修改靠右-家庭库编辑入口';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -64925,18 +64925,30 @@ function showKnowledgeDetail(id) {
         } // end if(_relArts.length)
     } // end if(!_isRecipe)
 
-    // V830w: 当前分类下拉显示主/子/细三级
+    // V830w+V830x: 当前分类下拉 + 保存修改靠右 + 家庭库编辑/上传图片入口
     const currentMainCatLabel = (getKnowledgeCatalog().mains.find(c => c.id === item.mainCategory) || {}).label || item.mainCategory;
     const currentSubCatLabel = item.subCategory || '';
     const currentLeafLabel = item.leafCategory || item.sub2Category || '';
     var _catPath = currentMainCatLabel;
     if (currentSubCatLabel) _catPath += ' > ' + currentSubCatLabel;
     if (currentLeafLabel) _catPath += ' > ' + currentLeafLabel;
+    // 家庭库编辑入口（creator/admin 或同家庭成员）
+    var _canEdit = can('edit', item);
+    var _editActionsHtml = '';
+    if (_canEdit) {
+        _editActionsHtml = `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed #E5E7EB;">
+                <span style="font-size:12px;color:#9CA3AF;">✏️ 编辑操作：</span>
+                <button onclick="editKnowledgeItem(${item.id})" style="padding:4px 10px;background:#3B82F6;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 编辑内容</button>
+                <button onclick="uploadKnowledgeImages(${item.id})" style="padding:4px 10px;background:#10B981;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">📷 上传图片</button>
+                <button onclick="editKnowledgeTitle(${item.id})" style="padding:4px 10px;background:#6B7280;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 修改标题</button>
+            </div>
+        `;
+    }
     bodyHtml += `
         <div class="knowledge-detail-card" style="border:1px dashed #E5E7EB;background:#FAFAFA;">
             <h3 style="font-size:14px;color:#6B7280;">📁 ${escapeHtml(_catPath)}</h3>
-            <p style="font-size:13px;color:#9CA3AF;margin-bottom:8px;">如分类有误，可在此修改：</p>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
                 <select id="changeMainCat" onchange="onChangeDetailCategory(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
                     ${getKnowledgeCatalog().mains.map(c => `<option value="${c.id}" ${c.id === item.mainCategory ? 'selected' : ''}>${c.label}</option>`).join('')}
                 </select>
@@ -64946,8 +64958,10 @@ function showKnowledgeDetail(id) {
                 <select id="changeLeafCat" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
                     <option value="">请选择细分类</option>
                 </select>
+                <div style="flex:1;"></div>
                 <button onclick="saveCategoryChange(${item.id})" style="padding:4px 12px;background:#F97316;color:#fff;border:none;border-radius:6px;font-size:13px;cursor:pointer;">保存修改</button>
             </div>
+            ${_editActionsHtml}
         </div>
     `;
 
@@ -65016,34 +65030,27 @@ function showKnowledgeDetail(id) {
     // V830w: 收藏按钮已隐藏（顶部 action 栏精简）
     if (favBtn) favBtn.style.display = 'none';
 
-    // 分享按钮（share 权限：仅 admin 能 share family 条目，owner 能 share personal 条目）
+    // V830x: 分享/删除按钮始终显示（权限在 handler 内拦截，UI 不让用户猜按钮藏哪）
     var shareBtn = document.getElementById('knowledgeDetailShareBtn');
-    var canShare = can('share', item);
     if (shareBtn) {
-        shareBtn.style.display = canShare ? '' : 'none';
-        if (canShare) {
-            shareBtn.onclick = function() {
-                if (!can('share', item)) return;
-                shareKnowledgeItem(item.id);
-            };
-        }
+        shareBtn.style.display = '';
+        shareBtn.title = can('share', item) ? '分享到共享池' : '仅家庭管理员可分享';
+        shareBtn.onclick = function() {
+            if (!can('share', item)) { showToast('仅家庭管理员可分享'); return; }
+            shareKnowledgeItem(item.id);
+        };
     }
-
-    // 删除按钮（delete 权限）
-    var canDelete = can('delete', item);
+    var deleteBtn = document.getElementById('knowledgeDetailDeleteBtn');
     if (deleteBtn) {
-        deleteBtn.style.display = canDelete ? '' : 'none';
-        if (canDelete) {
-            deleteBtn.onclick = function() {
-                // 二次确认
-                const confirmBar = document.getElementById('knowledgeDetailDeleteConfirm');
-                if (confirmBar) {
-                    confirmBar.style.display = 'flex';
-                    return;
-                }
-            };
-        }
+        deleteBtn.style.display = '';
+        deleteBtn.title = can('delete', item) ? '删除此条目' : '无权删除';
     }
+    // V830x: 删除按钮始终绑定 handler（二次确认），点击时再做权限检查
+    deleteBtn.onclick = function() {
+        if (!can('delete', item)) { showToast('无权删除此条目'); return; }
+        const confirmBar = document.getElementById('knowledgeDetailDeleteConfirm');
+        if (confirmBar) { confirmBar.style.display = 'flex'; }
+    };
 
     // 确认删除（硬拦截 + 二次确认）
     const confirmDeleteBtn = document.getElementById('knowledgeDetailConfirmDeleteBtn');
@@ -65135,6 +65142,63 @@ function knowledgeDishNextPage() {
         var btn = document.getElementById('dishNextPageBtn');
         if (btn) btn.style.display = 'none';
     }
+}
+
+// V830x: 家庭库编辑入口函数
+function editKnowledgeTitle(itemId) {
+    var item = dietKnowledge.find(function(k) { return String(k.id) === String(itemId); });
+    if (!item) return;
+    if (!can('edit', item)) { showToast('无权修改标题'); return; }
+    var _t = prompt('修改标题：', item.title || '');
+    if (_t === null || !_t.trim()) return;
+    item.title = _t.trim();
+    saveDietKnowledge();
+    showToast('标题已更新');
+    showKnowledgeDetail(itemId);
+}
+function editKnowledgeItem(itemId) {
+    var item = dietKnowledge.find(function(k) { return String(k.id) === String(itemId); });
+    if (!item) return;
+    if (!can('edit', item)) { showToast('无权编辑此条目'); return; }
+    // 用弹窗编辑 content 字段
+    var _c = prompt('编辑内容（纯文本）：', String(item.content || '').replace(/<[^>]+>/g, ''));
+    if (_c === null) return;
+    item.content = _c;
+    saveDietKnowledge();
+    showToast('内容已更新');
+    showKnowledgeDetail(itemId);
+}
+function uploadKnowledgeImages(itemId) {
+    var item = dietKnowledge.find(function(k) { return String(k.id) === String(itemId); });
+    if (!item) return;
+    if (!can('edit', item)) { showToast('无权上传图片'); return; }
+    var _inp = document.createElement('input');
+    _inp.type = 'file';
+    _inp.accept = 'image/*';
+    _inp.multiple = true;
+    _inp.onchange = function(e) {
+        var files = e.target.files;
+        if (!files || !files.length) return;
+        var pending = files.length;
+        var imgs = item.images || [];
+        for (var i = 0; i < files.length; i++) {
+            (function(f) {
+                var r = new FileReader();
+                r.onload = function() {
+                    imgs.push(r.result);
+                    if (--pending === 0) {
+                        item.images = imgs;
+                        item.image = imgs[0] || item.image;
+                        saveDietKnowledge();
+                        showToast('上传了 ' + files.length + ' 张图片');
+                        showKnowledgeDetail(itemId);
+                    }
+                };
+                r.readAsDataURL(f);
+            })(files[i]);
+        }
+    };
+    _inp.click();
 }
 
 function closeKnowledgeDetail() {
