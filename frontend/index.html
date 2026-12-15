@@ -9,11 +9,29 @@
     <meta name="format-detection" content="telephone=no,email=no,address=no" />
     <title>家肴记 · AI 家庭膳食助理</title>
     <script>
+    // V830z-fix: __runAfterSync 挂到 window 上（head 最早声明，任何 script 块都能立即访问）
+    window.__runAfterSync = function(fn) {
+        try {
+            var _tries = 0;
+            var _run = function() {
+                _tries++;
+                if (typeof localStorage !== 'undefined' && (localStorage.getItem('__dietKnowledge_synced') || _tries > 60)) {
+                    try { fn(); } catch(e) { /* ignore */ }
+                } else {
+                    setTimeout(_run, 250);
+                }
+            };
+            _run();
+        } catch(e) { try { fn(); } catch(e2) {} }
+    };
+    var __runAfterSync = window.__runAfterSync; // 兼容直接调用（无 window.）
+    </script>
+    <script>
     /* V137: 版本自检——localStorage 版本号与代码内 APP_VER 不一致时自动强刷一次
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830z-20261220-__runAfterSync提前到script块顶部声明'
+        var APP_VER = 'V830aa-20261220-head最早定义__runAfterSync挂window'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
