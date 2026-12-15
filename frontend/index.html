@@ -38095,12 +38095,41 @@ function _qpRenderPlans(plans) {
             + '</div>';
     }).join('');
 
+    // V830i: 追加用户手动加入的菜（来自 mealPlans localStorage）
+    var userAddedHtml = '';
+    try {
+        var _mp = JSON.parse(lsGet('mealPlans') || '{}');
+        var _mpDay = _mp[_qpDateKey] || {};
+        var _mpMealList = Array.isArray(_mpDay[_qpState.meal]) ? _mpDay[_qpState.meal] : [];
+        if (_mpMealList.length) {
+            // 收集 AI 方案已有的菜名（用于去重）
+            var _aiDishNames = {};
+            plans.forEach(function(p) { (p.dishes || []).forEach(function(d) { _aiDishNames[String(d.name || '').trim()] = true; }); });
+            var _userDishes = _mpMealList.filter(function(md) {
+                var nm = String(md.name || '').trim();
+                return nm && !_aiDishNames[nm];  // 只保留 AI 方案里没有的
+            });
+            if (_userDishes.length) {
+                var _userChips = _userDishes.map(function(md) {
+                    return '<label class="qp-tip-hover" style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;cursor:pointer;margin:0 6px 0 0;font-size:12px;" data-tip="手动加入">'
+                         + '<input type="checkbox" class="qp-dish-cb user-added" value="' + escapeHtml(md.name) + '" style="width:12px;height:12px;accent-color:#10B981;">'
+                         + '<span style="color:#059669;font-weight:600;">' + escapeHtml(md.name) + '</span>'
+                         + '</label>';
+                }).join('');
+                userAddedHtml = '<div style="margin-top:8px;margin-bottom:4px;display:flex;align-items:flex-start;flex-wrap:wrap;">'
+                    + '<div style="font-size:12px;font-weight:700;color:#059669;margin-right:6px;flex-shrink:0;">📌 已加入</div>'
+                    + '<div style="display:flex;flex-wrap:wrap;">' + _userChips + '</div>'
+                    + '</div>';
+            }
+        }
+    } catch(e) { console.warn('mealPlans merge skip:', e); }
+
     // 底部动态汇总区（根据勾选了哪些方案，合并 used_from_fridge + missing_items）
     var footerHtml = '<div id="qpDynamicFooter" style="margin-top:8px;padding:8px 10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;font-size:11px;display:none;">'
         + '<div id="qpFooterContent" style="line-height:1.6;"></div>'
         + '</div>';
 
-    listEl.innerHTML = _qpWarnHtml + sections + footerHtml;
+    listEl.innerHTML = _qpWarnHtml + sections + userAddedHtml + footerHtml;
 
     // 绑定 checkbox change → 实时更新底部汇总
     var allCbs = listEl.querySelectorAll('.qp-dish-cb');
