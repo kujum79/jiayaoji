@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830q-20261220-家宴加鱼虾菜-迁移幂等化';
+        var APP_VER = 'V830r-20261220-can-view过滤根因修复-补familyId和createdBy';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -18128,32 +18128,45 @@ __runAfterSync(function() {
     try {
         var dk = JSON.parse(lsGet('dietKnowledge') || '[]');
         var fixed = 0;
+        // 读取当前用户上下文用于 createdBy/familyId 兜底
+        var _userId = '', _famId = null;
+        try { var _u = JSON.parse(lsGet('jj_login_user') || 'null'); if (_u) _userId = _u.id || _u.uid || ''; } catch(e) {}
+        try { _famId = (typeof getFamilyId === 'function' ? getFamilyId() : null); } catch(e) {}
+        if (!_famId) { try { _famId = localStorage.getItem('jj_default_family') || 'default_family'; } catch(e) { _famId = 'default_family'; } }
+
         dk.forEach(function(k) {
             if (!k || typeof k !== 'object') return;
-            if (k.mainCategory !== 'recipe') return;
             var subCat = (k.subCategory || '').trim();
             var sub2 = (k.sub2Category || '').trim();
             var leaf = (k.leafCategory || '').trim();
             var tags = k.tags || [];
-            // 1) 有 sub2Category 但没 leafCategory → 补上
+            // 1) leafCategory 缺失 → 补
             if (sub2 && !leaf) { k.leafCategory = sub2; leaf = sub2; fixed++; }
-            // 2) tags 里有 sub2Category 但 leafCategory 不匹配 → 以 tags 里的为准
+            // 2) tags 里有细分类但 leafCategory 为空 → 以 tags 为准（家宴/中式菜/一人食等）
             if (!leaf && subCat === '家宴') {
-                // 家宴 tags 里的细分类关键词匹配
                 var _Y = ['凉菜','快手炒','硬菜','鱼虾菜','蒸菜','火锅','宴客汤','甜品'];
                 for (var _y = 0; _y < _Y.length; _y++) {
                     if (tags.indexOf(_Y[_y]) >= 0) { k.leafCategory = _Y[_y]; leaf = _Y[_y]; fixed++; break; }
                 }
             }
-            // 3) tags 里没 sub2Category → 补上
+            // 3) tags 补 sub2Category
             if (sub2 && tags.indexOf(sub2) < 0) { k.tags = tags.concat([sub2]); fixed++; }
+            // 4) 补 category 路径
+            if (k.mainCategory && subCat && (!k.category || k.category.indexOf(k.mainCategory) !== 0)) {
+                k.category = k.mainCategory + '/' + subCat + (leaf ? '/' + leaf : ''); fixed++;
+            }
+            // 5) 补 createdBy/familyId（can('view') 依赖，缺了条目会被过滤掉！）
+            if (k.layer === 'family') {
+                if (!k.createdBy && _userId) { k.createdBy = _userId; fixed++; }
+                if (!k.ownerId) { k.ownerId = _userId || 'me'; fixed++; }
+                if (!k.familyId) { k.familyId = _famId; fixed++; }
+            }
         });
         if (fixed > 0) {
             lsSet('dietKnowledge', JSON.stringify(dk));
             dietKnowledge = dk;
-            console.log('[V830q] 补 leafCategory/tags：' + fixed + ' 个字段已修正');
+            console.log('[V830q-fix] 补字段：' + fixed + ' 处（leafCategory/category/createdBy/familyId）');
         }
-        // 不设 flag → 每次启动都检查，确保全覆盖（幂等，不会重复改）
     } catch(e) { console.warn('__v830q_leafcategory_migrated error:', e); }
 });
 
@@ -54819,6 +54832,7 @@ function renderCategoryAllContent(catId, treeData) {
                     (k.tags && _la.some(function(x){ return k.tags.indexOf(x) >= 0; })) ||
                     (k.ingredient && _la.some(function(x){ return k.ingredient.indexOf(x) >= 0; })) ||
                     (k.leafCategory && _la.some(function(x){ return k.leafCategory === x; })) ||
+                    (k.sub2Category && _la.some(function(x){ return k.sub2Category === x; })) ||
                     (k.content && _la.some(function(x){ return k.content.indexOf(x) >= 0; }))
                 )
             ).length;
@@ -96293,7 +96307,13 @@ function _jrSave() {
     var _visibility = _isAdmin ? 'public' : 'family';
     var _ownerId = _isAdmin ? 'system' : 'me';
     var _ownerName = _isAdmin ? '系统' : (typeof getUserName === 'function' ? getUserName() : '我');
+    // V830q-fix: familyId 必须有值，否则 can('view') 因 isSameFamily=false 把新条目过滤掉
     var _familyId = _isAdmin ? null : (typeof getFamilyId === 'function' ? getFamilyId() : null);
+    if (!_familyId && !_isAdmin) {
+        try { _familyId = localStorage.getItem('jj_default_family') || 'default_family'; } catch(e) { _familyId = 'default_family'; }
+    }
+    var _userId = '';
+    try { var _u = JSON.parse(localStorage.getItem('jj_login_user') || 'null'); if (_u) _userId = _u.id || _u.uid || ''; } catch(e) {}
     var item = {
         id: newId,
         layer: _layer,
@@ -96301,6 +96321,7 @@ function _jrSave() {
         ownerId: _ownerId,
         ownerName: _ownerName,
         familyId: _familyId,
+        createdBy: _userId || _ownerId,  // V830q-fix: can('view') 需要 createdBy 或 ownerId
         isPublic: _isAdmin,
         sourceType: 'collect',
         title: r.dish_name || '未命名菜谱',
@@ -96308,6 +96329,7 @@ function _jrSave() {
         subCategory: subCat,
         sub2Category: sub2Cat,
         leafCategory: sub2Cat || '',
+        category: 'recipe/' + subCat + (sub2Cat ? '/' + sub2Cat : ''),  // V830q-fix: category 路径（有些筛选用）
         content: content,
         rawRecipe: JSON.stringify(r),
         tags: [subCat, sub2Cat, r.style_tag].filter(Boolean),
