@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830c-20261220-编辑入口移到分类板块标题右侧-底部编辑隐藏-保存修改恢复'
+        var APP_VER = 'V830c1-20261220-修TTS冒泡-含button/select的容器一律跳过朗读绑定'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65543,13 +65543,17 @@ function _ttsNumberCardElements(bodyEl) {
         if (!isNaN(i) && i > maxIdx) maxIdx = i;
     });
     var nextIdx = maxIdx + 1;
-    // 遍历所有 .knowledge-detail-card 里的 p 和 div（排除已有 data-para-idx 的，排除 h3 标题，排除分类下拉区域）
+    // 遍历所有 .knowledge-detail-card 里的 p 和 div —— 但跳过所有交互容器（含button/select/a的div）
     bodyEl.querySelectorAll('.knowledge-detail-card p, .knowledge-detail-card > div > div, .knowledge-detail-card > div:not(h3):not([class])').forEach(function(el) {
         if (el.getAttribute('data-para-idx')) return; // 跳过已编号
         if (el.tagName === 'H3') return; // 跳过标题
-        // V830b9-fix: 跳过分类下拉区域（select、option、cat-select-row 及其子元素）
+        // 跳过分类下拉区域
         if (el.closest && el.closest('.cat-select-row')) return;
         if (el.tagName === 'SELECT' || el.tagName === 'OPTION') return;
+        // V830c-fix: 跳过所有包含交互元素的容器（button/select/a标签不能在绑了朗读的容器里）
+        if (el.querySelectorAll && el.querySelectorAll('button,select,input,a,[onclick]').length > 0) return;
+        // 跳过自身带onclick的（交互控件容器）
+        if (el.hasAttribute && el.hasAttribute('onclick')) return;
         var txt = (el.textContent || '').trim();
         if (txt.length < 2) return; // 跳过太短的
         el.setAttribute('data-para-idx', String(nextIdx));
