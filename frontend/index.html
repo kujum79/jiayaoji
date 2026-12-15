@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830b3-20261220-公共文库精简-隐藏分类板块和分享删除按钮'
+        var APP_VER = 'V830b4-20261220-公共文库编辑删除按钮一律隐藏-超管也不例外'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65181,12 +65181,13 @@ function showKnowledgeDetail(id) {
             addToPlanFromKnowledge(parseInt(this.dataset.id));
         };
     }
-    // 顶部编辑按钮：严格按 can('edit') 控制 —— 公共文库非超管隐藏，家庭库仅 creator/admin 显示
+    // V830b4: 底部编辑按钮 —— 公共文库一律隐藏（超管也不例外），家庭库/共享池才按 can('edit') 控制
     const editBtn = document.getElementById('knowledgeEditBtn');
     if (editBtn) {
         var canEdit = can('edit', item);
-        editBtn.style.display = canEdit ? 'block' : 'none';
+        editBtn.style.display = (_isPublicLayer || !canEdit) ? 'none' : 'block';
         editBtn.onclick = function () {
+            if (_isPublicLayer) { showToast('公共文库不可编辑'); return; }
             if (!can('edit', item)) { showToast('无权编辑此条目'); return; }
             var _isDiningItem = (item.mainCategory === 'dining-out' || item.type === 'dining-out');
             if (_isDiningItem) { editRestaurantFromDetail(item.id); return; }
