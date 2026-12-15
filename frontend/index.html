@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830b2-20261220-权限分层修正-公共文库非超管隐藏编辑入口'
+        var APP_VER = 'V830b3-20261220-公共文库精简-隐藏分类板块和分享删除按钮'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65003,38 +65003,42 @@ function showKnowledgeDetail(id) {
     var _catPath = currentMainCatLabel;
     if (currentSubCatLabel) _catPath += ' > ' + currentSubCatLabel;
     if (currentLeafLabel) _catPath += ' > ' + currentLeafLabel;
-    // 编辑入口：严格按 can('edit') 控制 —— 公共文库非超管隐藏，家庭库仅 creator/admin 显示
-    var _canEdit = can('edit', item);
-    var _editActionsHtml = '';
-    if (_canEdit) {
-        _editActionsHtml = `
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed #E5E7EB;">
-                <span style="font-size:12px;color:#9CA3AF;">✏️ 编辑操作：</span>
-                <button onclick="editKnowledgeItem(${item.id})" style="padding:4px 10px;background:#3B82F6;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 编辑内容</button>
-                <button onclick="uploadKnowledgeImages(${item.id})" style="padding:4px 10px;background:#10B981;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">📷 上传图片</button>
-                <button onclick="editKnowledgeTitle(${item.id})" style="padding:4px 10px;background:#6B7280;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 修改标题</button>
+    // V830b3: 公共文库 —— 隐藏整个分类修改板块（路径+三级下拉+保存修改+编辑入口），仅家庭文库/共享池/私密层显示
+    var _isPublicLayer = (item.layer === 'public');
+    if (!_isPublicLayer) {
+        // 编辑入口：严格按 can('edit') 控制 —— 家庭库仅 creator/admin 显示
+        var _canEdit = can('edit', item);
+        var _editActionsHtml = '';
+        if (_canEdit) {
+            _editActionsHtml = `
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed #E5E7EB;">
+                    <span style="font-size:12px;color:#9CA3AF;">✏️ 编辑操作：</span>
+                    <button onclick="editKnowledgeItem(${item.id})" style="padding:4px 10px;background:#3B82F6;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 编辑内容</button>
+                    <button onclick="uploadKnowledgeImages(${item.id})" style="padding:4px 10px;background:#10B981;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">📷 上传图片</button>
+                    <button onclick="editKnowledgeTitle(${item.id})" style="padding:4px 10px;background:#6B7280;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 修改标题</button>
+                </div>
+            `;
+        }
+        bodyHtml += `
+            <div class="knowledge-detail-card" style="border:1px dashed #E5E7EB;background:#FAFAFA;">
+                <h3 style="font-size:14px;color:#6B7280;">📁 ${escapeHtml(_catPath)}</h3>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+                    <select id="changeMainCat" onchange="onChangeDetailCategory(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
+                        ${getKnowledgeCatalog().mains.map(c => `<option value="${c.id}" ${c.id === item.mainCategory ? 'selected' : ''}>${c.label}</option>`).join('')}
+                    </select>
+                    <select id="changeSubCat" onchange="onChangeDetailSubLeaf(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
+                        <option value="">请选择子分类</option>
+                    </select>
+                    <select id="changeLeafCat" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
+                        <option value="">请选择细分类</option>
+                    </select>
+                    <div style="flex:1;"></div>
+                    <button onclick="saveCategoryChange(${item.id})" style="padding:4px 12px;background:#F97316;color:#fff;border:none;border-radius:6px;font-size:13px;cursor:pointer;">保存修改</button>
+                </div>
+                ${_editActionsHtml}
             </div>
         `;
     }
-    bodyHtml += `
-        <div class="knowledge-detail-card" style="border:1px dashed #E5E7EB;background:#FAFAFA;">
-            <h3 style="font-size:14px;color:#6B7280;">📁 ${escapeHtml(_catPath)}</h3>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-                <select id="changeMainCat" onchange="onChangeDetailCategory(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
-                    ${getKnowledgeCatalog().mains.map(c => `<option value="${c.id}" ${c.id === item.mainCategory ? 'selected' : ''}>${c.label}</option>`).join('')}
-                </select>
-                <select id="changeSubCat" onchange="onChangeDetailSubLeaf(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
-                    <option value="">请选择子分类</option>
-                </select>
-                <select id="changeLeafCat" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
-                    <option value="">请选择细分类</option>
-                </select>
-                <div style="flex:1;"></div>
-                <button onclick="saveCategoryChange(${item.id})" style="padding:4px 12px;background:#F97316;color:#fff;border:none;border-radius:6px;font-size:13px;cursor:pointer;">保存修改</button>
-            </div>
-            ${_editActionsHtml}
-        </div>
-    `;
 
     bodyEl.innerHTML = bodyHtml;
 
@@ -65101,25 +65105,33 @@ function showKnowledgeDetail(id) {
     // V830w: 收藏按钮已隐藏（顶部 action 栏精简）
     if (favBtn) favBtn.style.display = 'none';
 
-    // V830x: 分享/删除按钮始终显示（权限在 handler 内拦截，UI 不让用户猜按钮藏哪）
+    // V830b3: 公共文库 —— 隐藏分享🔗和删除🗑️按钮（公共内容不可分享/删除）
     var shareBtn = document.getElementById('knowledgeDetailShareBtn');
     if (shareBtn) {
-        shareBtn.style.display = '';
-        shareBtn.title = can('share', item) ? '分享到共享池' : '仅家庭管理员可分享';
-        shareBtn.onclick = function() {
-            if (!can('share', item)) { showToast('仅家庭管理员可分享'); return; }
-            shareKnowledgeItem(item.id);
-        };
+        if (_isPublicLayer) {
+            shareBtn.style.display = 'none';
+        } else {
+            shareBtn.style.display = '';
+            shareBtn.title = can('share', item) ? '分享到共享池' : '仅家庭管理员可分享';
+            shareBtn.onclick = function() {
+                if (!can('share', item)) { showToast('仅家庭管理员可分享'); return; }
+                shareKnowledgeItem(item.id);
+            };
+        }
     }
-    // V830x-fix: 用 L64786 已有的 const deleteBtn（之前重复声明 var 导致 SyntaxError 破坏整个 script 块 hoisting！）
+    // V830b3: 公共文库 —— 隐藏删除按钮
     if (deleteBtn) {
-        deleteBtn.style.display = '';
-        deleteBtn.title = can('delete', item) ? '删除此条目' : '无权删除';
-        deleteBtn.onclick = function() {
-            if (!can('delete', item)) { showToast('无权删除此条目'); return; }
-            const confirmBar = document.getElementById('knowledgeDetailDeleteConfirm');
-            if (confirmBar) { confirmBar.style.display = 'flex'; }
-        };
+        if (_isPublicLayer) {
+            deleteBtn.style.display = 'none';
+        } else {
+            deleteBtn.style.display = '';
+            deleteBtn.title = can('delete', item) ? '删除此条目' : '无权删除';
+            deleteBtn.onclick = function() {
+                if (!can('delete', item)) { showToast('无权删除此条目'); return; }
+                const confirmBar = document.getElementById('knowledgeDetailDeleteConfirm');
+                if (confirmBar) { confirmBar.style.display = 'flex'; }
+            };
+        }
     }
 
     // 确认删除（硬拦截 + 二次确认）
