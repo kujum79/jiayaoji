@@ -37895,7 +37895,7 @@ function _qpLoadPlans(isRefresh) {
     var _fid = (typeof getFamilyId === 'function' ? getFamilyId() : '') || 'anon';
     var newKey = _fid + '|' + _qpGetDateKey() + '|' + _qpState.meal;
     // V826: schema版本号——加sub_category/sub2_category后旧缓存自动失效
-    var _QP_SCHEMA_VER = 'v3';
+    var _QP_SCHEMA_VER = 'v4';
     var cached = null;
     try { cached = lsGet('_qpCache_' + newKey); } catch(e) {}
     console.log('[QP] loadPlans tab=' + _qpState.tab + ' meal=' + _qpState.meal + ' dateKey=' + _qpGetDateKey() + ' isRefresh=' + !!isRefresh + ' hasCached=' + !!cached + ' cachedPlans=' + (cached && Array.isArray(cached.plans) ? cached.plans.length : 'N/A') + ' ageSec=' + (cached && cached.ts ? Math.floor((Date.now() - cached.ts)/1000) : 'N/A'));
@@ -37973,7 +37973,7 @@ function _qpLoadPlans(isRefresh) {
         _qpState.loading = false;
         if (data && Array.isArray(data.plans) && data.plans.length) {
             // V721: 缓存 24h（用 lsSetJSON 正确序列化，之前 lsSet 对象会变成 "[object Object]"）
-            try { lsSetJSON('_qpCache_' + newKey, { schema: 'v3', plans: data.plans, ts: Date.now() }); } catch(e) {}
+            try { lsSetJSON('_qpCache_' + newKey, { schema: 'v4', plans: data.plans, ts: Date.now() }); } catch(e) {}
             _qpState.plans = data.plans;
             _qpRenderPlans(data.plans);
         } else {
@@ -38100,20 +38100,21 @@ function _qpRenderPlans(plans) {
     var userAddedHtml = '';
     try {
         var _mp = JSON.parse(lsGet('mealPlans') || '{}');
-        var _qpState = (typeof _qpState !== 'undefined') ? _qpState : { meal: 'lunch', tab: 'today' };
+        // 注意：这里不要 var _qpState！外层已有同名全局 var，函数内再声明会 hoisting 导致 undefined
         var _qpDK = _qpGetDateKey();
+        var _qpMeal = (typeof _qpState !== 'undefined' && _qpState) ? (_qpState.meal || 'lunch') : 'lunch';
         var _mpMealList = [];
         // 1. 先找当前日期的
-        if (_mp[_qpDK] && Array.isArray(_mp[_qpDK][_qpState.meal])) {
-            _mpMealList = _mp[_qpDK][_qpState.meal];
+        if (_mp[_qpDK] && Array.isArray(_mp[_qpDK][_qpMeal])) {
+            _mpMealList = _mp[_qpDK][_qpMeal];
         }
         // 2. 兜底：遍历所有日期找（防写入时日期 key 和读取时不一致）
         if (!_mpMealList.length) {
             var _all = [];
             Object.keys(_mp).forEach(function(dk) {
                 var day = _mp[dk];
-                if (day && Array.isArray(day[_qpState.meal])) {
-                    day[_qpState.meal].forEach(function(x) { _all.push(x); });
+                if (day && Array.isArray(day[_qpMeal])) {
+                    day[_qpMeal].forEach(function(x) { _all.push(x); });
                 }
             });
             if (_all.length) _mpMealList = _all;
