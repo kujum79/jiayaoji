@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V814-20261214-颜色基线统一';
+        var APP_VER = 'V830n-20261220-集食录公共/家庭分流UI';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -96134,7 +96134,7 @@ function _jrRenderRecipe(body) {
       + _jrRecipeCatOptions()
       // 按钮组
       + '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'
-      + '    <button onclick="_jrSave()" style="padding:12px;border:none;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📥 保存到公共文库</button>'
+      + '    <button onclick="_jrSave()" style="padding:12px;border:none;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📥 保存到' + ((typeof isSuperAdmin === 'function' && isSuperAdmin()) ? '公共文库' : '家庭文库') + '</button>'
       + '    <button onclick="_jrReedit()" style="padding:12px;border:1px solid #E5E7EB;background:#fff;color:#6B7280;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🔄 换一条</button>'
       + '  </div></div>';
     body.innerHTML = h;
@@ -96175,8 +96175,10 @@ function _jrRecipeCatOptions() {
         + sub2List.map(function(s) {
             return '<option value="' + s + '"' + (s === curSub2 ? ' selected' : '') + '>' + s + '</option>';
         }).join('');
-    // V828: 集食录统一入库公共文库
-    var libLabel = '公共文库食谱分类';
+    // V830n: 超管入公共文库，普通用户入家庭文库
+    var _jrIsAdmin = false;
+    try { _jrIsAdmin = (typeof isSuperAdmin === 'function') && isSuperAdmin(); } catch(e) {}
+    var libLabel = _jrIsAdmin ? '🌍 公共文库食谱分类' : '👨‍👩‍👧 家庭文库食谱分类';
     return '<div style="margin-bottom:14px;padding:10px;background:#F9FAFB;border-radius:10px;">'
          + '  <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">'
          + '    <span style="font-size:12px;font-weight:700;color:#374151;white-space:nowrap;">保存到' + libLabel + '</span>'
@@ -96250,15 +96252,22 @@ function _jrSave() {
                 + '<h3 style="margin:14px 0 10px;">👨‍🍳 做法步骤</h3><ol style="padding-left:18px;">' + stepHtml + '</ol>'
                 + (tipsHtml ? '<h3 style="margin:14px 0 10px;">💡 小贴士</h3><div style="color:#6B7280;font-size:13px;">' + tipsHtml + '</div>' : '')
                 + '<div style="margin-top:16px;padding:8px 10px;background:#FEF3C7;color:#92400E;border-radius:8px;font-size:12px;">⚠️ ' + (r.source_note || '用量是 AI 估算的，建议根据实际情况调整') + '</div>';
-    // V828b: 集食录统一入库公共文库
+    // V830m: 超管入公共文库，普通用户入家庭文库
+    var _isAdmin = false;
+    try { _isAdmin = (typeof isSuperAdmin === 'function') && isSuperAdmin(); } catch(e) {}
+    var _layer = _isAdmin ? 'public' : 'family';
+    var _visibility = _isAdmin ? 'public' : 'family';
+    var _ownerId = _isAdmin ? 'system' : 'me';
+    var _ownerName = _isAdmin ? '系统' : (typeof getUserName === 'function' ? getUserName() : '我');
+    var _familyId = _isAdmin ? null : (typeof getFamilyId === 'function' ? getFamilyId() : null);
     var item = {
         id: newId,
-        layer: 'public',
-        visibility: 'public',
-        ownerId: 'system',
-        ownerName: '系统',
-        familyId: null,
-        isPublic: true,
+        layer: _layer,
+        visibility: _visibility,
+        ownerId: _ownerId,
+        ownerName: _ownerName,
+        familyId: _familyId,
+        isPublic: _isAdmin,
         sourceType: 'collect',
         title: r.dish_name || '未命名菜谱',
         mainCategory: 'recipe',
@@ -96282,7 +96291,7 @@ function _jrSave() {
     try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
     // V829c: 先关 modal 再 toast —— 不用 alert，避免微信 WebView 定位错乱
     _jrClose();
-    var savedMsg = '✅ 已保存 → 公共文库 → 📖 ' + subCat + (sub2Cat ? ' · ' + sub2Cat : '');
+    var savedMsg = '✅ 已保存 → ' + (_isAdmin ? '🌍 公共文库' : '👨‍👩‍👧 家庭文库') + ' → 📖 ' + subCat + (sub2Cat ? ' · ' + sub2Cat : '');
     if (typeof showToast === 'function') { showToast(savedMsg); } else { alert(savedMsg); }
     } catch(e) {
         console.error('_jrSave error:', e);
