@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830r-20261220-can-view过滤根因修复-补familyId和createdBy';
+        var APP_VER = 'V830s-20261220-family条目混入公共层根因修复-三层过滤封死';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -9551,8 +9551,11 @@ function _kbInAdminMgrView() {
 function _kbTreatAsPublic(item) {
     if (!item || typeof item !== 'object') return false;
     var layer = item.layer || item.sourceLayer || '';
+    // V830s-fix: 有明确 layer 标记 → 严格按 layer 判，绝不反向推断（family 条目绝不能被当 public）
     if (layer) return layer === 'public';
+    // 无 layer 但有家庭/创建归属 → 明确是 family 层，绝不是 public
     if ((item.ownerId && item.ownerId !== 'system') || item.createdBy || item.familyId) return false;
+    // 完全无归属的老数据（系统预置种子条目）：当前从公共数据源视图展示时，按公共层处理
     if (typeof currentKnowledgeVisibility !== 'undefined' && currentKnowledgeVisibility === 'public') return true;
     if (typeof _syTreeLib !== 'undefined' && _syTreeLib === 'public') return true;
     return false;
@@ -61899,7 +61902,13 @@ function _saLibItemsForPath(key, poolOverride) { // V668: poolOverride=浏览态
     var isFam = _kbBrIsFamKey(key);
     var realKey = _kbBrStripFamKey(key);
     var segs = realKey.split('|').filter(Boolean);
-    var all = poolOverride || (typeof dietKnowledge !== 'undefined' && dietKnowledge ? dietKnowledge : []).filter(function (k) { return k && (k.layer === 'public' || _kbTreatAsPublic(k)); });
+    // V830s-fix: 管理态默认口径也要严格分层，family 条目绝不能混入公共层过滤
+    var all = poolOverride || (typeof dietKnowledge !== 'undefined' && dietKnowledge ? dietKnowledge : []).filter(function (k) {
+        if (!k) return false;
+        var layer = k.layer || '';
+        if (isFam) return layer === 'family';           // 家庭 key → 只要 family 层
+        return layer === 'public' || _kbTreatAsPublic(k); // 公共 key → 只要 public 层
+    });
     // V709b: 家庭 key 只保留 family 层条目
     if (isFam) all = all.filter(function (k) { return k && String(k.layer || '') === 'family'; });
     if (!segs.length) return all;
@@ -62079,7 +62088,14 @@ function _kbBrPool() {
     try {
         return all.filter(function (k) { return k && can('view', k) && !_kbIsHidden(k.id); });
     } catch (e) {
-        return all.filter(function (k) { return k && (k.layer === 'public' || _kbTreatAsPublic(k)); });
+        // V830s-fix: catch 分支必须与 filterByVisibility 口径一致，不能把 family 条目误放行到公共视图
+        var _vis = (typeof currentKnowledgeVisibility !== 'undefined' && currentKnowledgeVisibility) || 'public';
+        return all.filter(function (k) {
+            if (!k) return false;
+            var layer = k.layer || 'family';
+            if (_vis === 'public' && layer !== 'public') return false;
+            return true;
+        });
     }
 }
 function _kbBrIsSuper() { return (typeof isSuperAdmin === 'function' && isSuperAdmin()); }
