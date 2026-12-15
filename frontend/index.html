@@ -65111,17 +65111,16 @@ function showKnowledgeDetail(id) {
             shareKnowledgeItem(item.id);
         };
     }
-    var deleteBtn = document.getElementById('knowledgeDetailDeleteBtn');
+    // V830x-fix: 用 L64786 已有的 const deleteBtn（之前重复声明 var 导致 SyntaxError 破坏整个 script 块 hoisting！）
     if (deleteBtn) {
         deleteBtn.style.display = '';
         deleteBtn.title = can('delete', item) ? '删除此条目' : '无权删除';
+        deleteBtn.onclick = function() {
+            if (!can('delete', item)) { showToast('无权删除此条目'); return; }
+            const confirmBar = document.getElementById('knowledgeDetailDeleteConfirm');
+            if (confirmBar) { confirmBar.style.display = 'flex'; }
+        };
     }
-    // V830x: 删除按钮始终绑定 handler（二次确认），点击时再做权限检查
-    deleteBtn.onclick = function() {
-        if (!can('delete', item)) { showToast('无权删除此条目'); return; }
-        const confirmBar = document.getElementById('knowledgeDetailDeleteConfirm');
-        if (confirmBar) { confirmBar.style.display = 'flex'; }
-    };
 
     // 确认删除（硬拦截 + 二次确认）
     const confirmDeleteBtn = document.getElementById('knowledgeDetailConfirmDeleteBtn');
