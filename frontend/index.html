@@ -67980,18 +67980,38 @@ function saveNewKnowledge() {
     }
 }
 
-// V830e: 加入今明三餐 —— 简化弹窗，全 try-catch 保护防黑屏
-function addToPlanFromKnowledge(id) {
+// V830h: 加入今明三餐 —— 彻底绕开所有 id parseInt 问题
+function addToPlanFromKnowledge(rawId) {
     try {
         if (!requireLogin('加入今明三餐')) return;
-        // V830f: id 类型兼容 —— 按钮传数字，dietKnowledge 里可能存字符串
-        var srcItem = dietKnowledge.find(function(k) { return String(k.id) === String(id); });
-        if (!srcItem) { showToast('条目找不到（id=' + id + '）'); return; }
+        // 1. 优先用全局变量（详情页打开时已设）
+        var useId = rawId;
+        if (!useId || useId !== useId) {  // NaN 检测
+            useId = (typeof currentKnowledgeDetailId !== 'undefined') ? currentKnowledgeDetailId : null;
+        }
+        if (!useId || useId !== useId) { showToast('详情页未打开，找不到条目'); return; }
+
+        // 2. 兼容各种 id 类型（数字/字符串/UUID）
+        var srcItem = null;
+        if (dietKnowledge && dietKnowledge.length) {
+            // 严格匹配
+            srcItem = dietKnowledge.find(function(k) { return String(k.id) === String(useId); });
+            // 找不到？用 title 匹配兜底（详情页标题一定是对的）
+            if (!srcItem) {
+                var titleEl = document.getElementById('knowledgeDetailTitle');
+                var titleTxt = titleEl ? titleEl.textContent.trim() : '';
+                if (titleTxt) {
+                    srcItem = dietKnowledge.find(function(k) {
+                        return (k.title || '').trim() === titleTxt || (k.title || '').indexOf(titleTxt) >= 0;
+                    });
+                }
+            }
+        }
+        if (!srcItem) { showToast('条目找不到，请先打开一道菜的详情'); return; }
         if (!can('view', srcItem)) { showToast('无权查看此条目'); return; }
-        recordUsage(id, 'clone');
+        recordUsage(srcItem.id, 'clone');
 
         var dishName = srcItem.title || '未命名';
-        // 兼容 cleanDishName 不存在的情况
         if (typeof cleanDishName === 'function') {
             try { dishName = cleanDishName(dishName); } catch(e) {}
         }
@@ -68005,7 +68025,6 @@ function addToPlanFromKnowledge(id) {
         var todayLabel = '今天 · ' + weekdayNames[now.getDay()];
         var tmrLabel = '明天 · ' + weekdayNames[tmr.getDay()];
 
-        // 强制关闭旧弹窗（防叠加）
         var old = document.getElementById('addToPlanOverlay');
         if (old) old.remove();
 
@@ -68018,7 +68037,7 @@ function addToPlanFromKnowledge(id) {
             var arr = [];
             for (var i = 0; i < meals.length; i++) {
                 var m = meals[i];
-                arr.push('<button onclick="_jrQuickAddPlan(' + id + ',\'' + dateKey + '\',\'' + m.k + '\')" '
+                arr.push('<button onclick="_jrQuickAddPlan(\'' + String(srcItem.id) + '\',\'' + dateKey + '\',\'' + m.k + '\')" '
                     + 'style="flex:1;padding:12px 0;border:1px solid #FED7AA;background:#FFF7ED;color:#C2410C;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">'
                     + '<span style="font-size:18px;">' + m.icon + '</span>' + m.label + '</button>');
             }
