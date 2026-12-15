@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830p-20261220-集食录leafCategory补全-细分类分组修复';
+        var APP_VER = 'V830q-20261220-家宴加鱼虾菜-迁移幂等化';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -18123,32 +18123,38 @@ __runAfterSync(function() {
         localStorage.setItem('__v703_shiyang_migrated', '1');
     } catch(e) { console.warn('__migrateShiyangArticles error:', e); }
 });
-// V830p: 集食录旧数据补 leafCategory（_jrSave 存了 sub2Category 但漏了 leafCategory，文库分组靠 leafCategory）
+// V830q: 集食录旧数据补 leafCategory（幂等，多次检查确保全覆盖）
 __runAfterSync(function() {
     try {
-        if (localStorage.getItem('__v830p_leafcategory_migrated')) return;
         var dk = JSON.parse(lsGet('dietKnowledge') || '[]');
         var fixed = 0;
         dk.forEach(function(k) {
             if (!k || typeof k !== 'object') return;
             if (k.mainCategory !== 'recipe') return;
+            var subCat = (k.subCategory || '').trim();
             var sub2 = (k.sub2Category || '').trim();
             var leaf = (k.leafCategory || '').trim();
-            // 有 sub2Category 但没 leafCategory → 补上
-            if (sub2 && !leaf) { k.leafCategory = sub2; fixed++; }
-            // tags 里没 sub2Category → 补上
-            if (sub2) {
-                if (!k.tags) k.tags = [];
-                if (k.tags.indexOf(sub2) < 0) { k.tags.push(sub2); fixed++; }
+            var tags = k.tags || [];
+            // 1) 有 sub2Category 但没 leafCategory → 补上
+            if (sub2 && !leaf) { k.leafCategory = sub2; leaf = sub2; fixed++; }
+            // 2) tags 里有 sub2Category 但 leafCategory 不匹配 → 以 tags 里的为准
+            if (!leaf && subCat === '家宴') {
+                // 家宴 tags 里的细分类关键词匹配
+                var _Y = ['凉菜','快手炒','硬菜','鱼虾菜','蒸菜','火锅','宴客汤','甜品'];
+                for (var _y = 0; _y < _Y.length; _y++) {
+                    if (tags.indexOf(_Y[_y]) >= 0) { k.leafCategory = _Y[_y]; leaf = _Y[_y]; fixed++; break; }
+                }
             }
+            // 3) tags 里没 sub2Category → 补上
+            if (sub2 && tags.indexOf(sub2) < 0) { k.tags = tags.concat([sub2]); fixed++; }
         });
         if (fixed > 0) {
             lsSet('dietKnowledge', JSON.stringify(dk));
             dietKnowledge = dk;
-            console.log('[V830p] 集食录补 leafCategory/tags：' + fixed + ' 个字段已修正');
+            console.log('[V830q] 补 leafCategory/tags：' + fixed + ' 个字段已修正');
         }
-        localStorage.setItem('__v830p_leafcategory_migrated', '1');
-    } catch(e) { console.warn('__v830p_leafcategory_migrated error:', e); }
+        // 不设 flag → 每次启动都检查，确保全覆盖（幂等，不会重复改）
+    } catch(e) { console.warn('__v830q_leafcategory_migrated error:', e); }
 });
 
 // 迁移：给已有 dietKnowledge 条目补 nutrition/suitableFor（必须在 dietKnowledge 初始化后执行）
@@ -52760,7 +52766,7 @@ const KNOWLEDGE_TREE = {
         '中草药': ['枸杞', '黄芪', '当归', '陈皮', '甘草']
     },
     '食谱': {
-        '家宴': ['凉菜', '快手炒', '硬菜', '蒸菜', '火锅', '宴客汤', '甜品'],
+        '家宴': ['凉菜', '快手炒', '硬菜', '鱼虾菜', '蒸菜', '火锅', '宴客汤', '甜品'],
         '主面食': ['主食', '包子', '饺子', '面条', '饼', '馒头'],
         '中式菜': ['川菜', '粤菜', '鲁菜', '湘菜', '徽菜', '江浙菜', '闽菜', '楚菜', '云贵菜', '京菜', '东北菜'],
         '小吃': ['华东', '华南', '华中', '华北', '西南', '西北', '东北'],
@@ -59402,7 +59408,7 @@ function getKnowledgeCategories() {
     // V710bx3: 女性调养细分类三字精修 —— 养气血/备孕调/孕期调/产后调/哺乳期/更年调
     // V710bx2: 新增女性调养（含气血养护/备孕/孕期/产后恢复/哺乳/更年），删除产后调理
     // V710bx: 分类结构版本号 —— bump 后强制清 localStorage 旧缓存
-    var KC_VERSION = 'v710bxb'; // V806: 家宴加细分类「火锅」，一人食加细分类「素食」
+    var KC_VERSION = 'v710bxc'; // V830q: 家宴加细分类「鱼虾菜」
     var raw = null;
     try { raw = lsGet('knowledgeCategories'); } catch(e) {}
     var storedVersion = '';
@@ -96177,7 +96183,7 @@ function _jrEditIng(i) {
 function _jrReedit() { _jrState.recipe = null; _jrImages = []; _jrRender(); }
 // V801: 食谱子分类→细分类映射（与 DEFAULT_CATEGORY_TREE 一致）
 var _JR_RECIPE_SUBCATS = {
-    '家宴': ['凉菜', '快手炒', '硬菜', '蒸菜', '火锅', '宴客汤', '甜品'],
+    '家宴': ['凉菜', '快手炒', '硬菜', '鱼虾菜', '蒸菜', '火锅', '宴客汤', '甜品'],
     '主面食': ['主食', '包子', '饺子', '面条', '饼', '馒头'],
     '中式菜': ['楚菜', '湘菜', '川菜', '云贵菜', '粤菜', '闽菜', '江浙菜', '徽菜', '鲁菜', '京菜', '东北菜'],
     '小吃': ['华东', '华南', '华中', '华北', '西南', '西北', '东北'],
@@ -96187,6 +96193,7 @@ var _JR_RECIPE_SUBCATS = {
     '海外风': ['西餐', '日料', '韩餐', '东南亚', '意式', '美式', '墨西哥'],
     '季节食': ['春养阳', '夏养心', '秋润肺', '冬进补']
 };
+// V830q: 鱼虾菜是家宴新细分类（种子数据已有tags:鱼虾菜，补上结构）
 
 function _jrRecipeCatOptions() {
     var subCats = Object.keys(_JR_RECIPE_SUBCATS);
@@ -96249,7 +96256,7 @@ function _jrSave() {
     if (!subCat) subCat = (r.sub_category || '家宴').trim();
     // V829c: sub2Category 必须合法才能入库，否则置空（文库按细分类分组时才正确展示）
     var _JR_SUBCATS = {
-        '家宴': ['凉菜','快手炒','硬菜','蒸菜','火锅','宴客汤','甜品'],
+        '家宴': ['凉菜','快手炒','硬菜','鱼虾菜','蒸菜','火锅','宴客汤','甜品'],
         '主面食': ['主食','包子','饺子','面条','饼','馒头'],
         '中式菜': ['楚菜','湘菜','川菜','云贵菜','粤菜','闽菜','江浙菜','徽菜','鲁菜','京菜','东北菜'],
         '小吃': ['华东','华南','华中','华北','西南','西北','东北'],
