@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830v-20261220-卡片去摘要行-主题词缩小对齐标题底部';
+        var APP_VER = 'V830w-20261220-食谱详情页大瘦身-7处精简';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -64733,46 +64733,34 @@ function showKnowledgeDetail(id) {
     const provText = getProvenanceText(item);
     const provHtml = provText ? `<div class="provenance-bar"><span class="pb-icon">📎</span>${escapeHtml(provText)}</div>` : '';
 
-    const badgeClass = getTypeBadgeClass(item.type);
-    const typeLabel = getTypeLabel(item.type);
-    const tagsHtml = (item.tags || []).map(t => `<span class="knowledge-card-tag">${escapeHtml(t)}</span>`).join('');
-    const sceneTagsHtml = (item.sceneTags || []).map(t => `<span class="knowledge-card-tag" style="background:#FFF7ED;color:#F97316;border-color:#FED7AA;">🏷️ ${escapeHtml(t)}</span>`).join('');
-
     let bodyHtml = provHtml;
 
-    // 图片展示逻辑
-    const hasInlineImages = (item.content || '').includes('[图片');
-    const allImages = (item.images && item.images.length > 0) ? item.images : (item.image ? [item.image] : []);
-    // V628: 兼容扫描件附件——attachments 的 dataUrl 并入详情画廊（缩略图+点击放大复用上方逻辑）
-    if (item.attachments && item.attachments.length) {
-        item.attachments.forEach(function (a) { if (a && a.dataUrl && allImages.indexOf(a.dataUrl) < 0) allImages.push(a.dataUrl); });
-    }
-
-    if (!hasInlineImages && !(item.mainCategory === 'dining-out' && allImages.length === 0)) {
-        if (allImages.length === 1) {
-            // 单张图片：显示大图
-            bodyHtml += `<div style="margin-bottom:10px;">${getKnowledgeImageHtml(item, 'large')}</div>`;
-        } else if (allImages.length > 1) {
-            // 多张图片：显示图片画廊
-            bodyHtml += `<div style="margin-bottom:10px;"><div style="display:flex;flex-wrap:wrap;gap:6px;">`;
-            allImages.forEach((img, idx) => {
-                bodyHtml += `<div style="position:relative;width:calc(50% - 3px);"><img src="${img}" style="width:100%;height:120px;object-fit:cover;border-radius:8px;" onclick="enlargeImage(this.src)" /><span style="position:absolute;top:4px;left:4px;background:rgba(0,0,0,0.6);color:#fff;font-size:11px;padding:1px 6px;border-radius:4px;">${idx + 1}/${allImages.length}</span></div>`;
-            });
-            bodyHtml += `</div></div>`;
-        } else {
-            // 无图片：显示emoji占位
-            bodyHtml += `<div style="margin-bottom:10px;">${getKnowledgeImageHtml(item, 'large')}</div>`;
+    // V830w: recipe 类型不再展示顶部图片栏，直接进入详细内容
+    var _isRecipe = item.mainCategory === 'recipe';
+    if (!_isRecipe) {
+        // 图片展示逻辑
+        const hasInlineImages = (item.content || '').includes('[图片');
+        const allImages = (item.images && item.images.length > 0) ? item.images : (item.image ? [item.image] : []);
+        if (item.attachments && item.attachments.length) {
+            item.attachments.forEach(function (a) { if (a && a.dataUrl && allImages.indexOf(a.dataUrl) < 0) allImages.push(a.dataUrl); });
+        }
+        if (!hasInlineImages && !(item.mainCategory === 'dining-out' && allImages.length === 0)) {
+            if (allImages.length === 1) {
+                bodyHtml += `<div style="margin-bottom:10px;">${getKnowledgeImageHtml(item, 'large')}</div>`;
+            } else if (allImages.length > 1) {
+                bodyHtml += `<div style="margin-bottom:10px;"><div style="display:flex;flex-wrap:wrap;gap:6px;">`;
+                allImages.forEach((img, idx) => {
+                    bodyHtml += `<div style="position:relative;width:calc(50% - 3px);"><img src="${img}" style="width:100%;height:120px;object-fit:cover;border-radius:8px;" onclick="enlargeImage(this.src)" /><span style="position:absolute;top:4px;left:4px;background:rgba(0,0,0,0.6);color:#fff;font-size:11px;padding:1px 6px;border-radius:4px;">${idx + 1}/${allImages.length}</span></div>`;
+                });
+                bodyHtml += `</div></div>`;
+            } else {
+                bodyHtml += `<div style="margin-bottom:10px;">${getKnowledgeImageHtml(item, 'large')}</div>`;
+            }
         }
     }
 
     bodyHtml += `
         <div class="knowledge-detail-card">
-            <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
-                <span class="knowledge-type-badge ${badgeClass}">${typeLabel}</span>
-                <span style="font-size:13px; color:#9CA3AF;">来源：${escapeHtml(item.source || '未知')}</span>
-                <span class="source-badge ${getBadgeType(item)}" style="position:static;">${BADGE_LABELS[getBadgeType(item)]}</span>
-                ${item.ownerName ? `<span style="font-size:12px;color:#6B7280;">创建者：${escapeHtml(item.ownerName)}</span>` : ''}
-            </div>
             <h3>详细内容</h3>
             ${renderKnowledgeContentWithImages(item.content, item)}
         </div>
@@ -64825,7 +64813,7 @@ function showKnowledgeDetail(id) {
             </div>
         `;
     }
-    if (item.occasion || item.efficacy || item.difficulty || item.cookingTime) {
+    if (!_isRecipe && (item.occasion || item.efficacy || item.difficulty || item.cookingTime)) {
         bodyHtml += `
             <div class="knowledge-detail-card">
                 <h3>📋 其他信息</h3>
@@ -64837,9 +64825,7 @@ function showKnowledgeDetail(id) {
         `;
     }
 
-    if (tagsHtml || sceneTagsHtml) {
-        bodyHtml += `<div class="knowledge-detail-tags">${tagsHtml}${sceneTagsHtml}</div>`;
-    }
+    // V830w: recipe 类型不再展示分类标签（已在列表卡片里去掉，详情也不再重复）
 
     if (item.mainCategory === 'dining-out') {
         const priceLabels = {'0-50':'0-50元','50-100':'50-100元','100-200':'100-200元','200-500':'200-500元','500+':'500元以上'};
@@ -64919,9 +64905,10 @@ function showKnowledgeDetail(id) {
         }
     }
 
-    // 规格六.2：知识条目（食材/食谱）相关食文 → 点击打开文章详情
-    var _relArts = getRelatedArticlesForKnowledge(item);
-    if (_relArts.length) {
+    // V830w: recipe 类型不再展示"相关食文"
+    if (!_isRecipe) {
+        var _relArts = getRelatedArticlesForKnowledge(item);
+        if (_relArts.length) {
         bodyHtml += `
             <div class="knowledge-detail-card">
                 <h3>📖 相关食文</h3>
@@ -64935,21 +64922,29 @@ function showKnowledgeDetail(id) {
                 </div>`).join('')}
             </div>
         `;
-    }
+        } // end if(_relArts.length)
+    } // end if(!_isRecipe)
 
-    // 修改分类入口
+    // V830w: 当前分类下拉显示主/子/细三级
     const currentMainCatLabel = (getKnowledgeCatalog().mains.find(c => c.id === item.mainCategory) || {}).label || item.mainCategory;
-    const currentSubCatLabel = item.subCategory || '未选择';
+    const currentSubCatLabel = item.subCategory || '';
+    const currentLeafLabel = item.leafCategory || item.sub2Category || '';
+    var _catPath = currentMainCatLabel;
+    if (currentSubCatLabel) _catPath += ' > ' + currentSubCatLabel;
+    if (currentLeafLabel) _catPath += ' > ' + currentLeafLabel;
     bodyHtml += `
         <div class="knowledge-detail-card" style="border:1px dashed #E5E7EB;background:#FAFAFA;">
-            <h3 style="font-size:14px;color:#6B7280;">📁 当前分类：${escapeHtml(currentMainCatLabel)} > ${escapeHtml(currentSubCatLabel)}</h3>
+            <h3 style="font-size:14px;color:#6B7280;">📁 ${escapeHtml(_catPath)}</h3>
             <p style="font-size:13px;color:#9CA3AF;margin-bottom:8px;">如分类有误，可在此修改：</p>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                 <select id="changeMainCat" onchange="onChangeDetailCategory(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
                     ${getKnowledgeCatalog().mains.map(c => `<option value="${c.id}" ${c.id === item.mainCategory ? 'selected' : ''}>${c.label}</option>`).join('')}
                 </select>
-                <select id="changeSubCat" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
+                <select id="changeSubCat" onchange="onChangeDetailSubLeaf(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
                     <option value="">请选择子分类</option>
+                </select>
+                <select id="changeLeafCat" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
+                    <option value="">请选择细分类</option>
                 </select>
                 <button onclick="saveCategoryChange(${item.id})" style="padding:4px 12px;background:#F97316;color:#fff;border:none;border-radius:6px;font-size:13px;cursor:pointer;">保存修改</button>
             </div>
@@ -64963,14 +64958,24 @@ function showKnowledgeDetail(id) {
 
     overlay.classList.add('show');
 
-    // 初始化修改分类的子分类下拉
+    // V830w: 初始化子分类 + 细分类三级下拉
     const changeMainCatEl = document.getElementById('changeMainCat');
     const changeSubCatEl = document.getElementById('changeSubCat');
+    const changeLeafCatEl = document.getElementById('changeLeafCat');
     if (changeMainCatEl && changeSubCatEl) {
         const subs = SUB_CATEGORY_MAP[item.mainCategory] || [];
         let subHtml = '<option value="">请选择子分类</option>';
         subs.forEach(s => { subHtml += `<option value="${s}" ${s === item.subCategory ? 'selected' : ''}>${s}</option>`; });
         changeSubCatEl.innerHTML = subHtml;
+    }
+    // 初始化细分类（用 _JR_RECIPE_SUBCATS 映射）
+    if (changeLeafCatEl) {
+        var _leafMap = (typeof _JR_RECIPE_SUBCATS !== 'undefined') ? _JR_RECIPE_SUBCATS : {};
+        var _leafSubs = _leafMap[item.subCategory] || [];
+        var _leafVal = item.leafCategory || item.sub2Category || '';
+        var leafHtml = '<option value="">请选择细分类</option>';
+        _leafSubs.forEach(function(l) { leafHtml += `<option value="${l}" ${l === _leafVal ? 'selected' : ''}>${l}</option>`; });
+        changeLeafCatEl.innerHTML = leafHtml;
     }
 
     // 隐藏删除确认条（如果之前显示过）
@@ -65008,21 +65013,8 @@ function showKnowledgeDetail(id) {
         });
     }
 
-    // 收藏按钮（ref 权限）
-    var canRef = can('ref', item);
-    if (favBtn) {
-        favBtn.style.display = canRef ? '' : 'none';
-        if (canRef) {
-            favBtn.textContent = item.favorited ? '❤️' : '♡';
-            favBtn.onclick = function() {
-                if (!can('ref', item)) return; // 双保险
-                item.favorited = !item.favorited;
-                this.textContent = item.favorited ? '❤️' : '♡';
-                saveDietKnowledge();
-                showToast(item.favorited ? '已收藏' : '已取消收藏');
-            };
-        }
-    }
+    // V830w: 收藏按钮已隐藏（顶部 action 栏精简）
+    if (favBtn) favBtn.style.display = 'none';
 
     // 分享按钮（share 权限：仅 admin 能 share family 条目，owner 能 share personal 条目）
     var shareBtn = document.getElementById('knowledgeDetailShareBtn');
@@ -65821,12 +65813,11 @@ function ttsStop() {
     if (bar) bar.style.display = 'none';
 }
 
-// 详情页：主分类变更时联动子分类
+// 详情页：主分类变更时联动子分类 + 细分类
 function onChangeDetailCategory(itemId) {
     const mainCat = document.getElementById('changeMainCat').value;
     const subSel = document.getElementById('changeSubCat');
     if (!subSel) return;
-    // 优先新分类树（按条目所在库分层），树中无此主分类时回退旧映射
     var _kcTree = (function() {
         try {
             var kc = getKnowledgeCategories();
@@ -65841,24 +65832,46 @@ function onChangeDetailCategory(itemId) {
     let html = '<option value="">请选择子分类</option>';
     subs.forEach(s => { html += `<option value="${s}">${s}</option>`; });
     subSel.innerHTML = html;
+    // V830w: 主分类变了，细分类也重置
+    const leafSel = document.getElementById('changeLeafCat');
+    if (leafSel) { leafSel.innerHTML = '<option value="">请选择细分类</option>'; }
+}
+// V830w: 详情页：子分类变更时联动细分类
+function onChangeDetailSubLeaf(itemId) {
+    const mainCat = document.getElementById('changeMainCat').value;
+    const subCat = document.getElementById('changeSubCat').value;
+    const leafSel = document.getElementById('changeLeafCat');
+    if (!leafSel) return;
+    var _leafMap = (typeof _JR_RECIPE_SUBCATS !== 'undefined') ? _JR_RECIPE_SUBCATS : {};
+    var _leafSubs = _leafMap[subCat] || [];
+    var html = '<option value="">请选择细分类</option>';
+    _leafSubs.forEach(function(l) { html += `<option value="${l}">${l}</option>`; });
+    leafSel.innerHTML = html;
 }
 
 // 详情页：保存分类修改
 function saveCategoryChange(itemId) {
     const item = dietKnowledge.find(k => k.id === itemId);
     if (!item) return;
-    if (!can('edit', item)) { showToast('无权修改此条目'); return; } // 硬拦截
+    if (!can('edit', item)) { showToast('无权修改此条目'); return; }
     const newMainCat = document.getElementById('changeMainCat').value;
     const newSubCat = document.getElementById('changeSubCat').value || null;
+    const newLeafCat = (document.getElementById('changeLeafCat') || {}).value || '';
     if (!newMainCat) { showToast('请选择主分类'); return; }
     // 检查是否有变化
-    if (newMainCat === item.mainCategory && newSubCat === (item.subCategory || null)) {
+    if (newMainCat === item.mainCategory && newSubCat === (item.subCategory || null) && newLeafCat === (item.leafCategory || '')) {
         showToast('分类未变化');
         return;
     }
-    // 更新分类
+    // 更新分类（V830w 也同步 leafCategory/sub2Category）
     item.mainCategory = newMainCat;
     item.subCategory = newSubCat;
+    item.leafCategory = newLeafCat || '';
+    item.sub2Category = newLeafCat || '';
+    // category 路径也同步
+    if (newMainCat) {
+        item.category = newMainCat + (newSubCat ? '/' + newSubCat : '') + (newLeafCat ? '/' + newLeafCat : '');
+    }
     // 同步type字段
     item.type = newMainCat === 'dining-out' ? 'dining-out' : (newMainCat === 'recipe' ? 'recipe' : (newMainCat === 'solar' ? 'solar' : (newMainCat === 'food-therapy' ? 'food-therapy' : (newMainCat === 'symptom' ? 'food-therapy' : (newMainCat === 'cooking' ? 'article' : 'ingredient')))));
     saveDietKnowledge();
@@ -95109,13 +95122,13 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
 <div class="knowledge-detail-overlay" id="knowledgeDetailOverlay">
   <div class="knowledge-detail-wrapper">
     <div class="knowledge-detail-topbar">
-        <button class="knowledge-detail-back" id="knowledgeDetailBack" onclick="closeKnowledgeDetail()">← 返回</button>
+        <button class="knowledge-detail-back" id="knowledgeDetailBack" onclick="closeKnowledgeDetail()" title="关闭">←</button>
         <span class="knowledge-detail-title" id="knowledgeDetailTitle">知识详情</span>
         <div class="knowledge-detail-actions">
             <button id="knowledgeDetailTtsBtn" title="朗读全文" onclick="ttsPlayFull()" style="display:none;">📢</button>
             <button id="knowledgeDetailTtsPauseBtn" title="暂停/继续" onclick="ttsTogglePause()" style="display:none;">⏸️</button>
             <button id="knowledgeDetailTtsSettingsBtn" title="朗读设置" onclick="openTtsSettings()" style="display:none;">⚙️</button>
-            <button id="knowledgeDetailFavBtn" title="收藏">♡</button>
+            <button id="knowledgeDetailFavBtn" title="收藏" style="display:none;">♡</button>
             <button id="knowledgeDetailShareBtn" title="分享">🔗</button>
             <button id="knowledgeDetailDeleteBtn" title="删除">🗑️</button>
             <button id="knowledgeDetailHideBtn" title="隐藏（对所有人下架）" onclick="_kbToggleHide()" style="display:none;">🙈</button>
