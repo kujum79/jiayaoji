@@ -52584,7 +52584,18 @@ function renderKnowledgeContentWithImages(content, item) {
     var _fangCards = renderFangCardsHtml(content);
     if (_fangCards) return _fangCards;
     const images = item.images || (item.image ? [item.image] : []);
-    let html = escapeHtml(content);
+    // V829e: recipe 类型 + sourceType=collect（集食录入库）→ content 是预格式化 HTML，直接渲染
+    // 检测 content 是否包含 HTML 标签（集食录存的是 <h3><ol><li> 等结构）
+    var _hasHtml = /<(h[1-6]|ol|ul|li|div|p|br|b|strong|em|span|table)[\s>]/i.test(content);
+    var _isRecipeCollect = item.mainCategory === 'recipe' && (item.sourceType === 'collect' || (item.source === '集食录'));
+    var html;
+    if (_hasHtml && (_isRecipeCollect || item.mainCategory === 'recipe')) {
+        // 集食录/食谱类：content 已是 HTML，直接用（不 escape）
+        html = content;
+    } else {
+        // 其他条目（食养/食材/文章）：纯文本 → escapeHtml
+        html = escapeHtml(content);
+    }
     // 替换 [图片N] 标记为实际图片（可点击放大）
     html = html.replace(/\[图片(\d+)\]/g, function(match, num) {
         const idx = parseInt(num) - 1;
