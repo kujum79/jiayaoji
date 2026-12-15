@@ -67980,68 +67980,80 @@ function saveNewKnowledge() {
     }
 }
 
-// V830: 加入今明三餐 —— 简化弹窗：今天/明天各有早午晚3个大按钮，一键加入
+// V830e: 加入今明三餐 —— 简化弹窗，全 try-catch 保护防黑屏
 function addToPlanFromKnowledge(id) {
-    alert('DEBUG: addToPlanFromKnowledge called, id=' + id);  // ← 诊断：函数有没有被调用
-    if (!requireLogin('加入今明三餐')) return;
-    var srcItem = dietKnowledge.find(function(k) { return k.id === id; });
-    if (!srcItem) return;
-    // V830c: 能 view 就能引用到自己餐单 —— 去掉 can('ref') 拦截
-    if (!can('view', srcItem)) { showToast('无权查看此条目'); return; }
-    recordUsage(id, 'clone');
+    try {
+        if (!requireLogin('加入今明三餐')) return;
+        var srcItem = dietKnowledge.find(function(k) { return k.id === id; });
+        if (!srcItem) { showToast('条目找不到'); return; }
+        if (!can('view', srcItem)) { showToast('无权查看此条目'); return; }
+        recordUsage(id, 'clone');
 
-    var isDiningOut = srcItem.mainCategory === 'dining-out' || srcItem.type === 'dining-out';
-    var dishName = cleanDishName(srcItem.title);
-    var now = new Date();
-    var todayKey = dateToKey(now);
-    var tmr = new Date(now.getTime() + 86400000);
-    var tmrKey = dateToKey(tmr);
-    var weekdayNames = ['周日','周一','周二','周三','周四','周五','周六'];
-    var todayLabel = '今天 · ' + weekdayNames[now.getDay()];
-    var tmrLabel = '明天 · ' + weekdayNames[tmr.getDay()];
+        var dishName = srcItem.title || '未命名';
+        // 兼容 cleanDishName 不存在的情况
+        if (typeof cleanDishName === 'function') {
+            try { dishName = cleanDishName(dishName); } catch(e) {}
+        }
 
-    // 关闭详情页
-    closeKnowledgeDetail();
+        var now = new Date();
+        var pad2 = function(n) { return n < 10 ? '0' + n : '' + n; };
+        var todayKey = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
+        var tmr = new Date(now.getTime() + 86400000);
+        var tmrKey = tmr.getFullYear() + '-' + pad2(tmr.getMonth() + 1) + '-' + pad2(tmr.getDate());
+        var weekdayNames = ['周日','周一','周二','周三','周四','周五','周六'];
+        var todayLabel = '今天 · ' + weekdayNames[now.getDay()];
+        var tmrLabel = '明天 · ' + weekdayNames[tmr.getDay()];
 
-    // 餐次按钮：emoji + 短名，28px 高大按钮
-    var mealBtns = function(dateKey) {
-        return [
-            { k: 'breakfast', icon: '🌅', label: '早餐' },
-            { k: 'lunch',     icon: '☀️', label: '午餐' },
-            { k: 'dinner',    icon: '🌙', label: '晚餐' }
-        ].map(function(m) {
-            return '<button onclick="_jrQuickAddPlan(' + id + ',\'' + dateKey + '\',\'' + m.k + '\')" '
-                 + 'style="flex:1;padding:12px 0;border:1px solid #FED7AA;background:#FFF7ED;color:#C2410C;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">'
-                 + '<span style="font-size:18px;">' + m.icon + '</span>' + m.label + '</button>';
-        }).join('');
-    };
+        // 强制关闭旧弹窗（防叠加）
+        var old = document.getElementById('addToPlanOverlay');
+        if (old) old.remove();
 
-    var overlay = document.createElement('div');
-    overlay.id = 'addToPlanOverlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:100001;background:rgba(31,41,55,0.5);display:flex;align-items:center;justify-content:center;padding:20px;';
-    overlay.addEventListener('click', function(e) { if (e.target === this) overlay.remove(); });
+        var mealBtnsHtml = function(dateKey) {
+            var meals = [
+                { k: 'breakfast', icon: '🌅', label: '早餐' },
+                { k: 'lunch',     icon: '☀️', label: '午餐' },
+                { k: 'dinner',    icon: '🌙', label: '晚餐' }
+            ];
+            var arr = [];
+            for (var i = 0; i < meals.length; i++) {
+                var m = meals[i];
+                arr.push('<button onclick="_jrQuickAddPlan(' + id + ',\'' + dateKey + '\',\'' + m.k + '\')" '
+                    + 'style="flex:1;padding:12px 0;border:1px solid #FED7AA;background:#FFF7ED;color:#C2410C;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;">'
+                    + '<span style="font-size:18px;">' + m.icon + '</span>' + m.label + '</button>');
+            }
+            return arr.join('');
+        };
 
-    overlay.innerHTML =
-        '<div style="background:white;border-radius:16px;width:360px;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,0.2);overflow:hidden;">'
-        + '  <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #F3F4F6;">'
-        + '    <div style="font-size:16px;font-weight:700;color:#374151;">🍳 加入今明三餐</div>'
-        + '    <button onclick="document.getElementById(\'addToPlanOverlay\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#9CA3AF;padding:0 4px;">✕</button>'
-        + '  </div>'
-        + '  <div style="padding:14px 16px;">'
-        + '    <div style="margin-bottom:12px;padding:10px;background:#FFF7ED;border-radius:8px;">'
-        + '      <div style="font-size:14px;font-weight:600;color:#374151;">📚 ' + escapeHtml(dishName) + '</div>'
-        + (isDiningOut ? '<div style="font-size:12px;color:#D97706;margin-top:4px;">🍽️ 外就餐</div>' : '')
-        + '    </div>'
-        + '    <div style="font-size:13px;font-weight:600;color:#9CA3AF;margin:8px 0 6px;">' + todayLabel + '</div>'
-        + '    <div style="display:flex;gap:8px;margin-bottom:12px;">' + mealBtns(todayKey) + '</div>'
-        + '    <div style="font-size:13px;font-weight:600;color:#9CA3AF;margin:8px 0 6px;">' + tmrLabel + '</div>'
-        + '    <div style="display:flex;gap:8px;">' + mealBtns(tmrKey) + '</div>'
-        + '  </div>'
-        + '  <div style="padding:10px 16px;border-top:1px solid #F3F4F6;text-align:center;">'
-        + '    <button onclick="document.getElementById(\'addToPlanOverlay\').remove()" style="padding:8px 24px;background:#F3F4F6;color:#6B7280;border:none;border-radius:8px;font-size:14px;cursor:pointer;">取消</button>'
-        + '  </div>'
-        + '</div>';
-    document.body.appendChild(overlay);
+        var overlay = document.createElement('div');
+        overlay.id = 'addToPlanOverlay';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:100001;background:rgba(31,41,55,0.5);display:flex;align-items:center;justify-content:center;padding:20px;';
+        overlay.onclick = function(e) { if (e.target === this) { var o = document.getElementById('addToPlanOverlay'); if (o) o.remove(); } };
+
+        overlay.innerHTML =
+            '<div style="background:white;border-radius:16px;width:360px;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,0.2);overflow:hidden;">'
+            + '  <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #F3F4F6;">'
+            + '    <div style="font-size:16px;font-weight:700;color:#374151;">🍳 加入今明三餐</div>'
+            + '    <button onclick="document.getElementById(\'addToPlanOverlay\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#9CA3AF;padding:0 4px;">✕</button>'
+            + '  </div>'
+            + '  <div style="padding:14px 16px;">'
+            + '    <div style="margin-bottom:12px;padding:10px;background:#FFF7ED;border-radius:8px;">'
+            + '      <div style="font-size:14px;font-weight:600;color:#374151;">📚 ' + escapeHtml(dishName) + '</div>'
+            + '    </div>'
+            + '    <div style="font-size:13px;font-weight:600;color:#9CA3AF;margin:8px 0 6px;">' + todayLabel + '</div>'
+            + '    <div style="display:flex;gap:8px;margin-bottom:12px;">' + mealBtnsHtml(todayKey) + '</div>'
+            + '    <div style="font-size:13px;font-weight:600;color:#9CA3AF;margin:8px 0 6px;">' + tmrLabel + '</div>'
+            + '    <div style="display:flex;gap:8px;">' + mealBtnsHtml(tmrKey) + '</div>'
+            + '  </div>'
+            + '  <div style="padding:10px 16px;border-top:1px solid #F3F4F6;text-align:center;">'
+            + '    <button onclick="document.getElementById(\'addToPlanOverlay\').remove()" style="padding:8px 24px;background:#F3F4F6;color:#6B7280;border:none;border-radius:8px;font-size:14px;cursor:pointer;">取消</button>'
+            + '  </div>'
+            + '</div>';
+
+        document.body.appendChild(overlay);
+    } catch(e) {
+        console.error('addToPlanFromKnowledge error:', e);
+        showToast('出错了：' + (e && e.message ? e.message : String(e)));
+    }
 }
 
 // V830: 一键加入某餐 —— 简化版写入逻辑（复用旧 confirmAddToPlan 的核心）
