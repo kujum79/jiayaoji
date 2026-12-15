@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830c1-20261220-修TTS冒泡-含button/select的容器一律跳过朗读绑定'
+        var APP_VER = 'V830d-20261220-列表条目右侧加✎编辑图标-公共文库隐藏-点击stopPropagation'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -54755,14 +54755,20 @@ function handleSubCategoryClick(catId, sub) {
     if (matched.length > 0) {
         matched.forEach(item => {
             const summary = fangSummaryText(item.content, 60) || ((item.content || '').substring(0, 60) + ((item.content || '').length > 60 ? '...' : ''));
-            // V625: 文库管理态下文章行内 ✏️ 编辑走 can('edit') 短路，复用「编辑公共条目」弹窗
-            const _rowEditBtn = (_kbInAdminMgrView() && can('edit', item))
-                ? '<div style="text-align:right;margin-top:5px;"><button type="button" onclick="event.stopPropagation();openSuperAdminItemEditor(\'' + item.id + '\')" style="border:1px solid #FDBA74;background:#FFF3E2;color:#9A3412;font-size:11px;font-weight:600;border-radius:999px;padding:3px 10px;cursor:pointer;">✏️ 编辑</button></div>'
-                : '';
-            html += `<div class="cat-search-item" onclick="showKnowledgeDetail(${item.id})">
-                <div class="cat-search-item-title">${escapeHtml(item.title)}</div>
-                <div class="cat-search-item-summary">${escapeHtml(summary)}</div>
-                ${_rowEditBtn}
+            // V830d: 列表条目右侧 ✎ 编辑图标 —— 公共文库隐藏；家庭库按 can('edit') 显示
+            var _isItemPublic = (!item.layer || item.layer === 'public');
+            var _itemEditIcons = '';
+            if (!_isItemPublic && can('edit', item)) {
+                _itemEditIcons = `<div class="cat-item-actions" style="flex-shrink:0;">
+                    <button type="button" onclick="event.stopPropagation();editKnowledgeItem(${item.id})" title="编辑" style="padding:4px 6px;border:1px solid #FED7AA;border-radius:6px;background:#FFF7ED;color:#C2410C;font-size:13px;cursor:pointer;line-height:1;">✎</button>
+                </div>`;
+            }
+            html += `<div class="cat-search-item" onclick="showKnowledgeDetail(${item.id})" style="display:flex;gap:6px;align-items:center;">
+                <div style="flex:1;min-width:0;">
+                    <div class="cat-search-item-title">${escapeHtml(item.title)}</div>
+                    <div class="cat-search-item-summary">${escapeHtml(summary)}</div>
+                </div>
+                ${_itemEditIcons}
             </div>`;
         });
     } else {
@@ -55003,14 +55009,20 @@ function handleCatTagClick(catId, sub, leaf) {
     if (matched.length > 0) {
         matched.forEach(item => {
             const summary = fangSummaryText(item.content, 60) || ((item.content || '').substring(0, 60) + ((item.content || '').length > 60 ? '...' : ''));
-            // V625: 文库管理态下文章行内 ✏️ 编辑走 can('edit') 短路，复用「编辑公共条目」弹窗
-            const _rowEditBtn = (_kbInAdminMgrView() && can('edit', item))
-                ? '<div style="text-align:right;margin-top:5px;"><button type="button" onclick="event.stopPropagation();openSuperAdminItemEditor(\'' + item.id + '\')" style="border:1px solid #FDBA74;background:#FFF3E2;color:#9A3412;font-size:11px;font-weight:600;border-radius:999px;padding:3px 10px;cursor:pointer;">✏️ 编辑</button></div>'
-                : '';
-            html += `<div class="cat-search-item" onclick="showKnowledgeDetail(${item.id})">
-                <div class="cat-search-item-title">${escapeHtml(item.title)}</div>
-                <div class="cat-search-item-summary">${escapeHtml(summary)}</div>
-                ${_rowEditBtn}
+            // V830d: 列表条目右侧 ✎ 编辑图标 —— 公共文库隐藏；家庭库按 can('edit') 显示
+            var _isItemPublic = (!item.layer || item.layer === 'public');
+            var _itemEditIcons = '';
+            if (!_isItemPublic && can('edit', item)) {
+                _itemEditIcons = `<div class="cat-item-actions" style="flex-shrink:0;">
+                    <button type="button" onclick="event.stopPropagation();editKnowledgeItem(${item.id})" title="编辑" style="padding:4px 6px;border:1px solid #FED7AA;border-radius:6px;background:#FFF7ED;color:#C2410C;font-size:13px;cursor:pointer;line-height:1;">✎</button>
+                </div>`;
+            }
+            html += `<div class="cat-search-item" onclick="showKnowledgeDetail(${item.id})" style="display:flex;gap:6px;align-items:center;">
+                <div style="flex:1;min-width:0;">
+                    <div class="cat-search-item-title">${escapeHtml(item.title)}</div>
+                    <div class="cat-search-item-summary">${escapeHtml(summary)}</div>
+                </div>
+                ${_itemEditIcons}
             </div>`;
         });
     } else {
