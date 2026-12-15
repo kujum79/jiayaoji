@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830n-20261220-集食录公共/家庭分流UI';
+        var APP_VER = 'V830p-20261220-集食录leafCategory补全-细分类分组修复';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -18122,6 +18122,33 @@ __runAfterSync(function() {
         }
         localStorage.setItem('__v703_shiyang_migrated', '1');
     } catch(e) { console.warn('__migrateShiyangArticles error:', e); }
+});
+// V830p: 集食录旧数据补 leafCategory（_jrSave 存了 sub2Category 但漏了 leafCategory，文库分组靠 leafCategory）
+__runAfterSync(function() {
+    try {
+        if (localStorage.getItem('__v830p_leafcategory_migrated')) return;
+        var dk = JSON.parse(lsGet('dietKnowledge') || '[]');
+        var fixed = 0;
+        dk.forEach(function(k) {
+            if (!k || typeof k !== 'object') return;
+            if (k.mainCategory !== 'recipe') return;
+            var sub2 = (k.sub2Category || '').trim();
+            var leaf = (k.leafCategory || '').trim();
+            // 有 sub2Category 但没 leafCategory → 补上
+            if (sub2 && !leaf) { k.leafCategory = sub2; fixed++; }
+            // tags 里没 sub2Category → 补上
+            if (sub2) {
+                if (!k.tags) k.tags = [];
+                if (k.tags.indexOf(sub2) < 0) { k.tags.push(sub2); fixed++; }
+            }
+        });
+        if (fixed > 0) {
+            lsSet('dietKnowledge', JSON.stringify(dk));
+            dietKnowledge = dk;
+            console.log('[V830p] 集食录补 leafCategory/tags：' + fixed + ' 个字段已修正');
+        }
+        localStorage.setItem('__v830p_leafcategory_migrated', '1');
+    } catch(e) { console.warn('__v830p_leafcategory_migrated error:', e); }
 });
 
 // 迁移：给已有 dietKnowledge 条目补 nutrition/suitableFor（必须在 dietKnowledge 初始化后执行）
@@ -96273,9 +96300,10 @@ function _jrSave() {
         mainCategory: 'recipe',
         subCategory: subCat,
         sub2Category: sub2Cat,
+        leafCategory: sub2Cat || '',
         content: content,
         rawRecipe: JSON.stringify(r),
-        tags: [subCat, r.style_tag].filter(Boolean),
+        tags: [subCat, sub2Cat, r.style_tag].filter(Boolean),
         timeMin: r.time_minutes || 0,
         servings: r.servings || '',
         difficulty: r.difficulty || '简单',
