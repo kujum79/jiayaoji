@@ -64953,19 +64953,14 @@ function showKnowledgeDetail(id) {
         };
     }
 
-    // 加入食计按钮（ref 权限）
+    // 加入今明三餐按钮：V830c 不做 can('ref') 隐藏 —— 能 view 就能引用到自己餐单（个人行为不影响原条目）
     const planBtn = document.getElementById('knowledgePlanBtn');
     if (planBtn) {
-        if (can('ref', item)) {
-            planBtn.style.display = '';
-            planBtn.setAttribute('data-id', item.id);
-            planBtn.onclick = function() {
-                if (!can('ref', item)) return;
-                addToPlanFromKnowledge(parseInt(this.dataset.id));
-            };
-        } else {
-            planBtn.style.display = 'none';
-        }
+        planBtn.style.display = '';
+        planBtn.setAttribute('data-id', item.id);
+        planBtn.onclick = function() {
+            addToPlanFromKnowledge(parseInt(this.dataset.id));
+        };
     }
     // V625: 编辑按钮走 can('edit')——外就餐走餐厅编辑；公共条目（超管短路）复用「编辑公共条目」弹窗
     const editBtn = document.getElementById('knowledgeEditBtn');
@@ -67990,7 +67985,8 @@ function addToPlanFromKnowledge(id) {
     if (!requireLogin('加入今明三餐')) return;
     var srcItem = dietKnowledge.find(function(k) { return k.id === id; });
     if (!srcItem) return;
-    if (!can('ref', srcItem)) { showToast('无权引用此条目'); return; }
+    // V830c: 能 view 就能引用到自己餐单 —— 去掉 can('ref') 拦截
+    if (!can('view', srcItem)) { showToast('无权查看此条目'); return; }
     recordUsage(id, 'clone');
 
     var isDiningOut = srcItem.mainCategory === 'dining-out' || srcItem.type === 'dining-out';
