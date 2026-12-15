@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830b5-20261220-公共食文详情页编辑删除也隐藏-补齐第二条详情路径'
+        var APP_VER = 'V830b6-20261220-老数据无layer字段默认视为public-公共食文编辑删除彻底隐藏'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -54315,8 +54315,8 @@ function showArticleDetail(id) {
     var paras = (a.content || '').split(/\n\n+/).filter(function(p) { return p.trim(); });
     var favs = getArticleFavs();
     var isFav = favs.indexOf(String(a.id)) >= 0;
-    // V830b5: 公共食文一律隐藏编辑/删除（不管谁看），家庭食文才按 canEditFoodArticle 控制
-    var _isArticlePublic = (a.layer === 'public');
+    // V830b5-fix: 公共食文一律隐藏编辑/删除（不管谁看）；老数据无layer字段 → 一律视为public
+    var _isArticlePublic = (!a.layer || a.layer === 'public');
     var _showArticleEditDel = !_isArticlePublic && canEditFoodArticle(a);
     var catPath = [a.subCategoryId, a.leafCategoryId].filter(Boolean).map(escapeHtml).join(' / ');
     var relatedRecipes = getRelatedRecipesForArticle(a);
@@ -59446,10 +59446,10 @@ function saveFoodArticles(list) { try { lsSet('foodArticles', JSON.stringify(lis
 function getVisibleFoodArticles() {
     return getFoodArticles().filter(a => a.layer !== 'family' || (familyData && familyData.length));
 }
-// 权限：公共食文仅超管可编辑；家庭食文成员可编辑
+// V830b5-fix: 无layer字段的老食文一律视为public → 不可编辑；家庭食文成员可编辑
 function canEditFoodArticle(a) {
     if (!a) return false;
-    if (a.layer === 'public') return !!(isSuperAdmin && isSuperAdmin());
+    if (!a.layer || a.layer === 'public') return false;
     return true;
 }
 function getArticleFavs() {
