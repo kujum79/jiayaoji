@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830b4-20261220-公共文库编辑删除按钮一律隐藏-超管也不例外'
+        var APP_VER = 'V830b5-20261220-公共食文详情页编辑删除也隐藏-补齐第二条详情路径'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -54315,7 +54315,9 @@ function showArticleDetail(id) {
     var paras = (a.content || '').split(/\n\n+/).filter(function(p) { return p.trim(); });
     var favs = getArticleFavs();
     var isFav = favs.indexOf(String(a.id)) >= 0;
-    var canEdit = canEditFoodArticle(a);
+    // V830b5: 公共食文一律隐藏编辑/删除（不管谁看），家庭食文才按 canEditFoodArticle 控制
+    var _isArticlePublic = (a.layer === 'public');
+    var _showArticleEditDel = !_isArticlePublic && canEditFoodArticle(a);
     var catPath = [a.subCategoryId, a.leafCategoryId].filter(Boolean).map(escapeHtml).join(' / ');
     var relatedRecipes = getRelatedRecipesForArticle(a);
     var relatedArts = getVisibleFoodArticles().filter(function(x) { return String(x.id) !== String(a.id) && x.subCategoryId === a.subCategoryId; }).slice(0, 3);
@@ -54402,7 +54404,7 @@ function showArticleDetail(id) {
                 ${(a.tags && a.tags.length) ? `<div style="margin-top:4px;">${a.tags.map(t => `<span style="display:inline-block;padding:1px 8px;background:#FFF7ED;color:#C2410C;border:1px solid #FED7AA;border-radius:8px;margin:2px 4px 2px 0;">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
                 ${relatedRecipes.length ? `<div style="margin-top:8px;"><b style="color:#6B7280;">🍳 相关食谱：</b>${relatedRecipes.map(k => `<span onclick="closeArticleDetail();showKnowledgeDetail(${k.id})" style="display:inline-block;padding:2px 8px;background:#EFF6FF;color:#2563EB;border:1px solid #BFDBFE;border-radius:8px;margin:2px 4px 2px 0;cursor:pointer;">${escapeHtml(k.title)}</span>`).join('')}</div>` : ''}
                 ${relatedArts.length ? `<div style="margin-top:6px;"><b style="color:#6B7280;">📖 相关文章：</b>${relatedArts.map(x => `<span onclick="showArticleDetail('${escapeHtml(String(x.id))}')" style="display:inline-block;padding:2px 8px;background:#FFF7ED;color:#C2410C;border:1px solid #FED7AA;border-radius:8px;margin:2px 4px 2px 0;cursor:pointer;">${escapeHtml(x.title)}</span>`).join('')}</div>` : ''}
-                ${canEdit ? `<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;">
+                ${_showArticleEditDel ? `<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;">
                     <button onclick="showAddArticleModal('${escapeHtml(String(a.id))}')" style="padding:5px 14px;border:1px solid #FED7AA;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:12px;cursor:pointer;">✎ 编辑</button>
                     <button onclick="deleteFoodArticle('${escapeHtml(String(a.id))}')" style="padding:5px 14px;border:1px solid #FECACA;border-radius:8px;background:#FEF2F2;color:#DC2626;font-size:12px;cursor:pointer;">🗑️ 删除</button>
                 </div>` : ''}
