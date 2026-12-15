@@ -38095,24 +38095,41 @@ function _qpRenderPlans(plans) {
             + '</div>';
     }).join('');
 
-    // V830i: 追加用户手动加入的菜（来自 mealPlans localStorage）
+    // V830k: 追加用户手动加入的菜（来自 mealPlans localStorage）
+    // 遍历所有 dateKey，优先当前 _qpDateKey，其他日期的 user-added 菜也兜底显示
     var userAddedHtml = '';
     try {
         var _mp = JSON.parse(lsGet('mealPlans') || '{}');
-        var _mpDay = _mp[_qpDateKey] || {};
-        var _mpMealList = Array.isArray(_mpDay[_qpState.meal]) ? _mpDay[_qpState.meal] : [];
+        var _qpState = (typeof _qpState !== 'undefined') ? _qpState : { meal: 'lunch', tab: 'today' };
+        var _qpDK = _qpGetDateKey();
+        var _mpMealList = [];
+        // 1. 先找当前日期的
+        if (_mp[_qpDK] && Array.isArray(_mp[_qpDK][_qpState.meal])) {
+            _mpMealList = _mp[_qpDK][_qpState.meal];
+        }
+        // 2. 兜底：遍历所有日期找（防写入时日期 key 和读取时不一致）
+        if (!_mpMealList.length) {
+            var _all = [];
+            Object.keys(_mp).forEach(function(dk) {
+                var day = _mp[dk];
+                if (day && Array.isArray(day[_qpState.meal])) {
+                    day[_qpState.meal].forEach(function(x) { _all.push(x); });
+                }
+            });
+            if (_all.length) _mpMealList = _all;
+        }
         if (_mpMealList.length) {
             // 收集 AI 方案已有的菜名（用于去重）
             var _aiDishNames = {};
             plans.forEach(function(p) { (p.dishes || []).forEach(function(d) { _aiDishNames[String(d.name || '').trim()] = true; }); });
             var _userDishes = _mpMealList.filter(function(md) {
                 var nm = String(md.name || '').trim();
-                return nm && !_aiDishNames[nm];  // 只保留 AI 方案里没有的
+                return nm && !_aiDishNames[nm];
             });
             if (_userDishes.length) {
                 var _userChips = _userDishes.map(function(md) {
-                    return '<label class="qp-tip-hover" style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;cursor:pointer;margin:0 6px 0 0;font-size:12px;" data-tip="手动加入">'
-                         + '<input type="checkbox" class="qp-dish-cb user-added" value="' + escapeHtml(md.name) + '" style="width:12px;height:12px;accent-color:#10B981;">'
+                    return '<label style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;cursor:pointer;margin:0 6px 0 0;font-size:12px;" title="手动加入">'
+                         + '<input type="checkbox" class="qp-dish-cb user-added" checked value="' + escapeHtml(md.name) + '" style="width:12px;height:12px;accent-color:#10B981;">'
                          + '<span style="color:#059669;font-weight:600;">' + escapeHtml(md.name) + '</span>'
                          + '</label>';
                 }).join('');
