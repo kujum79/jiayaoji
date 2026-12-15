@@ -5,7 +5,7 @@
  *   - manifest.json: Network First（图标/配置更新必须生效）
  *   - 图片/JS/CSS/字体: Cache First（静态资源，加 ?v=3 版本号绕过缓存）
  */
-const CACHE_NAME = 'jiayaoji-v240';
+const CACHE_NAME = 'jiayaoji-v241';
 const ASSETS = [
     '/',
     '/app',
@@ -60,16 +60,14 @@ self.addEventListener('fetch', (e) => {
         return;
     }
 
-    // HTML: Network First（保证用户每次拿到最新 HTML）
+    // V830aa-fix: HTML 强制 bypass 所有缓存（含 HTTP 缓存 + SW 缓存），总是 fetch 最新
     if (req.headers.get('accept')?.includes('text/html')) {
         e.respondWith(
-            fetch(req, { cache: 'no-cache' }).then((res) => {
-                if (res.ok) {
-                    const clone = res.clone();
-                    caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
-                }
+            fetch(req, { cache: 'reload', noStore: true, credentials: 'include' }).then((res) => {
+                // 不写入缓存——HTML 必须每次最新
                 return res;
             }).catch(() => {
+                // 万一线断，返回缓存的（仅当缓存里有）
                 return caches.match(req).then((r) => r || caches.match('/app'));
             })
         );

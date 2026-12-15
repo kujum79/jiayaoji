@@ -31,7 +31,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830aa-20261220-head最早定义__runAfterSync挂window'
+        var APP_VER = 'V830ab-20261220-立即同步跳转-window.stop()'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -92,24 +92,18 @@
         }
         try {
             if (localStorage.getItem('_appVer') !== APP_VER && sessionStorage.getItem('_reloadVer') !== APP_VER) {
-                // V740d5k: 版本切换时先记 sessionStorage（防止死循环），但 localStorage._appVer
-                //   等 reload 成功后再写——因为微信 webview 经常无视 location.reload(true)
-                //   导致"已经存了版本号但没真刷新"，以后永远不会再尝试
                 sessionStorage.setItem('_reloadVer', APP_VER);
-                // V138: 升级时清除旧版自定义使用说明，让新版 MANUAL_SECTIONS 生效
                 localStorage.removeItem('usageGuideCustom');
-                // V740d3: 升级时清除旧版视频卡隐藏标记——极简模式下视频滚到底显示，不应该被旧的关闭按钮记忆隐藏
                 localStorage.removeItem('homeVideoCardHidden');
-                // V740d5: 升级时清除旧版天气缓存——新 key 带 city 后缀，旧 key 不需要了
                 Object.keys(localStorage).filter(k => k.startsWith('weatherCache_simple')).forEach(k => localStorage.removeItem(k));
-                // —— 强力刷新：URL 跳转 + 时间戳参数 ——
-                //   比 location.reload(true) 更可靠（微信 webview / iOS WKWebView 经常无视 reload(true)）
-                //   URL 里带随机时间戳 = 浏览器一定请求服务器（因为 URL 变了，不在缓存里）
+                // V830aa-fix: 立即同步跳转 + 停止后续解析（防止大 script 块继续执行旧版本代码）
+                try { window.stop(); } catch(e) {}
                 var _p = window.location.pathname;
                 var _q = '_v=' + encodeURIComponent(APP_VER) + '&_t=' + Date.now();
                 var _sep = _p.includes('?') ? '&' : '?';
-                // 延迟 20ms 让上面的 localStorage.removeItem 等操作落盘
-                setTimeout(function () { window.location.replace(_p + _sep + _q); }, 20);
+                sessionStorage.setItem('_reloadVer', APP_VER);
+                window.location.replace(_p + _sep + _q);
+                return;
             } else if (localStorage.getItem('_appVer') !== APP_VER) {
                 // 同 session 内已用 sessionStorage 防死循环跳过了 reload，但版本号要记下来
                 localStorage.setItem('_appVer', APP_VER);
