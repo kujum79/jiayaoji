@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830b7-20261220-公共食文详情页收藏按钮也隐藏'
+        var APP_VER = 'V830b8-20261220-三个下拉同一行-删光保存编辑上传按钮-改细分类自动保存'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65005,39 +65005,23 @@ function showKnowledgeDetail(id) {
     var _catPath = currentMainCatLabel;
     if (currentSubCatLabel) _catPath += ' > ' + currentSubCatLabel;
     if (currentLeafLabel) _catPath += ' > ' + currentLeafLabel;
-    // V830b3: 公共文库 —— 隐藏整个分类修改板块（路径+三级下拉+保存修改+编辑入口），仅家庭文库/共享池/私密层显示
+    // V830b8: 公共文库隐藏整个板块；家庭库简化为三个下拉同一行 + 删掉所有按钮（保存/编辑/上传/修改标题）
     var _isPublicLayer = (item.layer === 'public');
     if (!_isPublicLayer) {
-        // 编辑入口：严格按 can('edit') 控制 —— 家庭库仅 creator/admin 显示
-        var _canEdit = can('edit', item);
-        var _editActionsHtml = '';
-        if (_canEdit) {
-            _editActionsHtml = `
-                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed #E5E7EB;">
-                    <span style="font-size:12px;color:#9CA3AF;">✏️ 编辑操作：</span>
-                    <button onclick="editKnowledgeItem(${item.id})" style="padding:4px 10px;background:#3B82F6;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 编辑内容</button>
-                    <button onclick="uploadKnowledgeImages(${item.id})" style="padding:4px 10px;background:#10B981;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">📷 上传图片</button>
-                    <button onclick="editKnowledgeTitle(${item.id})" style="padding:4px 10px;background:#6B7280;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 修改标题</button>
-                </div>
-            `;
-        }
         bodyHtml += `
             <div class="knowledge-detail-card" style="border:1px dashed #E5E7EB;background:#FAFAFA;">
-                <h3 style="font-size:14px;color:#6B7280;">📁 ${escapeHtml(_catPath)}</h3>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+                <h3 style="font-size:14px;color:#6B7280;margin-bottom:8px;">📁 ${escapeHtml(_catPath)}</h3>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                     <select id="changeMainCat" onchange="onChangeDetailCategory(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
                         ${getKnowledgeCatalog().mains.map(c => `<option value="${c.id}" ${c.id === item.mainCategory ? 'selected' : ''}>${c.label}</option>`).join('')}
                     </select>
                     <select id="changeSubCat" onchange="onChangeDetailSubLeaf(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
                         <option value="">请选择子分类</option>
                     </select>
-                    <select id="changeLeafCat" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
+                    <select id="changeLeafCat" onchange="saveCategoryChange(${item.id})" style="padding:4px 8px;border:1px solid #E5E7EB;border-radius:6px;font-size:13px;background:#fff;">
                         <option value="">请选择细分类</option>
                     </select>
-                    <div style="flex:1;"></div>
-                    <button onclick="saveCategoryChange(${item.id})" style="padding:4px 12px;background:#F97316;color:#fff;border:none;border-radius:6px;font-size:13px;cursor:pointer;">保存修改</button>
                 </div>
-                ${_editActionsHtml}
             </div>
         `;
     }
