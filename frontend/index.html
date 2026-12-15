@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830b1-20261220-按钮常驻修复-保存修改编辑入口始终显示'
+        var APP_VER = 'V830b2-20261220-权限分层修正-公共文库非超管隐藏编辑入口'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65003,16 +65003,19 @@ function showKnowledgeDetail(id) {
     var _catPath = currentMainCatLabel;
     if (currentSubCatLabel) _catPath += ' > ' + currentSubCatLabel;
     if (currentLeafLabel) _catPath += ' > ' + currentLeafLabel;
-    // V830b1: 家庭库编辑入口 —— 始终显示，权限在 handler 内拦截（UI 不让用户猜按钮藏哪）
+    // 编辑入口：严格按 can('edit') 控制 —— 公共文库非超管隐藏，家庭库仅 creator/admin 显示
     var _canEdit = can('edit', item);
-    var _editActionsHtml = `
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed #E5E7EB;">
-            <span style="font-size:12px;color:#9CA3AF;">✏️ 编辑操作：</span>
-            <button onclick="editKnowledgeItem(${item.id})" style="padding:4px 10px;background:#3B82F6;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 编辑内容</button>
-            <button onclick="uploadKnowledgeImages(${item.id})" style="padding:4px 10px;background:#10B981;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">📷 上传图片</button>
-            <button onclick="editKnowledgeTitle(${item.id})" style="padding:4px 10px;background:#6B7280;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 修改标题</button>
-        </div>
-    `;
+    var _editActionsHtml = '';
+    if (_canEdit) {
+        _editActionsHtml = `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed #E5E7EB;">
+                <span style="font-size:12px;color:#9CA3AF;">✏️ 编辑操作：</span>
+                <button onclick="editKnowledgeItem(${item.id})" style="padding:4px 10px;background:#3B82F6;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 编辑内容</button>
+                <button onclick="uploadKnowledgeImages(${item.id})" style="padding:4px 10px;background:#10B981;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">📷 上传图片</button>
+                <button onclick="editKnowledgeTitle(${item.id})" style="padding:4px 10px;background:#6B7280;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">✏️ 修改标题</button>
+            </div>
+        `;
+    }
     bodyHtml += `
         <div class="knowledge-detail-card" style="border:1px dashed #E5E7EB;background:#FAFAFA;">
             <h3 style="font-size:14px;color:#6B7280;">📁 ${escapeHtml(_catPath)}</h3>
@@ -65166,29 +65169,31 @@ function showKnowledgeDetail(id) {
             addToPlanFromKnowledge(parseInt(this.dataset.id));
         };
     }
-    // V830b1: 编辑按钮 —— 始终显示，权限在 handler 内拦截
+    // 顶部编辑按钮：严格按 can('edit') 控制 —— 公共文库非超管隐藏，家庭库仅 creator/admin 显示
     const editBtn = document.getElementById('knowledgeEditBtn');
     if (editBtn) {
-        editBtn.style.display = '';
-        editBtn.title = can('edit', item) ? '编辑此条目' : '无权编辑';
+        var canEdit = can('edit', item);
+        editBtn.style.display = canEdit ? 'block' : 'none';
         editBtn.onclick = function () {
             if (!can('edit', item)) { showToast('无权编辑此条目'); return; }
             var _isDiningItem = (item.mainCategory === 'dining-out' || item.type === 'dining-out');
             if (_isDiningItem) { editRestaurantFromDetail(item.id); return; }
             var _isPublicItem = _kbTreatAsPublic(item);
             if (_isPublicItem) { openSuperAdminItemEditor(item.id); return; }
-            // V830b1: 家庭库条目走 editKnowledgeItem（弹窗编辑 content）
+            // 家庭库条目走 editKnowledgeItem（弹窗编辑 content）
             editKnowledgeItem(item.id);
         };
     }
-    // V830b1: "保存修改"分类按钮 —— 始终显示，权限在 handler 内拦截
+    // "保存修改"分类按钮：严格按 can('edit') 控制 —— 公共文库非超管隐藏，家庭库仅 creator/admin 显示
     var saveCatBtn = bodyEl.querySelector('button[onclick^="saveCategoryChange"]');
     if (saveCatBtn) {
-        saveCatBtn.style.display = '';
-        saveCatBtn.title = can('edit', item) ? '保存分类修改' : '无权修改分类';
-        // 包一层 onclick 硬拦截
-        var origOnclick = saveCatBtn.getAttribute('onclick');
-        saveCatBtn.setAttribute('onclick', "if(!can('edit', dietKnowledge.find(k=>k.id==="+item.id+"))){showToast('无权修改分类');return;}" + origOnclick);
+        if (!can('edit', item)) {
+            saveCatBtn.style.display = 'none';
+        } else {
+            // 包一层 onclick 硬拦截（双重保险）
+            var origOnclick = saveCatBtn.getAttribute('onclick');
+            saveCatBtn.setAttribute('onclick', "if(!can('edit', dietKnowledge.find(k=>k.id==="+item.id+"))){showToast('无权修改分类');return;}" + origOnclick);
+        }
     }
 }
 
