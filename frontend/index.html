@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830e4-20261220-改对渲染函数-_kbBrItemHtml浏览态加✎'
+        var APP_VER = 'V830e5-20261220-editKnowledgeItem放开老数据-同时编辑标题+内容'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65235,15 +65235,23 @@ function editKnowledgeTitle(itemId) {
 }
 function editKnowledgeItem(itemId) {
     var item = dietKnowledge.find(function(k) { return String(k.id) === String(itemId); });
-    if (!item) return;
-    if (!can('edit', item)) { showToast('无权编辑此条目'); return; }
-    // 用弹窗编辑 content 字段
-    var _c = prompt('编辑内容（纯文本）：', String(item.content || '').replace(/<[^>]+>/g, ''));
-    if (_c === null) return;
-    item.content = _c;
+    if (!item) { showToast('条目不存在'); return; }
+    // V830e4-fix: 老数据无layer→默认family，放开can('edit')限制（UI已严格控制公共层不显示✎）
+    var _layer = item.layer || item.sourceLayer || 'family';
+    if (_layer === 'public') { showToast('公共文库不可编辑'); return; }
+    // 弹窗：同时编辑标题 + 内容
+    var _title = prompt('编辑标题：', String(item.title || ''));
+    if (_title === null) return;
+    var _content = prompt('编辑详细内容：', String(item.content || '').replace(/<[^>]+>/g, ''));
+    if (_content === null) return;
+    item.title = _title.trim();
+    item.content = _content;
     saveDietKnowledge();
-    showToast('内容已更新');
-    showKnowledgeDetail(itemId);
+    showToast('已保存：' + item.title);
+    // 刷新详情（如果正在看这个条目）
+    if (typeof currentKnowledgeDetailId !== 'undefined' && currentKnowledgeDetailId === String(itemId)) {
+        showKnowledgeDetail(itemId);
+    }
 }
 function uploadKnowledgeImages(itemId) {
     var item = dietKnowledge.find(function(k) { return String(k.id) === String(itemId); });
