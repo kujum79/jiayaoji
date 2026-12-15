@@ -13,7 +13,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830t-20261220-双栏树公共/家庭pool分离-同条目不重复计数';
+        var APP_VER = 'V830u-20261220-双栏树卡片UI清爽化-去面包屑去分类标签去主题词外框';
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62150,20 +62150,41 @@ function _kbBrItemsForNode(key) {
     var direct = _saLibItemsForPath(key, pool);
     return { items: direct, fellBack: false };
 }
-// 只读条目卡片：📎+标题+摘要+标签，无编辑/上传/AI按钮；点击进详情（与现有浏览态一致 showKnowledgeDetail）
+// 只读条目卡片：📎+标题(+右侧主题词)+摘要，无编辑/上传/AI按钮；点击进详情（与现有浏览态一致 showKnowledgeDetail）
+// V830u: 去掉分类标签（subCategory/sub2Category/leafCategory），主题词去外框移到标题右边，摘要 strip HTML 源码
 function _kbBrItemHtml(k) {
     var idStr = escapeHtml(String(k.id));
     var hasAtt = !!(k.attachments && k.attachments.length > 0);
-    var sum = String(k.content || '').replace(/\[图片[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+    // 摘要：strip HTML 标签（防止 h3/div 等源码泄露）+ strip [图片X] + 压缩空白
+    var rawContent = String(k.content || '');
+    rawContent = rawContent.replace(/<[^>]+>/g, ' ').replace(/\[图片[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+    var sum = rawContent;
     if (sum.length > 50) sum = sum.slice(0, 50) + '…';
-    var tags = (k.tags || []).slice(0, 3).map(function (t) {
-        return '<span style="display:inline-block;font-size:10.5px;color:#9A3412;background:#FFF7ED;border:1px solid #FED7AA;border-radius:6px;padding:0 5px;margin-right:4px;">' + escapeHtml(String(t)) + '</span>';
-    }).join('');
+    // tags 过滤：去掉主/子/细分类（这些不是主题词），只留真正的主题词
+    var _NOISE = ['食材','食谱','烹饪','食方','食文','家宴','主面食','中式菜','小吃','一人食','西点','汤羹粥','海外风','季节食',
+                  '凉菜','快手炒','硬菜','鱼虾菜','蒸菜','火锅','宴客汤','甜品','主食','包子','饺子','面条','饼','馒头',
+                  '楚菜','湘菜','川菜','云贵菜','粤菜','闽菜','江浙菜','徽菜','鲁菜','京菜','东北菜',
+                  '华东','华南','华中','华北','西南','西北','东北',
+                  '中盖饭','减脂食','素食','日便当','三明治','卷饼',
+                  '面包','蛋糕','饼干','中式糕','沙拉','炖汤','煲粥','羹汤','甜汤','清汤',
+                  '西餐','日料','韩餐','东南亚','意式','美式','墨西哥',
+                  '春养阳','夏养心','秋润肺','冬进补'];
+    var tags = (k.tags || []).filter(function(t) {
+        t = String(t || '').trim();
+        if (!t) return false;
+        if (_NOISE.indexOf(t) >= 0) return false;
+        // 也去掉条目的 subCategory/sub2Category/leafCategory 本身
+        if (t === k.subCategory || t === k.sub2Category || t === k.leafCategory) return false;
+        return true;
+    }).slice(0, 3);
+    // 主题词：无框、小号、跟标题同行
+    var themeHtml = tags.length ? '<span style="display:inline-block;margin-left:6px;font-size:11px;color:#92400E;font-weight:400;vertical-align:middle;">'
+        + tags.map(function(t) { return escapeHtml(String(t)); }).join(' / ')
+        + '</span>' : '';
     return '<div class="sad-item" data-kid="' + idStr + '">'
         + '<div class="sad-item-main">'
-        + '<div class="sad-item-title">' + (hasAtt ? '📎 ' : '') + escapeHtml(k.title || '(未命名)') + '</div>'
+        + '<div class="sad-item-title">' + (hasAtt ? '📎 ' : '') + escapeHtml(k.title || '(未命名)') + themeHtml + '</div>'
         + (sum ? '<div class="sad-item-sum">' + escapeHtml(sum) + '</div>' : '')
-        + (tags ? '<div style="margin-top:4px;">' + tags + '</div>' : '')
         + '</div></div>';
 }
 // 左树递归行：徽标=含子孙条目总数（浏览态过滤数据，复用 _saLibNodeTotal 同款统计）
@@ -62272,7 +62293,8 @@ function _kbBrRenderMain() {
     }
     var names = _saLibPathNames(_kbBrSel);
     var res = _kbBrItemsForNode(_kbBrSel);
-    var html = '<div class="sad-crumb">📂 ' + (names.length ? escapeHtml(names.join(' / ')) : '全部条目') + ' <span style="color:#C2410C;font-weight:700;">(' + res.items.length + ')</span></div>';
+    // V830u: 去掉顶部面包屑，卡片更清爽
+    var html = '';
     if (!res.items.length) {
         html += '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;background:#FBF6EF;border:1px dashed #EADFD0;border-radius:12px;">该分类暂无内容</div>';
     } else {
