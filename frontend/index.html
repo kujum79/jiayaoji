@@ -67984,8 +67984,9 @@ function saveNewKnowledge() {
 function addToPlanFromKnowledge(id) {
     try {
         if (!requireLogin('加入今明三餐')) return;
-        var srcItem = dietKnowledge.find(function(k) { return k.id === id; });
-        if (!srcItem) { showToast('条目找不到'); return; }
+        // V830f: id 类型兼容 —— 按钮传数字，dietKnowledge 里可能存字符串
+        var srcItem = dietKnowledge.find(function(k) { return String(k.id) === String(id); });
+        if (!srcItem) { showToast('条目找不到（id=' + id + '）'); return; }
         if (!can('view', srcItem)) { showToast('无权查看此条目'); return; }
         recordUsage(id, 'clone');
 
@@ -68059,7 +68060,7 @@ function addToPlanFromKnowledge(id) {
 // V830: 一键加入某餐 —— 简化版写入逻辑（复用旧 confirmAddToPlan 的核心）
 function _jrQuickAddPlan(knowledgeId, dateKey, mealType) {
     if (!requireLogin('加入今明三餐')) return;
-    var srcItem = dietKnowledge.find(function(k) { return k.id === knowledgeId; });
+    var srcItem = dietKnowledge.find(function(k) { return String(k.id) === String(knowledgeId); });
     if (!srcItem) return;
     var isDiningOut = srcItem.mainCategory === 'dining-out' || srcItem.type === 'dining-out';
     var dishName = cleanDishName(srcItem.title);
