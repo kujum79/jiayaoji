@@ -26,7 +26,7 @@
     };
     var __runAfterSync = window.__runAfterSync; // 兼容直接调用（无 window.）
 
-    // V830ab-fix: getFamilyId 也挂到 window 上（L6828 isSuperAdmin 里调用，早于 L10606 function 声明）
+    // V830ac-fix: 基础工具函数全部挂到 window 上（防止大 script 块 hoisting 失效导致崩溃链）
     window.getFamilyId = function() {
         try {
             if (typeof localStorage === 'undefined') return null;
@@ -37,13 +37,42 @@
         } catch(e) { return null; }
     };
     var getFamilyId = window.getFamilyId;
+
+    window.getLoginUser = function() {
+        try { return JSON.parse(localStorage.getItem('jj_login_user') || 'null'); } catch(e) { return null; }
+    };
+    var getLoginUser = window.getLoginUser;
+
+    window.getLoginFamily = function() {
+        try { return JSON.parse(localStorage.getItem('jj_login_family') || 'null'); } catch(e) { return null; }
+    };
+    var getLoginFamily = window.getLoginFamily;
+
+    window.getCurrentUserContext = function() {
+        try {
+            var u = getLoginUser();
+            if (!u) return null;
+            return { id: u.id, name: u.name || u.username || u.email, email: u.email };
+        } catch(e) { return null; }
+    };
+    var getCurrentUserContext = window.getCurrentUserContext;
+
+    window.lsGet = function(key) {
+        try { return localStorage.getItem(key); } catch(e) { return null; }
+    };
+    var lsGet = window.lsGet;
+
+    window.lsSet = function(key, val) {
+        try { localStorage.setItem(key, typeof val === 'string' ? val : JSON.stringify(val)); } catch(e) {}
+    };
+    var lsSet = window.lsSet;
     </script>
     <script>
     /* V137: 版本自检——localStorage 版本号与代码内 APP_VER 不一致时自动强刷一次
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830ac-20261220-head挂getFamilyId兜底'
+        var APP_VER = 'V830ad-20261220-head挂所有基础函数兜底'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
