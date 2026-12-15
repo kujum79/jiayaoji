@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830b9-20261220-修TTS误触发下拉点击朗读+三下拉强制同一行'
+        var APP_VER = 'V830c-20261220-编辑入口移到分类板块标题右侧-底部编辑隐藏-保存修改恢复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65005,22 +65005,27 @@ function showKnowledgeDetail(id) {
     var _catPath = currentMainCatLabel;
     if (currentSubCatLabel) _catPath += ' > ' + currentSubCatLabel;
     if (currentLeafLabel) _catPath += ' > ' + currentLeafLabel;
-    // V830b9-fix: 公共文库隐藏整个板块；家庭库简化为三个下拉强制同一行 + 删掉所有按钮
+    // V830c: 公共文库隐藏整个板块；家庭库简化为三个下拉强制同一行 + 保存修改按钮
     var _isPublicLayer = (item.layer === 'public');
     if (!_isPublicLayer) {
         bodyHtml += `
             <div class="knowledge-detail-card" style="border:1px dashed #E5E7EB;background:#FAFAFA;">
-                <h3 style="font-size:14px;color:#6B7280;margin-bottom:6px;">📁 ${escapeHtml(_catPath)}</h3>
-                <div class="cat-select-row" style="display:flex;gap:4px;flex-wrap:nowrap;align-items:center;">
+                <div style="display:flex;gap:4px;flex-wrap:nowrap;align-items:center;">
+                    <div style="font-size:14px;color:#6B7280;flex-shrink:0;">📁 ${escapeHtml(_catPath)}</div>
+                    <div style="flex:1;min-width:0;"></div>
+                    ${can('edit', item) ? `<button onclick="editKnowledgeItem(${item.id})" style="padding:3px 10px;background:#3B82F6;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;flex-shrink:0;">✏️ 编辑</button>` : ''}
+                </div>
+                <div class="cat-select-row" style="display:flex;gap:4px;flex-wrap:nowrap;align-items:center;margin-top:6px;">
                     <select id="changeMainCat" onchange="onChangeDetailCategory(${item.id})" style="padding:3px 6px;border:1px solid #E5E7EB;border-radius:6px;font-size:12px;background:#fff;flex:1;min-width:0;">
                         ${getKnowledgeCatalog().mains.map(c => `<option value="${c.id}" ${c.id === item.mainCategory ? 'selected' : ''}>${c.label}</option>`).join('')}
                     </select>
                     <select id="changeSubCat" onchange="onChangeDetailSubLeaf(${item.id})" style="padding:3px 6px;border:1px solid #E5E7EB;border-radius:6px;font-size:12px;background:#fff;flex:1;min-width:0;">
                         <option value="">请选择子分类</option>
                     </select>
-                    <select id="changeLeafCat" onchange="saveCategoryChange(${item.id})" style="padding:3px 6px;border:1px solid #E5E7EB;border-radius:6px;font-size:12px;background:#fff;flex:1;min-width:0;">
+                    <select id="changeLeafCat" style="padding:3px 6px;border:1px solid #E5E7EB;border-radius:6px;font-size:12px;background:#fff;flex:1;min-width:0;">
                         <option value="">请选择细分类</option>
                     </select>
+                    ${can('edit', item) ? `<button onclick="saveCategoryChange(${item.id})" style="padding:3px 10px;background:#F97316;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;flex-shrink:0;">保存修改</button>` : ''}
                 </div>
             </div>
         `;
@@ -65167,21 +65172,10 @@ function showKnowledgeDetail(id) {
             addToPlanFromKnowledge(parseInt(this.dataset.id));
         };
     }
-    // V830b4: 底部编辑按钮 —— 公共文库一律隐藏（超管也不例外），家庭库/共享池才按 can('edit') 控制
+    // V830c: 底部"编辑"按钮一律隐藏 —— 编辑入口已移到分类板块标题右侧
     const editBtn = document.getElementById('knowledgeEditBtn');
     if (editBtn) {
-        var canEdit = can('edit', item);
-        editBtn.style.display = (_isPublicLayer || !canEdit) ? 'none' : 'block';
-        editBtn.onclick = function () {
-            if (_isPublicLayer) { showToast('公共文库不可编辑'); return; }
-            if (!can('edit', item)) { showToast('无权编辑此条目'); return; }
-            var _isDiningItem = (item.mainCategory === 'dining-out' || item.type === 'dining-out');
-            if (_isDiningItem) { editRestaurantFromDetail(item.id); return; }
-            var _isPublicItem = _kbTreatAsPublic(item);
-            if (_isPublicItem) { openSuperAdminItemEditor(item.id); return; }
-            // 家庭库条目走 editKnowledgeItem（弹窗编辑 content）
-            editKnowledgeItem(item.id);
-        };
+        editBtn.style.display = 'none';
     }
     // "保存修改"分类按钮：严格按 can('edit') 控制 —— 公共文库非超管隐藏，家庭库仅 creator/admin 显示
     var saveCatBtn = bodyEl.querySelector('button[onclick^="saveCategoryChange"]');
