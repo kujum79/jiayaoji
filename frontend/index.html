@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830e10-20261216-编辑弹窗宽度跟随App外框430px-JS计算像素值'
+        var APP_VER = 'V830e11-20261216-编辑弹窗加上传图片+展示区-保存后详情页底部放大显示'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65044,6 +65044,23 @@ function showKnowledgeDetail(id) {
         `;
     }
 
+    // V830e11: 食谱类条目 —— 编辑弹窗上传的图片放到详情页底部，放大展示（可点击再放大）
+    if (_isRecipe) {
+        var _botImgs = (item.images && item.images.length) ? item.images : (item.image ? [item.image] : []);
+        if (_botImgs.length) {
+            bodyHtml += `
+                <div class="knowledge-detail-card">
+                    <h3>📷 图片</h3>
+                    <div style="display:flex;flex-direction:column;gap:10px;">
+                        ${_botImgs.map(function(src) {
+                            return '<img src="' + src + '" style="display:block;width:100%;height:auto;border-radius:10px;cursor:pointer;" onclick="enlargeImage(this.src)" />';
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+        }
+    }
+
     bodyEl.innerHTML = bodyHtml;
 
     // 给知识卡片里的内容（推荐搭配/食材/做法等）编号 data-para-idx，让它们也能被朗读
@@ -65272,11 +65289,75 @@ function editKnowledgeItem(itemId) {
             +   '<input id="_kbEditTitle" type="text" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;margin:0 0 12px 0;" />'
             +   '<div style="font-size:12px;color:#6B7280;margin-bottom:4px;">详细内容</div>'
             +   '<textarea id="_kbEditContent" rows="10" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;line-height:1.6;resize:vertical;margin:0;overflow-wrap:break-word;word-break:break-word;"></textarea>'
-            +   '<div style="display:flex;justify-content:flex-end;margin-top:14px;">'
-            +     '<button type="button" id="_kbEditSave" style="padding:8px 24px;border:none;border-radius:8px;background:#F97316;color:#fff;font-size:14px;cursor:pointer;">保存</button>'
+            // V830e11: 底部一行 = [图片展示区] [上传图片] [保存]
+            +   '<div style="display:flex;align-items:center;gap:8px;margin-top:14px;">'
+            +     '<div id="_kbEditImgArea" style="flex:1;min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto;overflow-y:hidden;padding:2px 0;"></div>'
+            +     '<button type="button" id="_kbEditUpload" style="flex-shrink:0;padding:8px 12px;border:1px solid #FED7AA;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:13px;cursor:pointer;white-space:nowrap;">📷 上传图片</button>'
+            +     '<button type="button" id="_kbEditSave" style="flex-shrink:0;padding:8px 20px;border:none;border-radius:8px;background:#F97316;color:#fff;font-size:14px;cursor:pointer;white-space:nowrap;">保存</button>'
             +   '</div>'
             + '</div>';
         document.body.appendChild(_modal);
+
+        // V830e11: 暂存图片（点"保存"才写入条目）
+        var _stagedImgs = (item.images && item.images.length) ? item.images.slice() : (item.image ? [item.image] : []);
+        var _imgArea = document.getElementById('_kbEditImgArea');
+
+        function _renderImgs() {
+            if (!_imgArea) return;
+            if (!_stagedImgs.length) {
+                _imgArea.innerHTML = '<span style="font-size:12px;color:#9CA3AF;">暂无图片</span>';
+                return;
+            }
+            _imgArea.innerHTML = _stagedImgs.map(function(src, idx) {
+                return '<div style="position:relative;flex-shrink:0;width:40px;height:40px;">'
+                    + '<img src="' + src + '" style="width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid #E5E7EB;display:block;" />'
+                    + '<button type="button" data-rm="' + idx + '" style="position:absolute;top:-5px;right:-5px;width:16px;height:16px;padding:0;border:none;border-radius:50%;background:#EF4444;color:#fff;font-size:11px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">×</button>'
+                    + '</div>';
+            }).join('');
+            var _rms = _imgArea.querySelectorAll('[data-rm]');
+            for (var _i = 0; _i < _rms.length; _i++) {
+                _rms[_i].onclick = (function(_idx) {
+                    return function(ev) {
+                        ev.stopPropagation();
+                        _stagedImgs.splice(_idx, 1);
+                        _renderImgs();
+                    };
+                })(parseInt(_rms[_i].getAttribute('data-rm'), 10));
+            }
+        }
+        _renderImgs();
+
+        var _upBtn = document.getElementById('_kbEditUpload');
+        if (_upBtn) {
+            _upBtn.onclick = function() {
+                var _inp = document.createElement('input');
+                _inp.type = 'file';
+                _inp.accept = 'image/*';
+                _inp.multiple = true;
+                _inp.onchange = function(e) {
+                    var files = e.target.files;
+                    if (!files || !files.length) return;
+                    var pending = files.length;
+                    var added = 0;
+                    for (var i = 0; i < files.length; i++) {
+                        (function(f) {
+                            var r = new FileReader();
+                            r.onload = function() {
+                                _stagedImgs.push(r.result);
+                                added++;
+                                if (--pending === 0) {
+                                    _renderImgs();
+                                    showToast('已选 ' + added + ' 张图片，点"保存"生效');
+                                }
+                            };
+                            r.onerror = function() { if (--pending === 0) _renderImgs(); };
+                            r.readAsDataURL(f);
+                        })(files[i]);
+                    }
+                };
+                _inp.click();
+            };
+        }
 
         var _tEl = document.getElementById('_kbEditTitle');
         var _cEl = document.getElementById('_kbEditContent');
@@ -65292,6 +65373,9 @@ function editKnowledgeItem(itemId) {
             if (!_nt) { showToast('标题不能为空'); return; }
             item.title = _nt;
             item.content = String(_cEl.value || '').replace(/\n/g, '<br>');
+            // V830e11: 写入暂存图片
+            item.images = _stagedImgs.slice();
+            item.image = _stagedImgs.length ? _stagedImgs[0] : '';
             saveDietKnowledge();
             _close();
             showToast('已保存：' + item.title);
