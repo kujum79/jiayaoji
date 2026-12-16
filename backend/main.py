@@ -3419,6 +3419,55 @@ async def admin_copyedit(req: LibCopyEditRequest) -> JSONResponse:
         })
 
 
+class RecipeAiEditRequest(BaseModel):
+    title: str
+    content: str
+
+
+@app.post("/api/recipe-ai-edit", dependencies=[Depends(check_ai_quota)])
+async def recipe_ai_edit(req: RecipeAiEditRequest) -> JSONResponse:
+    """V830f: 食谱详情 AI 编辑——纠正文字/排版，并补充功效与最佳食用时机。"""
+    title = (req.title or "").strip()
+    content = (req.content or "").strip()
+    if not content:
+        return JSONResponse({"ok": False, "error": "详细内容为空"}, status_code=400)
+    if len(content) > 8000:
+        content = content[:8000] + "\n...(已截断)"
+    system = (
+        "你是一位专业的食谱编辑兼营养师。请对用户提供的食谱内容做如下处理：\n"
+        "1. 纠正错别字、标点错误、语句不通顺之处\n"
+        "2. 优化排版：分段清晰；食材用量统一为“食材名：用量”格式；做法步骤用数字编号\n"
+        "3. 完整保留原文的实质信息，不得删减任何食材或步骤\n"
+        "4. 在文末补充两个段落（原文已有则优化改写）：\n"
+        "   【功效】这道菜的主要营养功效与适宜人群\n"
+        "   【何时食最好】最佳食用时节/时段与搭配建议\n"
+        "输出要求：\n"
+        "- 直接输出处理后的完整正文，不要加任何前言、后语或解释\n"
+        "- 段落之间用空行分隔\n"
+        "- 小标题用【】包裹，例如【食材用量】【做法步骤】【功效】【何时食最好】"
+    )
+    try:
+        result = await call_qwen([
+            {"role": "system", "content": system},
+            {"role": "user", "content": f"食谱标题：{title}\n\n原文内容：\n\n---\n{content}\n---\n\n请输出处理后的完整正文。"},
+        ], max_tokens=4000, task_type="recipe_ai_edit")
+        edited = (result or "").strip()
+        if not edited:
+            return JSONResponse({
+                "ok": True, "text": content, "degraded": True,
+                "warning": "AI 未返回内容，已保留原文。",
+            })
+        return JSONResponse({"ok": True, "text": edited, "degraded": False})
+    except Exception as exc:
+        # AI 限流/失败时降级返回原文（HTTP 200 + degraded=True），前端提示可重试
+        return JSONResponse({
+            "ok": True,
+            "text": content,
+            "degraded": True,
+            "warning": f"AI 暂时繁忙（{str(exc)[:60]}），已保留原文。可稍后重试。",
+        })
+
+
 class LibParseDietRequest(BaseModel):
     text: str
 

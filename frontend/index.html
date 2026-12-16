@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830e12-20261216-食谱详情页去掉分类版块+编辑保存修改+右上角删除图标'
+        var APP_VER = 'V830f-20261216-编辑弹窗加AI编辑按钮-纠正文字排版+补充功效与食用时机'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65285,6 +65285,8 @@ function editKnowledgeItem(itemId) {
             + '<div style="width:' + _panelW + 'px;max-width:100%;min-width:0;max-height:88vh;overflow-y:auto;overflow-x:hidden;background:#fff;border-radius:14px;padding:14px;box-sizing:border-box;box-shadow:0 10px 30px rgba(0,0,0,0.2);">'
             +   '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">'
             +     '<div style="font-size:16px;font-weight:600;color:#1F2937;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">✏️ 编辑条目</div>'
+            // V830f: AI编辑按钮放在右上角 × 的左边
+            +     '<button type="button" id="_kbEditAi" style="flex-shrink:0;padding:5px 10px;border:1px solid #FED7AA;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:12px;cursor:pointer;white-space:nowrap;">✨ AI编辑</button>'
             +     '<button type="button" id="_kbEditCancel" aria-label="关闭" style="flex-shrink:0;width:32px;height:32px;padding:0;margin:0;border:none;border-radius:50%;background:#F3F4F6;color:#6B7280;font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">×</button>'
             +   '</div>'
             +   '<div style="font-size:12px;color:#6B7280;margin-bottom:4px;">标题</div>'
@@ -65366,6 +65368,43 @@ function editKnowledgeItem(itemId) {
         _tEl.value = String(item.title || '');
         _cEl.value = _plain;
         try { _tEl.focus(); } catch (e) {}
+
+        // V830f: AI编辑 —— 纠正文字/排版 + 补充【功效】【何时食最好】，结果回填到文本框（需用户点保存才落库）
+        var _aiBtn = document.getElementById('_kbEditAi');
+        if (_aiBtn) {
+            _aiBtn.onclick = function() {
+                var _curText = String(_cEl.value || '').trim();
+                if (!_curText) { showToast('请先填写详细内容'); return; }
+                var _origLabel = _aiBtn.innerHTML;
+                _aiBtn.disabled = true;
+                _aiBtn.innerHTML = '⏳ AI处理中…';
+                _aiBtn.style.opacity = '0.6';
+                _aiBtn.style.cursor = 'not-allowed';
+                fetch('/api/recipe-ai-edit', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ title: String(_tEl.value || '').trim(), content: _curText })
+                })
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    if (d && d.ok && d.text) {
+                        _cEl.value = d.text;
+                        showToast(d.degraded ? (d.warning || 'AI繁忙，已保留原文') : 'AI编辑完成，请核对后点"保存"');
+                    } else {
+                        showToast((d && d.error) || 'AI编辑失败');
+                    }
+                })
+                .catch(function(err) {
+                    showToast('AI编辑失败：' + (err && err.message ? err.message : '网络异常'));
+                })
+                .then(function() {
+                    _aiBtn.disabled = false;
+                    _aiBtn.innerHTML = _origLabel;
+                    _aiBtn.style.opacity = '';
+                    _aiBtn.style.cursor = '';
+                });
+            };
+        }
 
         function _close() {
             if (_modal && _modal.parentNode) _modal.parentNode.removeChild(_modal);
