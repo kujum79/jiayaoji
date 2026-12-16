@@ -3444,12 +3444,13 @@ async def recipe_ai_edit(req: RecipeAiEditRequest) -> JSONResponse:
         "输出要求：\n"
         "- 直接输出处理后的完整正文，不要加任何前言、后语或解释\n"
         "- 段落之间用空行分隔\n"
-        "- 小标题用【】包裹，例如【食材用量】【做法步骤】【功效】【何时食最好】"
+        "- 小标题用【】包裹，例如【食材用量】【做法步骤】【功效】【何时食最好】\n"
+        "- 严禁在正文开头重复输出食谱标题，标题已单独填写，正文直接从第一个小标题或第一段内容开始"
     )
     try:
         result = await call_qwen([
             {"role": "system", "content": system},
-            {"role": "user", "content": f"食谱标题：{title}\n\n原文内容：\n\n---\n{content}\n---\n\n请输出处理后的完整正文。"},
+            {"role": "user", "content": f"食谱标题（仅供你理解，不要输出到正文里）：{title}\n\n原文内容：\n\n---\n{content}\n---\n\n请输出处理后的完整正文（不要包含标题）。"},
         ], max_tokens=4000, task_type="recipe_ai_edit")
         edited = (result or "").strip()
         if not edited:
@@ -3457,6 +3458,16 @@ async def recipe_ai_edit(req: RecipeAiEditRequest) -> JSONResponse:
                 "ok": True, "text": content, "degraded": True,
                 "warning": "AI 未返回内容，已保留原文。",
             })
+        # V830f1: 兜底——若 AI 仍在开头重复了标题，剥掉首行
+        if title:
+            _lines = edited.split("\n")
+            while _lines and not _lines[0].strip():
+                _lines.pop(0)
+            if _lines and _lines[0].strip().strip("【】#* ").strip() == title.strip():
+                _lines.pop(0)
+                while _lines and not _lines[0].strip():
+                    _lines.pop(0)
+                edited = "\n".join(_lines).strip()
         return JSONResponse({"ok": True, "text": edited, "degraded": False})
     except Exception as exc:
         # AI 限流/失败时降级返回原文（HTTP 200 + degraded=True），前端提示可重试
