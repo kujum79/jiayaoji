@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830f1-20261216-AI编辑不输出食谱标题+按钮去图标'
+        var APP_VER = 'V830f2-20261216-编辑弹窗加粘贴图片区-两行高-保存后详情页底部显示'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65285,6 +65285,8 @@ function editKnowledgeItem(itemId) {
             + '<div style="width:' + _panelW + 'px;max-width:100%;min-width:0;max-height:88vh;overflow-y:auto;overflow-x:hidden;background:#fff;border-radius:14px;padding:14px;box-sizing:border-box;box-shadow:0 10px 30px rgba(0,0,0,0.2);">'
             +   '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">'
             +     '<div style="font-size:16px;font-weight:600;color:#1F2937;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">✏️ 编辑条目</div>'
+            // V830f2: 粘贴图片区（两行高），在 AI编辑 按钮左边
+            +     '<div id="_kbEditPasteArea" tabindex="0" style="flex-shrink:0;width:104px;height:40px;box-sizing:border-box;border:1px dashed #FDBA74;border-radius:8px;background:#FFFBEB;color:#C2410C;font-size:11px;line-height:1.4;display:flex;align-items:center;justify-content:center;text-align:center;cursor:pointer;outline:none;padding:2px 6px;margin:0;">在此粘贴图片<br>Ctrl+V</div>'
             // V830f: AI编辑按钮放在右上角 × 的左边
             +     '<button type="button" id="_kbEditAi" style="flex-shrink:0;padding:5px 10px;border:1px solid #FED7AA;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:12px;cursor:pointer;white-space:nowrap;">AI编辑</button>'
             +     '<button type="button" id="_kbEditCancel" aria-label="关闭" style="flex-shrink:0;width:32px;height:32px;padding:0;margin:0;border:none;border-radius:50%;background:#F3F4F6;color:#6B7280;font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">×</button>'
@@ -65362,6 +65364,49 @@ function editKnowledgeItem(itemId) {
                 _inp.click();
             };
         }
+
+        // V830f2: 粘贴图片区 —— 监听 paste 事件，把剪贴板图片读成 dataURL 暂存（保存后才落库）
+        var _pasteArea = document.getElementById('_kbEditPasteArea');
+        var _handlePaste = function(ev) {
+            try {
+                var cd = ev.clipboardData || window.clipboardData;
+                if (!cd || !cd.items) return;
+                var _files = [];
+                for (var _k = 0; _k < cd.items.length; _k++) {
+                    if (cd.items[_k].type && cd.items[_k].type.indexOf('image') === 0) {
+                        var _f = cd.items[_k].getAsFile();
+                        if (_f) _files.push(_f);
+                    }
+                }
+                if (!_files.length) return; // 剪贴板没有图片 → 不拦截，文本框正常粘贴文字
+                ev.preventDefault();
+                var _pend = _files.length, _add = 0;
+                for (var _j = 0; _j < _files.length; _j++) {
+                    (function(_file) {
+                        var _r = new FileReader();
+                        _r.onload = function() {
+                            _stagedImgs.push(_r.result);
+                            _add++;
+                            if (--_pend === 0) {
+                                _renderImgs();
+                                if (_pasteArea) {
+                                    _pasteArea.innerHTML = '已粘贴 ' + _stagedImgs.length + ' 张<br>可继续粘贴';
+                                }
+                                showToast('已粘贴 ' + _add + ' 张图片，点"保存"生效');
+                            }
+                        };
+                        _r.onerror = function() { if (--_pend === 0) _renderImgs(); };
+                        _r.readAsDataURL(_file);
+                    })(_files[_j]);
+                }
+            } catch (e) {}
+        };
+        if (_pasteArea) {
+            _pasteArea.addEventListener('paste', _handlePaste);
+            _pasteArea.onclick = function() { try { _pasteArea.focus(); } catch (e) {} };
+        }
+        // 弹窗内任意位置 Ctrl+V 都能粘贴图片（文本框粘贴文字不受影响）
+        if (_modal) _modal.addEventListener('paste', _handlePaste);
 
         var _tEl = document.getElementById('_kbEditTitle');
         var _cEl = document.getElementById('_kbEditContent');
