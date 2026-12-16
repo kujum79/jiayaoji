@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830e9-20261216-编辑弹窗宽度适配手机+取消改右上角×'
+        var APP_VER = 'V830e10-20261216-编辑弹窗宽度跟随App外框430px-JS计算像素值'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65250,11 +65250,20 @@ function editKnowledgeItem(itemId) {
 
         var _plain = String(item.content || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '');
 
+        // V830e10: 弹窗宽度必须跟随 App 外框(#appRoot/.phone-frame 最大430px)，不能占满整个视口
+        // 且不用 CSS min()（部分微信WebView不支持），改为 JS 计算像素值
+        var _appEl = document.getElementById('appRoot') || document.querySelector('.phone-frame');
+        var _appW = 0;
+        try { _appEl = _appEl || document.querySelector('.phone-frame'); _appW = _appEl ? Math.round(_appEl.getBoundingClientRect().width) : 0; } catch (e) {}
+        var _cw = Math.min(window.innerWidth || 9999, document.documentElement.clientWidth || 9999);
+        var _panelW = _appW > 0 ? Math.min(_appW, _cw - 24) : Math.min(430, _cw - 24);
+        if (_panelW < 200) _panelW = 200;
+
         var _modal = document.createElement('div');
         _modal.id = '_kbEditModal';
-        _modal.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;overflow:hidden;';
+        _modal.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;width:100%;height:100%;z-index:99999;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:12px;margin:0;box-sizing:border-box;overflow:hidden;';
         _modal.innerHTML = ''
-            + '<div style="width:100%;max-width:min(520px,calc(100vw - 24px));min-width:0;max-height:88vh;overflow-y:auto;overflow-x:hidden;background:#fff;border-radius:14px;padding:14px;box-sizing:border-box;box-shadow:0 10px 30px rgba(0,0,0,0.2);">'
+            + '<div style="width:' + _panelW + 'px;max-width:100%;min-width:0;max-height:88vh;overflow-y:auto;overflow-x:hidden;background:#fff;border-radius:14px;padding:14px;box-sizing:border-box;box-shadow:0 10px 30px rgba(0,0,0,0.2);">'
             +   '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">'
             +     '<div style="font-size:16px;font-weight:600;color:#1F2937;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">✏️ 编辑条目</div>'
             +     '<button type="button" id="_kbEditCancel" aria-label="关闭" style="flex-shrink:0;width:32px;height:32px;padding:0;margin:0;border:none;border-radius:50%;background:#F3F4F6;color:#6B7280;font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">×</button>'
@@ -65262,7 +65271,7 @@ function editKnowledgeItem(itemId) {
             +   '<div style="font-size:12px;color:#6B7280;margin-bottom:4px;">标题</div>'
             +   '<input id="_kbEditTitle" type="text" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;margin:0 0 12px 0;" />'
             +   '<div style="font-size:12px;color:#6B7280;margin-bottom:4px;">详细内容</div>'
-            +   '<textarea id="_kbEditContent" rows="10" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;line-height:1.6;resize:vertical;margin:0;"></textarea>'
+            +   '<textarea id="_kbEditContent" rows="10" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;line-height:1.6;resize:vertical;margin:0;overflow-wrap:break-word;word-break:break-word;"></textarea>'
             +   '<div style="display:flex;justify-content:flex-end;margin-top:14px;">'
             +     '<button type="button" id="_kbEditSave" style="padding:8px 24px;border:none;border-radius:8px;background:#F97316;color:#fff;font-size:14px;cursor:pointer;">保存</button>'
             +   '</div>'
