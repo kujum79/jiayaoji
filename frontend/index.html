@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830f3-20261216-粘贴区改contenteditable-支持长按右键粘贴+区域内显示缩略图'
+        var APP_VER = 'V830h-20261217-集食录细分类归一化+自动推断+必填校验+旧数据补细分类'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -9170,6 +9170,112 @@ function __runAfterSync(fn) {
     } catch(e) { try { fn(); } catch(e2) {} }
 }
 
+// V830h: 子分类归一化 —— AI 可能返回「家常菜」这类不在 9 个合法值里的分类，
+//         不归一化的话下拉框没有任何 selected（浏览器静默选中第一项=家宴），
+//         且细分类列表取不到 → 用户根本没法选细分类，条目就掉进「家宴」直属层。
+window._jrNormalizeSub = function(sub) {
+    var s = String(sub || '').trim();
+    var LEGAL = ['家宴','主面食','中式菜','小吃','一人食','西点','汤羹粥','海外风','季节食'];
+    if (LEGAL.indexOf(s) >= 0) return s;
+    if (!s) return '家宴';
+    var ALIAS = [
+        ['汤羹粥', ['汤','羹','粥','煲']],
+        ['主面食', ['面','粉','饭','包','饺','饼','馒头','主食']],
+        ['西点',   ['面包','蛋糕','饼干','糕','甜点','烘焙']],
+        ['一人食', ['一人','单人','便当','带饭','减脂','轻食']],
+        ['海外风', ['西餐','日料','韩餐','东南亚','意式','美式','墨西哥','外国']],
+        ['小吃',   ['小吃','早点','夜宵','烧烤']],
+        ['季节食', ['春','夏','秋','冬','节气']],
+        ['中式菜', ['菜系','川','湘','粤','鲁','江浙','徽','闽','京','东北','楚','云贵']],
+        ['家宴',   ['家常','炒菜','宴','硬菜','凉菜','菜']]
+    ];
+    for (var i = 0; i < ALIAS.length; i++) {
+        var kws = ALIAS[i][1];
+        for (var j = 0; j < kws.length; j++) {
+            if (s.indexOf(kws[j]) >= 0) return ALIAS[i][0];
+        }
+    }
+    return '家宴';
+};
+
+// V830h: 细分类兜底推断 —— AI 未返回 sub2_category 时按「菜名 + 风格标签」关键词推断。
+//         返回 '' 表示判断不出来（调用方应提示用户手动选）。
+//         必须挂 window：迁移脚本块早于集食录脚本块执行，函数声明无法跨 <script> 块提升。
+window._jrInferLeaf = function(subCat, title, extra) {
+    var sub = window._jrNormalizeSub(subCat);
+    var t = (String(title || '') + ' ' + String(extra || '')).toLowerCase();
+    if (!t.trim()) return '';
+    // 顺序即优先级：越靠前越具体（先鱼虾/火锅/凉菜/蒸，最后才是兜底的「快手炒」）
+    var RULES = {
+        '家宴': [
+            ['鱼虾菜', ['鱼','虾','蟹','海鲜','蛤','贝','鱿鱼','墨鱼','带鱼','黄鱼','鳕鱼','三文鱼','鲈鱼','桂鱼','生蚝','扇贝','海参','虾仁','鱼片']],
+            ['火锅',   ['火锅','冒菜','麻辣烫','串串','涮']],
+            ['甜品',   ['甜品','糖水','布丁','双皮奶','冰粉','奶茶','蛋糕','慕斯','冰淇淋','雪糕','果冻']],
+            ['凉菜',   ['凉拌','凉菜','冷盘','拍黄瓜','凉皮','凉粉','沙拉','卤味']],
+            ['蒸菜',   ['清蒸','蒸蛋','蒸鱼','粉蒸','蒸肉','蒸排骨','蒸虾','蒸蟹','蒸']],
+            ['宴客汤', ['汤','羹','煲']],
+            ['硬菜',   ['红烧','炖','焖','卤','烤','排骨','猪蹄','肘子','扣肉','牛腩','牛腱','羊肉','整鸡','烤鸭','烧鹅','狮子头','糖醋','酥肉','回锅肉']],
+            ['快手炒', ['炒','快手','下饭','爆炒','小炒','煎','溜']]
+        ],
+        '主面食': [
+            ['包子', ['包子','小笼','生煎']],
+            ['饺子', ['饺子','馄饨','云吞','抄手','锅贴']],
+            ['饼',   ['饼','煎饼','手抓饼','葱油饼','馅饼','烧饼']],
+            ['馒头', ['馒头','花卷','馍','肉夹馍']],
+            ['面条', ['面','粉','拉面','拌面','汤面','炒面','意面']],
+            ['主食', ['饭','粥','年糕','粽子']]
+        ],
+        '一人食': [
+            ['三明治', ['三明治','汉堡','热狗']],
+            ['卷饼',   ['卷饼','鸡肉卷','蔬菜卷','卷']],
+            ['日便当', ['便当','日式','饭团']],
+            ['减脂食', ['减脂','低卡','轻食','鸡胸','水煮']],
+            ['素食',   ['素','全素','斋','菌菇','豆腐']],
+            ['中盖饭', ['盖饭','盖浇','饭','面']]
+        ],
+        '西点': [
+            ['面包',   ['面包','吐司','贝果','法棍']],
+            ['蛋糕',   ['蛋糕','慕斯','戚风','芝士']],
+            ['饼干',   ['饼干','曲奇','酥','桃酥']],
+            ['中式糕', ['糕','月饼','绿豆糕','桂花糕','发糕']],
+            ['沙拉',   ['沙拉']]
+        ],
+        '汤羹粥': [
+            ['甜汤', ['糖水','甜汤','银耳','红豆沙','绿豆沙']],
+            ['煲粥', ['粥','煲粥','砂锅粥']],
+            ['羹汤', ['羹','糊']],
+            ['炖汤', ['炖','老火','煲','焖']],
+            ['清汤', ['清汤','紫菜','蛋花']]
+        ],
+        '海外风': [
+            ['日料',   ['寿司','刺身','日式','味噌','拉面','天妇罗','鳗鱼饭']],
+            ['韩餐',   ['韩式','泡菜','石锅','拌饭','部队锅']],
+            ['东南亚', ['泰式','越南','咖喱','冬阴功','东南亚','娘惹']],
+            ['意式',   ['意面','披萨','意式','意大利','千层面']],
+            ['墨西哥', ['墨西哥','塔可','taco']],
+            ['美式',   ['美式','汉堡','薯条','热狗']],
+            ['西餐',   ['西餐','牛排','沙拉','浓汤','奶油']]
+        ],
+        '季节食': [
+            ['春养阳', ['春']],
+            ['夏养心', ['夏']],
+            ['秋润肺', ['秋']],
+            ['冬进补', ['冬']]
+        ]
+    };
+    // 用运行时真实分类表校验，规则表与 _JR_RECIPE_SUBCATS 不一致时不会写进非法细分类
+    var legal = (window._JR_RECIPE_SUBCATS && window._JR_RECIPE_SUBCATS[sub]) || [];
+    var rules = RULES[sub] || [];
+    for (var i = 0; i < rules.length; i++) {
+        if (legal.length && legal.indexOf(rules[i][0]) < 0) continue;
+        var kws = rules[i][1];
+        for (var j = 0; j < kws.length; j++) {
+            if (t.indexOf(kws[j]) >= 0) return rules[i][0];
+        }
+    }
+    return '';
+};
+
 // V830q-fix: 集食录旧数据补 leafCategory（幂等，多次检查确保全覆盖）
 __runAfterSync(function() {
     try {
@@ -9187,17 +9293,28 @@ __runAfterSync(function() {
             var sub2 = (k.sub2Category || '').trim();
             var leaf = (k.leafCategory || '').trim();
             var tags = k.tags || [];
+            // 只对「食谱」条目推断细分类：食养/节气/对症等其它主分类的 leaf 语义完全不同，乱补会串台
+            var _isRecipe = String(k.mainCategory || '') === 'recipe';
             // 1) leafCategory 缺失 → 补
             if (sub2 && !leaf) { k.leafCategory = sub2; leaf = sub2; fixed++; }
             // 2) tags 里有细分类但 leafCategory 为空 → 以 tags 为准（家宴/中式菜/一人食等）
-            if (!leaf && subCat === '家宴') {
-                var _Y = ['凉菜','快手炒','硬菜','鱼虾菜','蒸菜','火锅','宴客汤','甜品'];
-                for (var _y = 0; _y < _Y.length; _y++) {
-                    if (tags.indexOf(_Y[_y]) >= 0) { k.leafCategory = _Y[_y]; leaf = _Y[_y]; fixed++; break; }
+            if (_isRecipe && !leaf && subCat && window._JR_RECIPE_SUBCATS && window._JR_RECIPE_SUBCATS[subCat]) {
+                var _LEGAL = window._JR_RECIPE_SUBCATS[subCat];
+                for (var _y = 0; _y < _LEGAL.length; _y++) {
+                    if (tags.indexOf(_LEGAL[_y]) >= 0) { k.leafCategory = _LEGAL[_y]; leaf = _LEGAL[_y]; fixed++; break; }
                 }
             }
-            // 3) tags 补 sub2Category
-            if (sub2 && tags.indexOf(sub2) < 0) { k.tags = tags.concat([sub2]); fixed++; }
+            // 2b) V830h: 仍为空 → 按「菜名 + 标签 + 风格标签」关键词推断
+            //     （历史数据 style_tag 是「下饭/快手」这类值，匹配不上细分类名，必须靠关键词）
+            if (_isRecipe && !leaf && subCat) {
+                var _extra = tags.join(' ');
+                try { var _rr = JSON.parse(k.rawRecipe || '{}'); if (_rr && _rr.style_tag) _extra += ' ' + _rr.style_tag; } catch(e) {}
+                var _inf = window._jrInferLeaf(subCat, k.title, _extra);
+                if (_inf) { k.leafCategory = _inf; leaf = _inf; fixed++; }
+            }
+            // 3) sub2Category 与 leaf 保持同步；tags 补细分类
+            if (_isRecipe && leaf && sub2 !== leaf) { k.sub2Category = leaf; sub2 = leaf; fixed++; }
+            if (_isRecipe && leaf && tags.indexOf(leaf) < 0) { k.tags = tags.concat([leaf]); fixed++; }
             // 4) 补 category 路径
             if (k.mainCategory && subCat && (!k.category || k.category.indexOf(k.mainCategory) !== 0)) {
                 k.category = k.mainCategory + '/' + subCat + (leaf ? '/' + leaf : ''); fixed++;
@@ -96673,14 +96790,24 @@ var _JR_RECIPE_SUBCATS = {
 
 function _jrRecipeCatOptions() {
     var subCats = Object.keys(_JR_RECIPE_SUBCATS);
-    var curSub = (_jrState.recipe && _jrState.recipe.sub_category) || '家宴';
-    var curSub2 = (_jrState.recipe && _jrState.recipe.sub2_category) || '';
+    var _r = _jrState.recipe || {};
+    // V830h: 子分类先归一化（AI 返回非法值时兜底），细分类非法/为空时按菜名关键词推断
+    var curSub = window._jrNormalizeSub(_r.sub_category);
+    var sub2List = _JR_RECIPE_SUBCATS[curSub] || [];
+    var curSub2 = String(_r.sub2_category || '').trim();
+    if (curSub2 && sub2List.indexOf(curSub2) < 0) curSub2 = '';
+    if (!curSub2) {
+        var _inf = window._jrInferLeaf(curSub, _r.dish_name, _r.style_tag || '');
+        if (_inf) curSub2 = _inf;
+    }
+    // V830h: 回写 state —— 否则改食材用量触发 _jrRender() 整体重渲染会把下拉选择重置回 AI 原值
+    _r.sub_category = curSub;
+    _r.sub2_category = curSub2;
     // 子分类 options
     var subOpts = subCats.map(function(s) {
         return '<option value="' + s + '"' + (s === curSub ? ' selected' : '') + '>' + s + '</option>';
     }).join('');
     // 细分类 options（动态）
-    var sub2List = _JR_RECIPE_SUBCATS[curSub] || [];
     var sub2Opts = '<option value="">（不选）</option>'
         + sub2List.map(function(s) {
             return '<option value="' + s + '"' + (s === curSub2 ? ' selected' : '') + '>' + s + '</option>';
@@ -96702,7 +96829,7 @@ function _jrRecipeCatOptions() {
          + '    </div>'
          + '    <div style="flex:1;display:flex;align-items:center;gap:4px;">'
          + '      <span style="font-size:11px;color:#6B7280;flex-shrink:0;">细分类</span>'
-         + '      <select id="jrSub2Cat" style="flex:1;padding:7px 8px;border:1px solid #D1D5DB;border-radius:8px;background:#fff;font-size:11px;min-width:0;">'
+         + '      <select id="jrSub2Cat" onchange="_jrOnSub2CatChange(this.value)" style="flex:1;padding:7px 8px;border:1px solid #D1D5DB;border-radius:8px;background:#fff;font-size:11px;min-width:0;">'
          +         sub2Opts + '</select>'
          + '    </div>'
          + '  </div></div>';
@@ -96710,11 +96837,21 @@ function _jrRecipeCatOptions() {
 
 function _jrOnSubCatChange(newSub) {
     var sel2 = document.getElementById('jrSub2Cat');
+    var sub = window._jrNormalizeSub(newSub);
+    var _r = _jrState.recipe || {};
+    // V830h: 换子分类后细分类必须重选；先按菜名推断一个预选值，避免默认落回「（不选）」
+    var _inf = window._jrInferLeaf(sub, _r.dish_name, _r.style_tag || '');
+    _r.sub_category = sub;
+    _r.sub2_category = _inf;
     if (!sel2) return;
-    var list = _JR_RECIPE_SUBCATS[newSub] || [];
+    var list = _JR_RECIPE_SUBCATS[sub] || [];
     var opts = '<option value="">（不选）</option>'
-        + list.map(function(s) { return '<option value="' + s + '">' + s + '</option>'; }).join('');
+        + list.map(function(s) { return '<option value="' + s + '"' + (s === _inf ? ' selected' : '') + '>' + s + '</option>'; }).join('');
     sel2.innerHTML = opts;
+}
+// V830h: 细分类选择写入 state，防止后续 _jrRender() 重渲染丢失
+function _jrOnSub2CatChange(newSub2) {
+    if (_jrState && _jrState.recipe) _jrState.recipe.sub2_category = String(newSub2 || '');
 }
 
 function _jrSave() {
@@ -96730,6 +96867,8 @@ function _jrSave() {
     if (!sub2Cat) sub2Cat = (r.sub2_category || '').trim();
     // 子分类也兜底：空则用 AI 的 sub_category
     if (!subCat) subCat = (r.sub_category || '家宴').trim();
+    // V830h: 子分类归一化（AI 返回「家常菜」等非法值时兜底到合法分类）
+    subCat = window._jrNormalizeSub(subCat);
     // V829c: sub2Category 必须合法才能入库，否则置空（文库按细分类分组时才正确展示）
     var _JR_SUBCATS = {
         '家宴': ['凉菜','快手炒','硬菜','鱼虾菜','蒸菜','火锅','宴客汤','甜品'],
@@ -96745,6 +96884,15 @@ function _jrSave() {
     var validSub2s = _JR_SUBCATS[subCat] || [];
     if (sub2Cat && validSub2s.indexOf(sub2Cat) < 0) {
         sub2Cat = ''; // 非法细分类 → 清空
+    }
+    // V830h: 细分类为空 → 按「菜名 + 风格标签」推断；仍为空则必须让用户手动选，
+    //         否则条目会掉进「家宴」这类子分类直属层（细分类节点全部显示 0）
+    if (!sub2Cat) {
+        sub2Cat = window._jrInferLeaf(subCat, r.dish_name, r.style_tag || '') || '';
+    }
+    if (!sub2Cat && sub2Sel) {
+        if (typeof showToast === 'function') showToast('请先选择「细分类」，否则食谱只会归到「' + subCat + '」下');
+        return;
     }
     var now = new Date().toISOString();
     var maxId = 0;
