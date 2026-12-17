@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830g-20261216-家宴补齐细分类鱼虾菜'
+        var APP_VER = 'V830f3-20261216-粘贴区改contenteditable-支持长按右键粘贴+区域内显示缩略图'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -65285,8 +65285,8 @@ function editKnowledgeItem(itemId) {
             + '<div style="width:' + _panelW + 'px;max-width:100%;min-width:0;max-height:88vh;overflow-y:auto;overflow-x:hidden;background:#fff;border-radius:14px;padding:14px;box-sizing:border-box;box-shadow:0 10px 30px rgba(0,0,0,0.2);">'
             +   '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">'
             +     '<div style="font-size:16px;font-weight:600;color:#1F2937;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">✏️ 编辑条目</div>'
-            // V830f2: 粘贴图片区（两行高），在 AI编辑 按钮左边
-            +     '<div id="_kbEditPasteArea" tabindex="0" style="flex-shrink:0;width:104px;height:40px;box-sizing:border-box;border:1px dashed #FDBA74;border-radius:8px;background:#FFFBEB;color:#C2410C;font-size:11px;line-height:1.4;display:flex;align-items:center;justify-content:center;text-align:center;cursor:pointer;outline:none;padding:2px 6px;margin:0;">在此粘贴图片<br>Ctrl+V</div>'
+            // V830f3: 粘贴图片区（两行高）—— contenteditable 才能让长按/右键菜单出现「粘贴」
+            +     '<div id="_kbEditPasteArea" contenteditable="true" spellcheck="false" role="textbox" aria-label="在此粘贴图片" style="flex-shrink:0;width:116px;height:40px;box-sizing:border-box;border:1px dashed #FDBA74;border-radius:8px;background:#FFFBEB;color:#C2410C;font-size:11px;line-height:1.35;display:flex;align-items:center;justify-content:center;gap:3px;text-align:center;cursor:pointer;outline:none;padding:2px 4px;margin:0;overflow:hidden;caret-color:transparent;"></div>'
             // V830f: AI编辑按钮放在右上角 × 的左边
             +     '<button type="button" id="_kbEditAi" style="flex-shrink:0;padding:5px 10px;border:1px solid #FED7AA;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:12px;cursor:pointer;white-space:nowrap;">AI编辑</button>'
             +     '<button type="button" id="_kbEditCancel" aria-label="关闭" style="flex-shrink:0;width:32px;height:32px;padding:0;margin:0;border:none;border-radius:50%;background:#F3F4F6;color:#6B7280;font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">×</button>'
@@ -65312,6 +65312,7 @@ function editKnowledgeItem(itemId) {
             if (!_imgArea) return;
             if (!_stagedImgs.length) {
                 _imgArea.innerHTML = '<span style="font-size:12px;color:#9CA3AF;">暂无图片</span>';
+                if (typeof _renderPasteArea === 'function') _renderPasteArea();
                 return;
             }
             _imgArea.innerHTML = _stagedImgs.map(function(src, idx) {
@@ -65330,6 +65331,7 @@ function editKnowledgeItem(itemId) {
                     };
                 })(parseInt(_rms[_i].getAttribute('data-rm'), 10));
             }
+            if (typeof _renderPasteArea === 'function') _renderPasteArea();
         }
         _renderImgs();
 
@@ -65365,8 +65367,20 @@ function editKnowledgeItem(itemId) {
             };
         }
 
-        // V830f2: 粘贴图片区 —— 监听 paste 事件，把剪贴板图片读成 dataURL 暂存（保存后才落库）
+        // V830f3: 粘贴图片区 —— contenteditable 才能唤出系统「粘贴」菜单（长按/右键），并在本区域内显示缩略图
         var _pasteArea = document.getElementById('_kbEditPasteArea');
+        var _PASTE_HINT = '<span style="pointer-events:none;line-height:1.35;">在此粘贴图片<br>长按或右键粘贴</span>';
+        var _renderPasteArea = function() {
+            if (!_pasteArea) return;
+            if (!_stagedImgs.length) { _pasteArea.innerHTML = _PASTE_HINT; return; }
+            _pasteArea.innerHTML = _stagedImgs.slice(0, 3).map(function(src) {
+                return '<img src="' + src + '" style="width:32px;height:32px;object-fit:cover;border-radius:4px;display:block;flex-shrink:0;pointer-events:none;" />';
+            }).join('') + (_stagedImgs.length > 3
+                ? '<span style="font-size:11px;color:#C2410C;pointer-events:none;">+' + (_stagedImgs.length - 3) + '</span>'
+                : '');
+        };
+        _renderPasteArea();
+
         var _handlePaste = function(ev) {
             try {
                 var cd = ev.clipboardData || window.clipboardData;
@@ -65380,6 +65394,7 @@ function editKnowledgeItem(itemId) {
                 }
                 if (!_files.length) return; // 剪贴板没有图片 → 不拦截，文本框正常粘贴文字
                 ev.preventDefault();
+                ev.stopPropagation(); // 避免弹窗级监听重复入队
                 var _pend = _files.length, _add = 0;
                 for (var _j = 0; _j < _files.length; _j++) {
                     (function(_file) {
@@ -65389,13 +65404,11 @@ function editKnowledgeItem(itemId) {
                             _add++;
                             if (--_pend === 0) {
                                 _renderImgs();
-                                if (_pasteArea) {
-                                    _pasteArea.innerHTML = '已粘贴 ' + _stagedImgs.length + ' 张<br>可继续粘贴';
-                                }
+                                _renderPasteArea();
                                 showToast('已粘贴 ' + _add + ' 张图片，点"保存"生效');
                             }
                         };
-                        _r.onerror = function() { if (--_pend === 0) _renderImgs(); };
+                        _r.onerror = function() { if (--_pend === 0) { _renderImgs(); _renderPasteArea(); } };
                         _r.readAsDataURL(_file);
                     })(_files[_j]);
                 }
@@ -65404,8 +65417,11 @@ function editKnowledgeItem(itemId) {
         if (_pasteArea) {
             _pasteArea.addEventListener('paste', _handlePaste);
             _pasteArea.onclick = function() { try { _pasteArea.focus(); } catch (e) {} };
+            // 只允许贴图，禁止键入/拖入任何文字内容
+            _pasteArea.addEventListener('beforeinput', function(ev) { ev.preventDefault(); });
+            _pasteArea.addEventListener('drop', function(ev) { ev.preventDefault(); });
         }
-        // 弹窗内任意位置 Ctrl+V 都能粘贴图片（文本框粘贴文字不受影响）
+        // 弹窗内任意位置 Ctrl+V 也能粘贴图片（文本框粘贴文字不受影响）
         if (_modal) _modal.addEventListener('paste', _handlePaste);
 
         var _tEl = document.getElementById('_kbEditTitle');
