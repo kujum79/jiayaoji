@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830h-20261217-集食录细分类归一化+自动推断+必填校验+旧数据补细分类'
+        var APP_VER = 'V830h1-20261217-细分类渲染时实时推断+绕过lsSet同步守卫强制落盘'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -9276,6 +9276,17 @@ window._jrInferLeaf = function(subCat, title, extra) {
     return '';
 };
 
+// V830h1: dietKnowledge 强制落盘 —— 绕过 lsSet 里「刚同步 10 秒内跳过写入」的守卫。
+//         那个守卫是为防 migrate IIFE 覆盖公共层 merge 结果而设，但本迁移与集食录保存恰恰
+//         都发生在同步完成之后（__runAfterSync 就是等同步标记），不绕过的话写入会被静默丢弃：
+//         内存里改好了、localStorage 仍是旧值，一刷新就回退。
+window._dkForceSave = function(arr) {
+    var _flag = null;
+    try { _flag = localStorage.getItem('__dietKnowledge_synced'); localStorage.removeItem('__dietKnowledge_synced'); } catch(e) {}
+    try { lsSet('dietKnowledge', JSON.stringify(arr)); } catch(e) {}
+    try { if (_flag) localStorage.setItem('__dietKnowledge_synced', _flag); } catch(e2) {}
+};
+
 // V830q-fix: 集食录旧数据补 leafCategory（幂等，多次检查确保全覆盖）
 __runAfterSync(function() {
     try {
@@ -9327,7 +9338,7 @@ __runAfterSync(function() {
             }
         });
         if (fixed > 0) {
-            lsSet('dietKnowledge', JSON.stringify(dk));
+            window._dkForceSave(dk);
             dietKnowledge = dk;
             console.log('[V830q-fix] 补字段：' + fixed + ' 处（leafCategory/category/createdBy/familyId）');
         }
@@ -62086,7 +62097,21 @@ function _saLibPathNames(key) {
 // 条目分类字段兼容取法（mainCategory/categoryId 等新旧字段并存）
 function _saLibMainOf(k) { return String(k.mainCategory || k.categoryId || ''); }
 function _saLibSubOf(k) { return String(k.subCategory || k.subCategoryId || ''); }
-function _saLibLeafOf(k) { return String(k.leafCategory || k.leafCategoryId || ''); }
+function _saLibLeafOf(k) {
+    var v = String(k.leafCategory || k.leafCategoryId || '');
+    if (v) return v;
+    // V830h1: 老数据没写 leafCategory → 渲染时按「菜名 + 标签」实时推断，保证细分类节点能正确归位。
+    //         不依赖迁移是否落盘（迁移的 lsSet 会被「刚同步 10 秒内跳过写入」守卫静默丢弃），
+    //         所以这里兜底；只对食谱生效，食养/节气等其它主分类的 leaf 语义不同，不参与推断。
+    if (k && String(k.mainCategory || '') === 'recipe' && typeof window._jrInferLeaf === 'function') {
+        var sub = String(k.subCategory || k.subCategoryId || '');
+        if (sub) {
+            var extra = Array.isArray(k.tags) ? k.tags.join(' ') : '';
+            return window._jrInferLeaf(sub, k.title, extra) || '';
+        }
+    }
+    return '';
+}
 // 当前节点下全部公共条目：父节点=含全部后代；叶子匹配兼容二层（父即叶子）与三层树数据
 // V635: 条目 sub/leaf 字段存的可能是名称（添加表单/审核流程按名称存），而自定义分类节点 id 是 cat_<时间戳>——
 // 各级同时接受 id 与显示名两种值比对（id/名称双兼容），否则自定义分类恒显示 0 篇
@@ -96955,7 +96980,9 @@ function _jrSave() {
         auditStatus: 'approved',
     };
     dietKnowledge.push(item);
-    try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {}
+    // V830h1: 必须绕过 lsSet 的「刚同步 10 秒内跳过写入」守卫，否则刚打开页面就保存会被静默丢弃
+    if (typeof window._dkForceSave === 'function') { window._dkForceSave(dietKnowledge); }
+    else { try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {} }
     // V829c: 先关 modal 再 toast —— 不用 alert，避免微信 WebView 定位错乱
     _jrClose();
     var savedMsg = '✅ 已保存 → ' + (_isAdmin ? '🌍 公共文库' : '👨‍👩‍👧 家庭文库') + ' → 📖 ' + subCat + (sub2Cat ? ' · ' + sub2Cat : '');
