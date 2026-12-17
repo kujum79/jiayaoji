@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830h1-20261217-细分类渲染时实时推断+绕过lsSet同步守卫强制落盘'
+        var APP_VER = 'V830i-20261217-集食录精简为纯文案单入口+食材弹窗编辑+三餐/采购联动+文库搜索'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62520,15 +62520,90 @@ function _kbBrRenderMain() {
         return;
     }
     var names = _saLibPathNames(_kbBrSel);
-    var res = _kbBrItemsForNode(_kbBrSel);
-    // V830u: 去掉顶部面包屑，卡片更清爽
-    var html = '';
-    if (!res.items.length) {
-        html += '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;background:#FBF6EF;border:1px dashed #EADFD0;border-radius:12px;">该分类暂无内容</div>';
+    // V830i: 搜索框常驻右栏顶部，列表单独渲染（避免重绘输入框丢失焦点/光标）
+    main.innerHTML = '<div id="kbBrSearchBar"></div><div id="kbBrListBox"></div>';
+    _kbBrRenderSearchBar();
+    _kbBrRenderList();
+}
+// V830i: 饮食文库搜索（标题 / 食材名 / 分类名 / 标签），与左侧分类筛选叠加
+var _kbBrKw = '';
+function _kbBrRenderSearchBar() {
+    var box = document.getElementById('kbBrSearchBar');
+    if (!box) return;
+    box.innerHTML = '<div style="position:relative;margin-bottom:10px;">'
+      + '<input id="kbBrKw" type="search" value="' + escapeHtml(_kbBrKw) + '" placeholder="🔍 搜索标题 / 食材 / 分类关键词" '
+      + 'oninput="_kbBrOnSearch(this.value)" '
+      + 'style="width:100%;box-sizing:border-box;padding:9px 34px 9px 12px;border:1px solid #E5E7EB;border-radius:10px;font-size:13px;outline:none;background:#fff;">'
+      + '<button type="button" id="kbBrKwClear" onclick="_kbBrOnSearch(\'\')" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:#9CA3AF;font-size:16px;cursor:pointer;padding:2px 6px;display:' + (_kbBrKw ? 'block' : 'none') + ';">×</button>'
+      + '</div>';
+}
+function _kbBrOnSearch(v) {
+    _kbBrKw = String(v || '').trim();
+    var clr = document.getElementById('kbBrKwClear');
+    if (clr) clr.style.display = _kbBrKw ? 'block' : 'none';
+    var inp = document.getElementById('kbBrKw');
+    if (inp && inp.value !== String(v || '')) inp.value = String(v || '');
+    _kbBrRenderList();
+}
+function _kbBrMatchKw(k, kw) {
+    var parts = [k.title, k.subCategory, k.sub2Category, k.leafCategory, k.category];
+    if (Array.isArray(k.tags)) parts.push(k.tags.join(' '));
+    // 食材名：只解析 rawRecipe 的 ingredients，不扫 content（避免大文本开销）
+    try {
+        var rr = k.rawRecipe ? JSON.parse(k.rawRecipe) : null;
+        if (rr && rr.ingredients && rr.ingredients.length) {
+            for (var i = 0; i < rr.ingredients.length; i++) {
+                var ing = rr.ingredients[i];
+                parts.push(ing && ing.name ? ing.name : (typeof ing === 'string' ? ing : ''));
+            }
+        }
+    } catch(e) {}
+    return parts.filter(Boolean).join(' ').toLowerCase().indexOf(kw) >= 0;
+}
+function _kbBrSearchItems(key, pool) {
+    var kw = String(_kbBrKw || '').toLowerCase();
+    if (!kw) return _kbBrItemsForNode(key).items;
+    var segs = _kbBrStripFamKey(key).split('|').filter(Boolean);
+    var names = _saLibPathNames(key);
+    var mainId = segs[0] || '', subId = segs[1] || '', leafId = segs[2] || '';
+    var mainName = names[0] || '', subName = names[1] || '', leafName = names[2] || '';
+    var m = function(val, id, name) { return val === id || (!!name && val === name); };
+    return (pool || []).filter(function(k) {
+        if (!k) return false;
+        // 分类叠加：叶节点严格匹配；子分类允许其下任意细分类；主分类允许其下全部
+        if (mainId && !m(_saLibMainOf(k), mainId, mainName)) return false;
+        if (subId && !m(_saLibSubOf(k), subId, subName)) return false;
+        if (leafId && !m(_saLibLeafOf(k), leafId, leafName)) return false;
+        return _kbBrMatchKw(k, kw);
+    });
+}
+function _kbBrRenderList() {
+    var box = document.getElementById('kbBrListBox');
+    if (!box) return;
+    var key = _kbBrSel || '';
+    var items;
+    if (_kbBrKw) {
+        var isFam = _kbBrIsFamKey(key);
+        var pool = _kbBrPool().filter(function(k) {
+            if (!k) return false;
+            return isFam ? String(k.layer || '') === 'family' : String(k.layer || '') === 'public';
+        });
+        items = _kbBrSearchItems(key, pool);
     } else {
-        html += res.items.map(_kbBrItemHtml).join('');
+        items = _kbBrItemsForNode(key).items;
     }
-    main.innerHTML = html;
+    var html = '';
+    if (_kbBrKw) {
+        html += '<div style="padding:2px 2px 8px;font-size:12px;color:#9CA3AF;">🔍 搜索「' + escapeHtml(_kbBrKw) + '」· 共 ' + items.length + ' 条</div>';
+    }
+    if (!items.length) {
+        html += _kbBrKw
+            ? '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;background:#FBF6EF;border:1px dashed #EADFD0;border-radius:12px;">没有找到包含「' + escapeHtml(_kbBrKw) + '」的内容<div style="font-size:12px;margin-top:6px;color:#B8A892;">换个关键词，或点左侧其它分类</div></div>'
+            : '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;background:#FBF6EF;border:1px dashed #EADFD0;border-radius:12px;">该分类暂无内容</div>';
+    } else {
+        html += items.map(_kbBrItemHtml).join('');
+    }
+    box.innerHTML = html;
 }
 // 状态初始化与兜底：V692 默认全部收起、只显示主分类行（点三角手动展开子分类）；默认选中「食材」；失效 key 回落
 function _kbBrEnsureState() {
@@ -96578,29 +96653,35 @@ function _jrClose() {
     if (m) m.style.display = 'none';
 }
 function _jrReset() {
-    _jrState = { tab: 'text', loading: false, recipe: null };
+    // V830i: 截图路径已下线，状态只保留文案识别所需字段
+    _jrState = { loading: false, recipe: null, sourceText: '' };
     _jrRender();
 }
 function _jrRender() {
     var body = document.getElementById('jrBody');
     if (!body) return;
     if (_jrState.recipe) { _jrRenderRecipe(body); return; }
+    _jrEnsureStyle();
     if (_jrState.loading) {
         body.innerHTML = '<div style="text-align:center;padding:40px 0;color:#F97316;">'
                        + '<div style="font-size:32px;">🍳</div>'
-                       + '<div style="margin-top:8px;font-weight:700;">AI大厨正在抄写菜谱...</div>'
-                       + '<div style="font-size:12px;color:#9CA3AF;margin-top:4px;">预计 5-15 秒</div></div>';
+                       + '<div style="margin-top:8px;font-weight:700;">AI大厨正在识别菜谱…</div>'
+                       + '<div style="margin:14px auto 0;width:180px;height:6px;border-radius:3px;background:#FED7AA;overflow:hidden;">'
+                       + '  <div style="width:38%;height:100%;border-radius:3px;background:linear-gradient(90deg,#F97316,#EA580C);animation:_jrIndeterminate 1.2s ease-in-out infinite;"></div>'
+                       + '</div>'
+                       + '<div style="font-size:12px;color:#9CA3AF;margin-top:8px;">请稍候，约需数秒</div></div>';
         return;
     }
-    body.innerHTML =
-        // Tab 切换（Path C 文字优先）
-        '<div style="display:flex;gap:4px;margin-bottom:14px;background:#F3F4F6;padding:4px;border-radius:12px;">'
-      + '  <button onclick="_jrSwitchTab(\'text\')" id="jrTabText" style="flex:1;padding:8px;font-size:13px;font-weight:700;border:none;border-radius:9px;cursor:pointer;background:' + (_jrState.tab==='text'?'#fff':'transparent') + ';color:' + (_jrState.tab==='text'?'#C2410C':'#9CA3AF') + ';box-shadow:' + (_jrState.tab==='text'?'0 1px 3px rgba(0,0,0,.1)':'none') + ';">📝 粘贴文案</button>'
-      + '  <button onclick="_jrSwitchTab(\'image\')" id="jrTabImg" style="flex:1;padding:8px;font-size:13px;font-weight:700;border:none;border-radius:9px;cursor:pointer;background:' + (_jrState.tab==='image'?'#fff':'transparent') + ';color:' + (_jrState.tab==='image'?'#C2410C':'#9CA3AF') + ';box-shadow:' + (_jrState.tab==='image'?'0 1px 3px rgba(0,0,0,.1)':'none') + ';">📷 视频截图</button>'
-      + '</div>'
-      + (_jrState.tab === 'text' ? _jrTextPanel() : _jrImagePanel());
+    body.innerHTML = _jrTextPanel();
 }
-function _jrSwitchTab(tab) { _jrState.tab = tab; _jrRender(); }
+// V830i: 不确定进度条动画（只注入一次）
+function _jrEnsureStyle() {
+    if (document.getElementById('jrIndeterminateStyle')) return;
+    var st = document.createElement('style');
+    st.id = 'jrIndeterminateStyle';
+    st.textContent = '@keyframes _jrIndeterminate{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}';
+    document.head.appendChild(st);
+}
 function _jrTextPanel() {
     var famFid = typeof getFamilyId === 'function' ? (getFamilyId() || '') : '';
     return '<div>'
@@ -96611,55 +96692,13 @@ function _jrTextPanel() {
       + '    placeholder="例如：番茄鸡蛋面！今天教大家做一个超简单的番茄鸡蛋面...（复制视频分享时那段文字就行）"'
       + '    style="width:100%;min-height:140px;padding:12px;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;resize:vertical;box-sizing:border-box;outline:none;font-family:inherit;"'
       + '    onfocus="this.style.borderColor=\'#F97316\'" onblur="this.style.borderColor=\'#E5E7EB\'"></textarea>'
-      + '  <button onclick="_jrAutoParse(\'' + famFid + '\')" style="width:100%;margin-top:10px;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别菜谱</button>'
+      + '  <button type="button" onclick="_jrReadClipboard()" style="margin-top:8px;padding:6px 12px;border:1px solid #FED7AA;background:#FFF7ED;color:#C2410C;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">📋 读取剪贴板</button>'
+      + '  <button type="button" onclick="_jrAutoParse(\'' + famFid + '\')" style="width:100%;margin-top:10px;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别菜谱</button>'
       + '</div>';
 }
-function _jrImagePanel() {
-    return '<div>'
-      + '  <div style="font-size:12px;color:#9CA3AF;margin-bottom:8px;">'
-      + '    复制抖音/小红书链接，或截取 1-3 张关键画面（成品/食材/步骤），AI 即可生成菜谱'
-      + '  </div>'
-      + '  <div id="jrImgGrid" style="display:flex;gap:8px;flex-wrap:wrap;"></div>'
-      + '  <input type="file" accept="image/*" multiple onchange="_jrOnPickFiles(this.files)" '
-      + '    style="display:none;" id="jrImgInput">'
-      + '  <button onclick="document.getElementById(\'jrImgInput\').click()" '
-      + '    style="width:100%;margin-top:10px;padding:12px;border:1px dashed #F97316;background:#FFF7ED;color:#EA580C;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📷 选择视频截图</button>'
-      + '</div>';
-}
-var _jrImages = [];
-function _jrOnPickFiles(files) {
-    if (!files || !files.length) return;
-    var readOne = function(i) {
-        if (i >= files.length || _jrImages.length >= 5) { _jrRenderImgGrid(); return; }
-        var reader = new FileReader();
-        reader.onload = function(e) {
-            _jrImages.push(e.target.result);
-            readOne(i + 1);
-        };
-        reader.readAsDataURL(files[i]);
-    };
-    readOne(0);
-}
-function _jrRenderImgGrid() {
-    var grid = document.getElementById('jrImgGrid');
-    if (!grid) return;
-    var html = '';
-    for (var i = 0; i < _jrImages.length; i++) {
-        html += '<div style="position:relative;width:80px;height:80px;border-radius:10px;overflow:hidden;">'
-              + '  <img src="' + _jrImages[i] + '" style="width:100%;height:100%;object-fit:cover;">'
-              + '  <button onclick="_jrImages.splice(' + i + ',1);_jrRenderImgGrid();" style="position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.5);color:#fff;border:none;cursor:pointer;font-size:12px;line-height:1;">×</button>'
-              + '</div>';
-    }
-    if (_jrImages.length < 5) {
-        html += '<button onclick="document.getElementById(\'jrImgInput\').click()" '
-              + 'style="width:80px;height:80px;border:1.5px dashed #FED7AA;background:#FFF7ED;border-radius:10px;color:#C2410C;font-size:28px;cursor:pointer;">＋</button>';
-    }
-    grid.innerHTML = html;
-    // 加识别按钮
-    var famFid = typeof getFamilyId === 'function' ? (getFamilyId() || '') : '';
-    html += '<button onclick="_jrParseImages(\'' + famFid + '\')" style="width:100%;margin-top:10px;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别</button>';
-    grid.insertAdjacentHTML('afterend', html);
-}
+// V830i: 视频截图 Tab / 上传区 / 图片网格已整体下线（只保留粘贴文案单入口）
+// V830i: 图片选择逻辑已下线
+// V830i: 图片网格渲染逻辑已下线
 // V800: 智能一键识别——先看 textarea，没内容自动读剪贴板
 async function _jrAutoParse(famFid) {
     var ta = document.getElementById('jrTextArea');
@@ -96681,29 +96720,27 @@ async function _jrAutoParse(famFid) {
         } catch(e) { /* 剪贴板权限被拒，继续往下 */ }
     }
     // 3. 剪贴板也没 → 提示用户手动粘贴
-    alert('请先粘贴视频分享文案或菜谱文字，再点此按钮');
+    showToast('请先粘贴视频分享文案或菜谱文字，再点此按钮');
     if (ta) ta.focus();
 }
-function _jrReadClipboard(famFid) {
+// V830i: 【📋 读取剪贴板】——只把内容填进输入框交给用户确认/修改，不自动开跑
+function _jrReadClipboard() {
     if (!navigator.clipboard || !navigator.clipboard.readText) {
-        alert('您的浏览器不支持自动读剪贴板，请长按输入框手动粘贴');
+        showToast('当前浏览器不支持读取剪贴板，请长按输入框手动粘贴');
         return;
     }
     navigator.clipboard.readText().then(function(text) {
+        var t = (text || '').trim();
+        if (t.length < 3) { showToast('剪贴板是空的，请先去抖音/小红书复制分享文案'); return; }
         var ta = document.getElementById('jrTextArea');
-        if (ta) ta.value = text || '';
-        if (text && text.trim().length >= 3) {
-            // 读成功自动开始识别（一步完成）
-            _jrParseText(famFid);
-        } else {
-            alert('剪贴板是空的，请先去抖音/小红书复制分享文案');
-        }
-    }).catch(function() { alert('剪贴板读取被拒绝，请手动粘贴后点"🚀 开始识别"'); });
+        if (ta) { ta.value = t; try { ta.focus(); } catch(e) {} }
+        showToast('✅ 已读取剪贴板内容，可修改后点「开始识别菜谱」');
+    }).catch(function() { showToast('剪贴板读取被拒绝，请长按输入框手动粘贴'); });
 }
 async function _jrParseText(famFid) {
     var ta = document.getElementById('jrTextArea');
     var text = (ta ? ta.value : '').trim();
-    if (text.length < 3) { alert('请粘贴视频分享文案或菜谱文字'); return; }
+    if (text.length < 3) { showToast('请粘贴视频分享文案或菜谱文字'); return; }
     _jrState.loading = true; _jrRender();
     try {
         var r = await fetch('/api/recipe_from_text', {
@@ -96712,28 +96749,12 @@ async function _jrParseText(famFid) {
             body: JSON.stringify({ text: text, familyId: famFid }),
         });
         var d = await r.json();
-        if (!d.ok) { alert(d.error || '识别失败'); _jrState.loading = false; _jrRender(); return; }
+        if (!d.ok) { showToast(d.error || '识别失败'); _jrState.loading = false; _jrRender(); return; }
         _jrState.recipe = d.recipe;
         _jrState.sourceText = text;
         _jrState.loading = false;
         _jrRender();
-    } catch(e) { alert('网络错误，请重试'); _jrState.loading = false; _jrRender(); }
-}
-async function _jrParseImages(famFid) {
-    if (!_jrImages.length) { alert('请先上传截图'); return; }
-    _jrState.loading = true; _jrRender();
-    try {
-        var r = await fetch('/api/recipe_from_images', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-family-id': famFid },
-            body: JSON.stringify({ images: _jrImages, familyId: famFid }),
-        });
-        var d = await r.json();
-        if (!d.ok) { alert(d.error || '识别失败'); _jrState.loading = false; _jrRender(); return; }
-        _jrState.recipe = d.recipe;
-        _jrState.loading = false;
-        _jrRender();
-    } catch(e) { alert('网络错误，请重试'); _jrState.loading = false; _jrRender(); }
+    } catch(e) { showToast('网络错误，请重试'); _jrState.loading = false; _jrRender(); }
 }
 function _jrRenderRecipe(body) {
     var r = _jrState.recipe || {};
@@ -96785,20 +96806,135 @@ function _jrRenderRecipe(body) {
       + _jrRecipeCatOptions()
       // 按钮组
       + '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'
-      + '    <button onclick="_jrSave()" style="padding:12px;border:none;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📥 保存到' + ((typeof isSuperAdmin === 'function' && isSuperAdmin()) ? '公共文库' : '家庭文库') + '</button>'
-      + '    <button onclick="_jrReedit()" style="padding:12px;border:1px solid #E5E7EB;background:#fff;color:#6B7280;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🔄 换一条</button>'
+      + '    <button type="button" onclick="_jrAddToPlan()" style="padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🍽️ 加入今明三餐</button>'
+      + '    <button type="button" onclick="_jrAddToCart()" style="padding:12px;border:none;background:linear-gradient(135deg,#3B82F6,#2563EB);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🛒 加入采购清单</button>'
+      + '    <button type="button" onclick="_jrSave()" style="padding:12px;border:none;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">📥 保存到' + ((typeof isSuperAdmin === 'function' && isSuperAdmin()) ? '公共文库' : '家庭文库') + '</button>'
+      + '    <button type="button" onclick="_jrReedit()" style="padding:12px;border:1px solid #E5E7EB;background:#fff;color:#6B7280;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🔄 换一条</button>'
       + '  </div></div>';
     body.innerHTML = h;
 }
+// V830i: 食材编辑改自建 DOM 弹窗（微信 WebView 不支持 prompt()，V830e8 已踩过）
 function _jrEditIng(i) {
-    var ing = _jrState.recipe.ingredients[i];
+    var r = _jrState.recipe || {};
+    var ing = (r.ingredients || [])[i];
     if (!ing) return;
-    var nv = prompt('修改用量（单位：克/毫升/个/份）', ing.amount || '');
-    if (nv === null) return;
-    _jrState.recipe.ingredients[i].amount = nv.trim();
+    var old = document.getElementById('jrIngEditOverlay');
+    if (old) old.remove();
+    var overlay = document.createElement('div');
+    overlay.id = 'jrIngEditOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(31,41,55,.5);display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
+    overlay.innerHTML =
+        '<div style="background:#fff;border-radius:16px;width:320px;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,.2);overflow:hidden;">'
+      + '  <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #F3F4F6;">'
+      + '    <div style="font-size:16px;font-weight:700;color:#374151;">编辑食材</div>'
+      + '    <button type="button" onclick="document.getElementById(\'jrIngEditOverlay\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#9CA3AF;padding:0 4px;">✕</button>'
+      + '  </div>'
+      + '  <div style="padding:14px 16px;">'
+      + '    <div style="font-size:12px;color:#6B7280;margin-bottom:4px;">食材名</div>'
+      + '    <input id="jrIngName" type="text" value="' + escapeHtml(ing.name || '') + '" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;outline:none;">'
+      + '    <div style="font-size:12px;color:#6B7280;margin:12px 0 4px;">用量（克/毫升/个/份）</div>'
+      + '    <input id="jrIngAmount" type="text" value="' + escapeHtml(ing.amount || '') + '" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;outline:none;">'
+      + '  </div>'
+      + '  <div style="display:flex;gap:8px;padding:10px 16px 14px;">'
+      + '    <button type="button" onclick="document.getElementById(\'jrIngEditOverlay\').remove()" style="flex:1;padding:10px;background:#F3F4F6;color:#6B7280;border:none;border-radius:10px;font-size:14px;cursor:pointer;">取消</button>'
+      + '    <button type="button" onclick="_jrEditIngConfirm(' + i + ')" style="flex:1;padding:10px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">确定</button>'
+      + '  </div>'
+      + '</div>';
+    document.body.appendChild(overlay);
+    var nm = document.getElementById('jrIngName');
+    if (nm) { try { nm.focus(); nm.select(); } catch(e) {} }
+}
+function _jrEditIngConfirm(i) {
+    var r = _jrState.recipe || {};
+    var ing = (r.ingredients || [])[i];
+    var ov = document.getElementById('jrIngEditOverlay');
+    if (!ing) { if (ov) ov.remove(); return; }
+    var nm = document.getElementById('jrIngName');
+    var am = document.getElementById('jrIngAmount');
+    var name = (nm ? nm.value : '').trim();
+    if (!name) { showToast('食材名不能为空'); return; }
+    ing.name = name;
+    ing.amount = (am ? am.value : '').trim();
+    if (ov) ov.remove();
     _jrRender();
 }
-function _jrReedit() { _jrState.recipe = null; _jrImages = []; _jrRender(); }
+function _jrReedit() { _jrState.recipe = null; _jrRender(); }
+// V830i: 卡片一键加入今明三餐（复用文库详情页的「今天/明天 × 早/中/晚」选择与写入格式）
+var _jrPendingDish = '';
+function _jrAddToPlan() {
+    var r = _jrState.recipe || {};
+    var dishName = String(r.dish_name || '未命名').trim();
+    if (typeof requireLogin === 'function' && !requireLogin('加入今明三餐')) return;
+    if (typeof cleanDishName === 'function') { try { var cn = cleanDishName(dishName); if (cn) dishName = cn; } catch(e) {} }
+    _jrPendingDish = dishName;
+    var old = document.getElementById('addToPlanOverlay');
+    if (old) old.remove();
+    var now = new Date();
+    var pad2 = function(n) { return n < 10 ? '0' + n : '' + n; };
+    var todayKey = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
+    var tmr = new Date(now.getTime() + 86400000);
+    var tmrKey = tmr.getFullYear() + '-' + pad2(tmr.getMonth() + 1) + '-' + pad2(tmr.getDate());
+    var weekNames = ['周日','周一','周二','周三','周四','周五','周六'];
+    var mealBtns = function(dk) {
+        return '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">'
+          + '<button type="button" onclick="_jrPlanPick(\'' + dk + '\',\'breakfast\')" style="padding:10px 4px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;font-size:13px;font-weight:700;color:#D97706;cursor:pointer;">🌅 早餐</button>'
+          + '<button type="button" onclick="_jrPlanPick(\'' + dk + '\',\'lunch\')" style="padding:10px 4px;background:#FEF3C7;border:1px solid #FCD34D;border-radius:10px;font-size:13px;font-weight:700;color:#B45309;cursor:pointer;">☀️ 午餐</button>'
+          + '<button type="button" onclick="_jrPlanPick(\'' + dk + '\',\'dinner\')" style="padding:10px 4px;background:#FEE2E2;border:1px solid #FCA5A5;border-radius:10px;font-size:13px;font-weight:700;color:#DC2626;cursor:pointer;">🌙 晚餐</button>'
+          + '</div>';
+    };
+    var overlay = document.createElement('div');
+    overlay.id = 'addToPlanOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(31,41,55,.5);display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
+    overlay.innerHTML = '<div style="background:#fff;border-radius:16px;width:320px;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,.2);overflow:hidden;">'
+      + '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #F3F4F6;">'
+      + '<div style="font-size:16px;font-weight:700;color:#374151;">🍽️ 加入今明三餐</div>'
+      + '<button type="button" onclick="document.getElementById(\'addToPlanOverlay\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#9CA3AF;padding:0 4px;">✕</button>'
+      + '</div>'
+      + '<div style="padding:14px 16px;">'
+      + '<div style="font-size:13px;color:#6B7280;margin-bottom:12px;">「' + escapeHtml(dishName) + '」加入哪一餐？</div>'
+      + '<div style="font-size:12px;font-weight:700;color:#9CA3AF;margin-bottom:6px;">📅 今天（' + (now.getMonth()+1) + '月' + now.getDate() + '日 ' + weekNames[now.getDay()] + '）</div>'
+      + mealBtns(todayKey)
+      + '<div style="font-size:12px;font-weight:700;color:#9CA3AF;margin:12px 0 6px;">📅 明天（' + (tmr.getMonth()+1) + '月' + tmr.getDate() + '日 ' + weekNames[tmr.getDay()] + '）</div>'
+      + mealBtns(tmrKey)
+      + '</div></div>';
+    document.body.appendChild(overlay);
+}
+function _jrPlanPick(dateKey, mealType) {
+    var dishName = _jrPendingDish;
+    if (!dishName) { showToast('菜名丢失，请重新识别'); return; }
+    if (typeof requireLogin === 'function' && !requireLogin('加入今明三餐')) return;
+    var mealPlans = JSON.parse(lsGet('mealPlans') || '{}');
+    var day = mealPlans[dateKey] || {};
+    var list = day[mealType] || [];
+    if (!list.some(function(x) { return x && x.name === dishName; })) {
+        list.push({ name: dishName, source: 'knowledge', sourceId: '', createdAt: new Date().toISOString() });
+    }
+    day[mealType] = list;
+    mealPlans[dateKey] = day;
+    lsSet('mealPlans', JSON.stringify(mealPlans));
+    var labels = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐' };
+    var ov = document.getElementById('addToPlanOverlay');
+    if (ov) ov.remove();
+    showToast('✅ 已加入 ' + dateKey + ' · ' + labels[mealType] + ' · ' + dishName);
+}
+// V830i: 卡片一键把食材并入采购清单（复用 mergeShoppingList 去重合并）
+function _jrAddToCart() {
+    var r = _jrState.recipe || {};
+    var ing = r.ingredients || [];
+    var names = [];
+    for (var i = 0; i < ing.length; i++) {
+        var n = String((ing[i] && ing[i].name) || '').trim();
+        if (n && names.indexOf(n) < 0) names.push(n);
+    }
+    if (!names.length) { showToast('这道菜没有食材可加入'); return; }
+    if (typeof mergeShoppingList !== 'function') { showToast('采购清单不可用'); return; }
+    try {
+        mergeShoppingList(names, String(r.dish_name || '集食录'));
+        showToast('🛒 已把 ' + names.length + ' 项食材加入采购清单');
+    } catch(e) { showToast('加入采购清单失败，请重试'); }
+}
 // V801: 食谱子分类→细分类映射（与 DEFAULT_CATEGORY_TREE 一致）
 var _JR_RECIPE_SUBCATS = {
     '家宴': ['凉菜', '快手炒', '硬菜', '鱼虾菜', '蒸菜', '火锅', '宴客汤', '甜品'],
@@ -96986,11 +97122,11 @@ function _jrSave() {
     // V829c: 先关 modal 再 toast —— 不用 alert，避免微信 WebView 定位错乱
     _jrClose();
     var savedMsg = '✅ 已保存 → ' + (_isAdmin ? '🌍 公共文库' : '👨‍👩‍👧 家庭文库') + ' → 📖 ' + subCat + (sub2Cat ? ' · ' + sub2Cat : '');
-    if (typeof showToast === 'function') { showToast(savedMsg); } else { alert(savedMsg); }
+    showToast(savedMsg);
     } catch(e) {
         console.error('_jrSave error:', e);
         _jrClose();  // 出错也先关 modal
-        alert('保存出错了：' + (e && e.message ? e.message : e));
+        showToast('保存出错了：' + (e && e.message ? e.message : e));
     }
 }
 

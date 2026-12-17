@@ -9455,8 +9455,15 @@ class RecipeDetailReq(BaseModel):
     rid: str = Field(default="", max_length=40)
 
 
+# ==============================================================================
+# 【已废弃 · V830i】本段「我的食谱库」后端实现（collected_recipes 表 + /api/recipes/* 四个接口）
+#   前端从未调用，属于死代码。集食录保存走的是 dietKnowledge → localStorage → Supabase family_data，
+#   已满足「数据存后端数据库、换手机不丢」的要求，不再需要这套独立的 SQLite 单机表。
+#   保留代码仅为避免历史数据丢失与外部调用报错；**不要在此新增功能，也不要让前端接回这里**。
+#   待确认无外部依赖后可整段删除（连同 _recipes_db / RecipeDetailReq / 四个路由）。
+# ==============================================================================
 def _recipes_db():
-    """V736: 食谱库 SQLite 连接（带 familyId 隔离）"""
+    """V736: 食谱库 SQLite 连接（带 familyId 隔离）【V830i 已废弃，前端不调用】"""
     _FH_DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = _sqlite3.connect(str(_FH_DB_PATH), timeout=10)
     conn.row_factory = _sqlite3.Row
@@ -9510,8 +9517,8 @@ async def recipe_from_text(req: RecipeFromTextReq):
 
 @app.post("/api/recipe_from_images", dependencies=[Depends(check_ai_quota)])
 async def recipe_from_images(req: RecipeFromImagesReq):
-    """V736: 视频截图 → 食谱 JSON（多模态大模型看画面识别）。
-    用户上传 1-3 张视频关键帧，AI 看图识别食材 + 步骤。"""
+    """V736: 视频截图 → 食谱 JSON（多模态大模型看画面识别）。【V830i 已废弃】
+    前端「视频截图」Tab 已整体下线，本接口无人调用；保留仅为兼容历史外部调用，确认无依赖后可删除。"""
     images = [i for i in (req.images or []) if i and isinstance(i, str) and i.startswith("data:image/")]
     if not images:
         return {"ok": False, "error": "请先上传至少 1 张视频截图"}
@@ -9546,7 +9553,7 @@ async def recipe_from_images(req: RecipeFromImagesReq):
 
 @app.post("/api/recipes/list")
 async def list_recipes(req: Request):
-    """V736: 列出该家庭收藏的食谱。POST 避开 GET catch-all（/{path:path} 静态回退）吞路由。"""
+    """V736: 列出该家庭收藏的食谱。POST 避开 GET catch-all（/{path:path} 静态回退）吞路由。【V830i 已废弃】"""
     fid = (req.headers.get("x-family-id") or "").strip()
     if not fid:
         return {"ok": False, "error": "未登录"}
@@ -9581,7 +9588,7 @@ async def list_recipes(req: Request):
 
 @app.post("/api/recipes/detail")
 async def get_recipe(req: Request, body: RecipeDetailReq):
-    """V736: 获取单个食谱详情。POST 避开 GET catch-all。"""
+    """V736: 获取单个食谱详情。POST 避开 GET catch-all。【V830i 已废弃】"""
     fid = (req.headers.get("x-family-id") or "").strip()
     rid = body.rid
     if not fid:
@@ -9610,7 +9617,7 @@ async def get_recipe(req: Request, body: RecipeDetailReq):
 
 @app.post("/api/recipes/save")
 async def save_recipe(req: SaveRecipeReq, request: Request):
-    """V736: 保存食谱到库（新存 + 更新）。"""
+    """V736: 保存食谱到库（新存 + 更新）。【V830i 已废弃，前端不调用】"""
     fid = (request.headers.get("x-family-id") or "").strip() or (req.familyId or "").strip()
     if not fid:
         return {"ok": False, "error": "未登录"}
@@ -9647,7 +9654,7 @@ async def save_recipe(req: SaveRecipeReq, request: Request):
 
 @app.post("/api/recipes/delete")
 async def delete_recipe(body: RecipeDetailReq, req: Request):
-    """V736: 删除食谱。POST 避开 catch-all。"""
+    """V736: 删除食谱。POST 避开 catch-all。【V830i 已废弃】"""
     fid = (req.headers.get("x-family-id") or "").strip()
     rid = body.rid
     if not fid:
