@@ -5243,7 +5243,6 @@ CREATE TABLE IF NOT EXISTS shared_knowledge (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sk_family_source ON shared_knowledge(family_id, source_id);
 CREATE INDEX IF NOT EXISTS idx_sk_status_time ON shared_knowledge(status, shared_at DESC);
-CREATE INDEX IF NOT EXISTS idx_sk_title_fp ON shared_knowledge(title_fp, status);
 CREATE TABLE IF NOT EXISTS share_submit_quota (
     family_id TEXT NOT NULL,
     day       TEXT NOT NULL,
@@ -5288,10 +5287,12 @@ def _shared_kb_db():
     conn.row_factory = _sqlite3.Row
     conn.executescript(_SHARE_DB_SQL)
     # 旧库补列：V830k 新增菜名指纹 title_fp（只用于「还有 N 个家庭版本」提示，不参与审核判定）
+    # 注意：索引必须在补列之后建，故不放进 _SHARE_DB_SQL（老库 executescript 会先报 no such column）
     try:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(shared_knowledge)").fetchall()}
         if "title_fp" not in cols:
             conn.execute("ALTER TABLE shared_knowledge ADD COLUMN title_fp TEXT DEFAULT ''")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sk_title_fp ON shared_knowledge(title_fp, status)")
         # 历史数据补算指纹（表很小，命中才更新）
         olds = conn.execute(
             "SELECT id, title FROM shared_knowledge WHERE title_fp IS NULL OR title_fp = '' LIMIT 500"
