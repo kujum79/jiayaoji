@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830i-20261217-集食录精简为纯文案单入口+食材弹窗编辑+三餐/采购联动+文库搜索'
+        var APP_VER = 'V830k-20261218-分享文库：食谱分享弹窗+分享文库树/列表/详情/收藏+超管审核页+菜名指纹'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62408,12 +62408,22 @@ function _kbBrItemHtml(k) {
     } else {
         _kbEditBtn = '<span style="flex-shrink:0;font-size:10px;color:#D1D5DB;margin-right:6px;">[pub]</span>';
     }
+    // V830k: 分享文库收藏条目 —— 原分享被下架时保留在自家文库，标记并给删除入口
+    var _skBadge = '';
+    if (k.sharedFrom && k.sharedFrom.sharedId) {
+        if (typeof _skStatusMap !== 'undefined' && _skStatusMap[String(k.sharedFrom.sharedId)] === 'off') {
+            _skBadge = '<span style="flex-shrink:0;margin-left:6px;padding:1px 6px;border-radius:8px;background:#FEF2F2;color:#B91C1C;font-size:10px;">原分享已下架</span>'
+                + '<button type="button" onclick="event.stopPropagation();_skDeleteCollected(\'' + idStr + '\')" title="删除这条收藏" style="flex-shrink:0;margin-left:4px;padding:4px 6px;border:1px solid #FECACA;border-radius:6px;background:#FEF2F2;color:#B91C1C;font-size:12px;cursor:pointer;line-height:1;">🗑️</button>';
+        } else {
+            _skBadge = '<span style="flex-shrink:0;margin-left:6px;font-size:10px;color:#C2410C;">分享</span>';
+        }
+    }
     return '<div class="sad-item" data-kid="' + idStr + '" style="display:flex;align-items:center;">'
         + _kbEditBtn
         + '<div class="sad-item-main" style="flex:1;min-width:0;">'
         + '<div class="sad-item-title">' + (hasAtt ? '📎 ' : '') + escapeHtml(k.title || '(未命名)') + themeHtml + '</div>'
         // V830v: 去掉摘要行，卡片只保留标题 + 右侧主题词，更清爽
-        + '</div></div>';
+        + '</div>' + _skBadge + '</div>';
 }
 // 左树递归行：徽标=含子孙条目总数（浏览态过滤数据，复用 _saLibNodeTotal 同款统计）
 function _kbBrRowsHtml(nodes, parentKey, depth, pool) {
@@ -62467,6 +62477,8 @@ function _kbBrTreeHtml(pool) {
     } else {
         html += '<div style="padding:4px 7px;font-size:11px;color:#9CA3AF;">暂无家庭分类</div>';
     }
+    // V830k: 分享文库顶级节点（只挂食谱分类树）+ 超管审核入口
+    html += _skShareTreeHtml();
     html += '</div>';
     return html;
 }
@@ -62494,6 +62506,8 @@ function _kbBrRenderMain() {
     var main = document.getElementById('kbBrMain');
     if (!main) return;
     _kbBrRestoreBody();
+    // V830k: 分享文库节点（服务端分页 + 筛选 + 搜索）
+    if (typeof _skIsShareKey === 'function' && _skIsShareKey(_kbBrSel)) { _skRenderMain(); return; }
     // V709c: 子榜 key 处理——自动切换 _helpActiveTab
     var isSbChild = String(_kbBrSel).indexOf(_KB_BR_SB + '|') === 0;
     if (_kbBrSel === _KB_BR_SB || isSbChild) {
@@ -62604,6 +62618,677 @@ function _kbBrRenderList() {
         html += items.map(_kbBrItemHtml).join('');
     }
     box.innerHTML = html;
+    try { _skSyncStatus(false); } catch (e) {}
+}
+// ============ V830k: 分享文库（阶段2 分享弹窗 / 阶段3 浏览与收藏 / 阶段4 超管审核） ============
+var _KB_SHARE_KEY = '__share__';
+var _KB_SHARE_ADMIN_KEY = '__share_admin__';
+var _SK_DISCLAIMER = '本内容为家庭饮食经验分享，不能替代医生诊断；孕妇、儿童、慢病患者请遵医嘱。';
+var _skKw = '';
+var _skSearchTimer = null;
+var _skState = { page: 1, pageSize: 20, total: 0, hasMore: false, items: [], loading: false };
+var _skItemsById = {};
+var _skStatusMap = {};        // 已收藏条目的原分享状态：sharedId → 'approved' | 'off'
+var _skStatusChecked = false;
+var _skAdm = { tab: 'pending', page: 1, pageSize: 10, items: [], total: 0, hasMore: false, sub: '', kw: '', loading: false };
+
+function _skIsShareKey(key) { return String(key || '').indexOf(_KB_SHARE_KEY) === 0; }
+function _skPublicKey(key) { return String(key || '').replace(/^__share__\|?/, ''); }
+// 分享文库只挂「食谱」分类树（食材/食方/食文一律不开放）
+function _skRecipeNode() {
+    var tree = (typeof _saLibTree === 'function') ? _saLibTree() : [];
+    for (var i = 0; i < tree.length; i++) { if (tree[i] && tree[i].id === 'recipe') return tree[i]; }
+    return null;
+}
+function _skShareRowsHtml(nodes, parentKey, depth) {
+    var html = '';
+    var list = (typeof sortByOrder === 'function') ? sortByOrder(nodes || []) : (nodes || []);
+    list.forEach(function (n) {
+        if (!n) return;
+        var key = parentKey + '|' + n.id;
+        var kids = n.children || [];
+        var branch = kids.length > 0;
+        var open = !!(_kbBrOpen && _kbBrOpen[key]);
+        var sel = _kbBrSel === key;
+        html += '<div class="sad-row' + (sel ? ' sel' : '') + '" data-key="' + escapeHtml(key) + '" style="padding-left:' + (7 + depth * 12) + 'px">'
+            + (branch ? '<span class="sad-chev' + (open ? ' open' : '') + '">&#9656;</span>' : '<span style="width:9px;flex:0 0 9px;"></span>')
+            + '<span>' + escapeHtml(n.name || n.id) + '</span></div>';
+        if (branch && open) html += _skShareRowsHtml(kids, key, depth + 1);
+    });
+    return html;
+}
+function _skShareTreeHtml() {
+    var node = _skRecipeNode();
+    var open = !!(_kbBrOpen && _kbBrOpen[_KB_SHARE_KEY]);
+    var rootSel = _skIsShareKey(_kbBrSel);
+    var html = '<div class="sad-tree-head" style="margin-top:4px;"><span>分享文库</span></div>'
+        + '<div class="sad-row' + (rootSel ? ' sel' : '') + '" data-key="' + _KB_SHARE_KEY + '" style="padding-left:7px">'
+        + '<span class="sad-chev' + (open ? ' open' : '') + '">&#9656;</span>'
+        + '<span>🌍 分享文库</span></div>';
+    if (open && node) html += _skShareRowsHtml(node.children || [], _KB_SHARE_KEY + '|' + node.id, 1);
+    html += '<div class="sad-row" data-key="' + _KB_SHARE_ADMIN_KEY + '" style="padding-left:7px">'
+        + '<span style="width:9px;flex:0 0 9px;"></span><span>🛡️ 分享文库审核</span></div>';
+    return html;
+}
+// —— 通用弹窗骨架（跟随 App 外框宽度，微信 WebView 不用 CSS min()）——
+function _skPanelWidth() {
+    var _appEl = document.getElementById('appRoot') || document.querySelector('.phone-frame');
+    var _appW = 0;
+    try { _appW = _appEl ? Math.round(_appEl.getBoundingClientRect().width) : 0; } catch (e) {}
+    var _cw = Math.min(window.innerWidth || 9999, document.documentElement.clientWidth || 9999);
+    var w = _appW > 0 ? Math.min(_appW, _cw - 24) : Math.min(430, _cw - 24);
+    if (w < 200) w = 200;
+    return w;
+}
+function _skNewModal(id) {
+    var old = document.getElementById(id);
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var m = document.createElement('div');
+    m.id = id;
+    m.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;width:100%;height:100%;z-index:99999;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:12px;margin:0;box-sizing:border-box;overflow:hidden;';
+    document.body.appendChild(m);
+    return m;
+}
+function _skCloseModal(id) {
+    var m = document.getElementById(id);
+    if (m && m.parentNode) m.parentNode.removeChild(m);
+}
+function _skConfirm(msg, onOk) {
+    var m = _skNewModal('_skConfirmModal');
+    m.innerHTML = '<div style="width:' + _skPanelWidth() + 'px;max-width:100%;background:#fff;border-radius:14px;padding:16px;box-sizing:border-box;">'
+        + '<div style="font-size:14px;color:#1F2937;line-height:1.6;margin-bottom:14px;">' + escapeHtml(msg) + '</div>'
+        + '<div style="display:flex;gap:8px;">'
+        + '<button type="button" id="_skCfNo" style="flex:1;padding:9px;border:1px solid #E5E7EB;border-radius:10px;background:#fff;color:#6B7280;font-size:14px;cursor:pointer;">取消</button>'
+        + '<button type="button" id="_skCfYes" style="flex:1;padding:9px;border:none;border-radius:10px;background:#F97316;color:#fff;font-size:14px;cursor:pointer;">确定</button>'
+        + '</div></div>';
+    document.getElementById('_skCfNo').onclick = function () { _skCloseModal('_skConfirmModal'); };
+    document.getElementById('_skCfYes').onclick = function () { _skCloseModal('_skConfirmModal'); try { onOk(); } catch (e) {} };
+}
+function _skPrompt(title, hint, onOk) {
+    var m = _skNewModal('_skPromptModal');
+    m.innerHTML = '<div style="width:' + _skPanelWidth() + 'px;max-width:100%;background:#fff;border-radius:14px;padding:16px;box-sizing:border-box;">'
+        + '<div style="font-size:14px;font-weight:600;color:#1F2937;margin-bottom:8px;">' + escapeHtml(title) + '</div>'
+        + '<textarea id="_skPromptInput" rows="3" placeholder="' + escapeHtml(hint || '') + '" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;resize:vertical;"></textarea>'
+        + '<div style="display:flex;gap:8px;margin-top:12px;">'
+        + '<button type="button" id="_skPmNo" style="flex:1;padding:9px;border:1px solid #E5E7EB;border-radius:10px;background:#fff;color:#6B7280;font-size:14px;cursor:pointer;">取消</button>'
+        + '<button type="button" id="_skPmYes" style="flex:1;padding:9px;border:none;border-radius:10px;background:#F97316;color:#fff;font-size:14px;cursor:pointer;">确定</button>'
+        + '</div></div>';
+    document.getElementById('_skPmNo').onclick = function () { _skCloseModal('_skPromptModal'); };
+    document.getElementById('_skPmYes').onclick = function () {
+        var el = document.getElementById('_skPromptInput');
+        var v = String((el && el.value) || '').trim();
+        if (!v) { showToast('请填写原因'); return; }
+        _skCloseModal('_skPromptModal');
+        try { onOk(v); } catch (e) {}
+    };
+}
+// —— 阶段3：分享文库列表（只 approved、服务端分页、分类筛选 + 关键词）——
+function _skRenderSearchBar() {
+    var box = document.getElementById('skSearchBar');
+    if (!box) return;
+    box.innerHTML = '<div style="position:relative;margin-bottom:8px;">'
+        + '<input id="skKw" type="search" value="' + escapeHtml(_skKw) + '" placeholder="🔍 搜索分享食谱标题 / 食材 / 分类" oninput="_skOnSearch(this.value)" '
+        + 'style="width:100%;box-sizing:border-box;padding:9px 34px 9px 12px;border:1px solid #E5E7EB;border-radius:10px;font-size:13px;outline:none;background:#fff;">'
+        + '<button type="button" id="skKwClear" onclick="_skOnSearch(\'\')" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:#9CA3AF;font-size:16px;cursor:pointer;padding:2px 6px;display:' + (_skKw ? 'block' : 'none') + ';">×</button>'
+        + '</div>'
+        + '<div style="padding:0 2px 8px;font-size:11px;color:#A18A6D;line-height:1.5;">⚠️ ' + escapeHtml(_SK_DISCLAIMER) + '</div>';
+}
+function _skOnSearch(v) {
+    _skKw = String(v || '').trim();
+    var clr = document.getElementById('skKwClear');
+    if (clr) clr.style.display = _skKw ? 'block' : 'none';
+    if (_skSearchTimer) clearTimeout(_skSearchTimer);
+    _skSearchTimer = setTimeout(function () { _skLoad(false); }, 350);
+}
+function _skFilterParams(page) {
+    var pub = _skPublicKey(_kbBrSel || _KB_SHARE_KEY);
+    var segs = pub.split('|').filter(Boolean);
+    var names = (typeof _saLibPathNames === 'function') ? _saLibPathNames(pub) : [];
+    var p = { status: 'approved', mainCategory: 'recipe', page: page, pageSize: _skState.pageSize };
+    if (segs[1]) p.subCategory = names[1] || segs[1];
+    if (segs[2]) p.leafCategory = names[2] || segs[2];
+    if (_skKw) p.keyword = _skKw;
+    return p;
+}
+function _skQs(p) {
+    return Object.keys(p).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(p[k]); }).join('&');
+}
+function _skLoad(append) {
+    if (_skState.loading) return;
+    _skState.loading = true;
+    var box = document.getElementById('skListBox');
+    if (!append && box) box.innerHTML = '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;">加载中…</div>';
+    var p = _skFilterParams(append ? (_skState.page + 1) : 1);
+    fetch('/api/shared-knowledge/list?' + _skQs(p))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            _skState.loading = false;
+            if (!d || !d.ok) { _skRenderList((d && d.error) || '加载失败，请稍后重试'); return; }
+            _skState.page = d.page || 1;
+            _skState.total = d.total || 0;
+            _skState.hasMore = !!d.hasMore;
+            var arr = d.items || [];
+            if (!append) { _skState.items = []; _skItemsById = {}; }
+            arr.forEach(function (it) { _skState.items.push(it); _skItemsById[it.id] = it; });
+            _skRenderList('');
+        })
+        .catch(function () { _skState.loading = false; _skRenderList('网络异常，请稍后重试'); });
+}
+function _skItemHtml(it) {
+    var idStr = escapeHtml(String(it.id));
+    var sim = (it.similarCount > 0)
+        ? '<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:10px;">还有 ' + Number(it.similarCount) + ' 个家庭版本</span>'
+        : '';
+    return '<div class="sad-item" data-skid="' + idStr + '" style="display:flex;align-items:center;">'
+        + '<div class="sad-item-main" style="flex:1;min-width:0;">'
+        + '<div class="sad-item-title">' + escapeHtml(it.title || '(未命名)') + sim + '</div>'
+        + '<div class="sad-item-sum">' + escapeHtml(it.familyAlias || '来自一个家庭') + ' · ' + escapeHtml(it.sourceNote || '家庭原创') + ' · ' + escapeHtml(String(it.sharedAt || '').slice(0, 10)) + '</div>'
+        + '</div>'
+        + '<span style="flex-shrink:0;font-size:15px;color:#C2410C;">›</span>'
+        + '</div>';
+}
+function _skRenderList(err) {
+    var box = document.getElementById('skListBox');
+    if (!box) return;
+    var pub = _skPublicKey(_kbBrSel || _KB_SHARE_KEY);
+    var names = (typeof _saLibPathNames === 'function') ? _saLibPathNames(pub) : [];
+    var html = '<div class="sad-crumb">🌍 分享文库' + (names.length > 1 ? ' / ' + escapeHtml(names.slice(1).join(' / ')) : '')
+        + ' <span style="color:#C2410C;font-weight:700;">(' + _skState.total + ')</span></div>';
+    if (err) {
+        html += '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;background:#FBF6EF;border:1px dashed #EADFD0;border-radius:12px;">' + escapeHtml(err) + '</div>';
+    } else if (!_skState.items.length) {
+        html += '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;background:#FBF6EF;border:1px dashed #EADFD0;border-radius:12px;">'
+            + (_skKw ? '没有找到包含「' + escapeHtml(_skKw) + '」的分享' : '该分类还没有家庭分享')
+            + '<div style="font-size:12px;margin-top:6px;color:#B8A892;">在家庭文库条目里点 ✎ → 🌍 分享到分享文库</div></div>';
+    } else {
+        html += _skState.items.map(_skItemHtml).join('');
+        if (_skState.hasMore) {
+            html += '<button type="button" onclick="_skLoad(true)" style="width:100%;margin-top:6px;padding:9px;border:1px solid #EADFD0;border-radius:10px;background:#fff;color:#9A3412;font-size:13px;cursor:pointer;">加载更多</button>';
+        }
+    }
+    box.innerHTML = html;
+}
+function _skRenderMain() {
+    var main = document.getElementById('kbBrMain');
+    if (!main) return;
+    main.innerHTML = '<div id="skSearchBar"></div><div id="skListBox"></div>';
+    _skRenderSearchBar();
+    _skLoad(false);
+}
+// —— 阶段3：详情（固定免责声明 / 来源 / 脱敏别名 / 其他家庭版本）+ 收藏到我家文库 ——
+function _skOpenDetail(id) {
+    fetch('/api/shared-knowledge/detail?id=' + encodeURIComponent(id))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d || !d.ok || !d.item) { showToast((d && d.error) || '内容不存在或已下架'); return; }
+            _skShowDetailModal(d.item, d.similar || [], d.disclaimer || _SK_DISCLAIMER);
+        })
+        .catch(function () { showToast('网络异常，请稍后重试'); });
+}
+function _skShowDetailModal(item, similar, disclaimer) {
+    var m = _skNewModal('_skDetailModal');
+    var rr = item.rawRecipe || {};
+    var ings = Array.isArray(rr.ingredients) ? rr.ingredients : [];
+    var steps = Array.isArray(rr.steps) ? rr.steps : [];
+    var bodyText = String(item.content || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').trim();
+    var ingHtml = ings.length ? '<div style="font-size:13px;font-weight:700;color:#9A3412;margin:10px 0 4px;">🥕 食材</div><ul style="padding-left:18px;margin:0;">'
+        + ings.map(function (i) {
+            var nm = (i && i.name) ? String(i.name) : (typeof i === 'string' ? i : '');
+            var amt = (i && i.amount) ? String(i.amount) : '';
+            var note = (i && i.note) ? String(i.note) : '';
+            return '<li style="font-size:13px;color:#374151;margin:2px 0;">' + escapeHtml(nm) + (amt ? '：' + escapeHtml(amt) : '') + (note ? '（' + escapeHtml(note) + '）' : '') + '</li>';
+        }).join('') + '</ul>' : '';
+    var stepHtml = steps.length ? '<div style="font-size:13px;font-weight:700;color:#9A3412;margin:10px 0 4px;">👨‍🍳 步骤</div><ol style="padding-left:18px;margin:0;">'
+        + steps.map(function (s) {
+            var act = (s && s.action) ? String(s.action) : (typeof s === 'string' ? s : '');
+            var det = (s && s.detail) ? String(s.detail) : '';
+            return '<li style="font-size:13px;color:#374151;margin:4px 0;">' + escapeHtml(act) + (det ? '<div style="font-size:12px;color:#6B7280;">' + escapeHtml(det) + '</div>' : '') + '</li>';
+        }).join('') + '</ol>' : '';
+    var cnt = (item.similarCount > 0) ? Number(item.similarCount) : ((similar || []).length);
+    var simHtml = cnt > 0 ? '<div style="margin-top:12px;padding:8px 10px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;">'
+        + '<div style="font-size:12px;color:#9A3412;font-weight:700;margin-bottom:4px;">这道菜还有 ' + cnt + ' 个家庭版本（各家做法不同，独立成条，不合并）</div>'
+        + (similar || []).map(function (s) {
+            return '<div style="font-size:12px;color:#6B7280;padding:2px 0;">· ' + escapeHtml(s.title || '') + '（' + escapeHtml(s.familyAlias || '来自一个家庭') + '）</div>';
+        }).join('') + '</div>' : '';
+    m.innerHTML = '<div style="width:' + _skPanelWidth() + 'px;max-width:100%;max-height:88vh;overflow-y:auto;background:#fff;border-radius:14px;padding:14px;box-sizing:border-box;">'
+        + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">'
+        + '<div style="font-size:16px;font-weight:600;color:#1F2937;flex:1;min-width:0;">' + escapeHtml(item.title || '(未命名)') + '</div>'
+        + '<button type="button" id="_skDetailClose" style="flex-shrink:0;width:32px;height:32px;border:none;border-radius:50%;background:#F3F4F6;color:#6B7280;font-size:20px;line-height:1;cursor:pointer;">×</button>'
+        + '</div>'
+        + '<div style="font-size:12px;color:#6B7280;margin-bottom:8px;">' + escapeHtml(item.familyAlias || '来自一个家庭') + ' · ' + escapeHtml(item.sourceNote || '家庭原创') + ' · ' + escapeHtml(String(item.sharedAt || '').slice(0, 16)) + '</div>'
+        + '<div style="padding:8px 10px;background:#FEF3C7;color:#92400E;border-radius:8px;font-size:12px;line-height:1.5;">⚠️ ' + escapeHtml(disclaimer || _SK_DISCLAIMER) + '</div>'
+        + (bodyText ? '<div style="margin-top:10px;font-size:13px;color:#374151;line-height:1.7;white-space:pre-wrap;word-break:break-word;">' + escapeHtml(bodyText) + '</div>' : '')
+        + ingHtml + stepHtml + simHtml
+        + '<button type="button" id="_skCollectBtn" style="width:100%;margin-top:14px;padding:10px;border:none;border-radius:10px;background:#F97316;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">⭐ 收藏到我家文库</button>'
+        + '</div>';
+    document.getElementById('_skDetailClose').onclick = function () { _skCloseModal('_skDetailModal'); };
+    m.addEventListener('click', function (ev) { if (ev.target === m) _skCloseModal('_skDetailModal'); });
+    document.getElementById('_skCollectBtn').onclick = function () { _skCollect(item); };
+}
+// 收藏：复制一份到 dietKnowledge（family 层），保留原分类结构，写 sharedFrom；不写分享者任何真实身份
+function _skCollect(item) {
+    if (typeof requireLogin === 'function' && !requireLogin('收藏')) return;
+    var arr = (typeof dietKnowledge !== 'undefined' && dietKnowledge) ? dietKnowledge : [];
+    var dup = arr.some(function (k) { return k && k.sharedFrom && String(k.sharedFrom.sharedId || '') === String(item.id); });
+    if (dup) { showToast('已经收藏过这条分享了'); return; }
+    var fid = (typeof getFamilyId === 'function') ? getFamilyId() : null;
+    if (!fid) { try { fid = localStorage.getItem('jj_default_family') || 'default_family'; } catch (e) { fid = 'default_family'; } }
+    var uid = '';
+    try { var u = JSON.parse(lsGet('jj_login_user') || 'null'); if (u) uid = u.id || u.uid || ''; } catch (e) {}
+    var now = new Date().toISOString();
+    var newItem = {
+        id: 'skc_' + Date.now(),
+        type: 'recipe',
+        layer: 'family',
+        visibility: 'family',
+        ownerId: 'me',
+        ownerName: '',
+        familyId: fid,            // 收藏者自己的家庭ID（文库可见性必需），非分享者身份
+        createdBy: uid || 'me',
+        isPublic: false,
+        sourceType: 'shared',
+        title: item.title || '未命名菜谱',
+        mainCategory: item.mainCategory || 'recipe',
+        subCategory: item.subCategory || '',
+        sub2Category: item.sub2Category || '',
+        leafCategory: item.leafCategory || '',
+        category: item.category || '',
+        content: item.content || '',
+        rawRecipe: JSON.stringify(item.rawRecipe || {}),
+        tags: Array.isArray(item.tags) ? item.tags.slice() : [],
+        image: '', images: [],
+        source: '分享文库',
+        sharedFrom: {
+            sharedId: String(item.id),
+            familyAlias: item.familyAlias || '来自一个家庭',
+            sourceNote: item.sourceNote || '',
+            sharedAt: item.sharedAt || '',
+            title: item.title || ''
+        },
+        stats: { ref: 0, replication: 0, download: 0 },
+        createdAt: now, updatedAt: now
+    };
+    arr.unshift(newItem);
+    try { saveDietKnowledge(); } catch (e) {}
+    try { if (typeof window._dkForceSave === 'function') window._dkForceSave(arr); } catch (e2) {}
+    _skStatusMap[String(item.id)] = 'approved';
+    _skStatusChecked = true;
+    _skCloseModal('_skDetailModal');
+    showToast('已收藏到我家文库');
+    try { if (typeof _kbBrRender === 'function') _kbBrRender(); } catch (e3) {}
+}
+// 已收藏条目的原分享状态批量核对：原分享被下架 → 保留在自家文库，标记并给删除入口
+function _skSyncStatus(force) {
+    if (_skStatusChecked && !force) return;
+    var ids = [];
+    try {
+        ((typeof dietKnowledge !== 'undefined' && dietKnowledge) || []).forEach(function (k) {
+            if (k && k.sharedFrom && k.sharedFrom.sharedId) ids.push(String(k.sharedFrom.sharedId));
+        });
+    } catch (e) {}
+    var uniq = ids.filter(function (v, i, a) { return a.indexOf(v) === i; }).slice(0, 50);
+    _skStatusChecked = true;
+    if (!uniq.length) return;
+    fetch('/api/shared-knowledge/status?ids=' + encodeURIComponent(uniq.join(',')))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d || !d.ok) return;
+            var map = d.map || {};
+            uniq.forEach(function (id) { _skStatusMap[id] = (map[id] === 'approved') ? 'approved' : 'off'; });
+            try { if (typeof _kbBrRenderList === 'function') _kbBrRenderList(); } catch (e) {}
+        })
+        .catch(function () {});
+}
+function _skDeleteCollected(itemId) {
+    _skConfirm('删除这条收藏？删除后不可恢复。', function () {
+        var arr = (typeof dietKnowledge !== 'undefined' && dietKnowledge) ? dietKnowledge : [];
+        var before = arr.length;
+        for (var i = arr.length - 1; i >= 0; i--) {
+            if (arr[i] && String(arr[i].id) === String(itemId)) arr.splice(i, 1);
+        }
+        if (arr.length === before) { showToast('条目不存在'); return; }
+        try { saveDietKnowledge(); } catch (e) {}
+        try { if (typeof window._dkForceSave === 'function') window._dkForceSave(arr); } catch (e2) {}
+        showToast('已删除');
+        try { if (typeof _kbBrRender === 'function') _kbBrRender(); } catch (e3) {}
+    });
+}
+// —— 阶段2：分享二次确认弹窗（公开提示 / 来源三选一 / 版权 + 医疗勾选）——
+function _skFamilyAddress() {
+    var a = '';
+    try { a = (typeof familyHomeAddress !== 'undefined' && familyHomeAddress) || ''; } catch (e) {}
+    if (!a) { try { a = lsGet('familyHomeAddress') || ''; } catch (e) {} }
+    if (!a) { try { a = (typeof familyData !== 'undefined' && familyData && familyData.address) || ''; } catch (e) {} }
+    return String(a || '');
+}
+function _skRegionFromAddress(addr) {
+    var a = String(addr || '').trim();
+    if (!a) return '';
+    var m = a.match(/^([\u4e00-\u9fa5]{2,6}?)省\s*([\u4e00-\u9fa5]{2,8}?)市/);
+    if (m) return m[1] + m[2];
+    m = a.match(/^(北京|上海|天津|重庆)市/);
+    if (m) return m[1];
+    m = a.match(/^([\u4e00-\u9fa5]{2,8}?)(?:自治区|特别行政区)\s*([\u4e00-\u9fa5]{2,8}?)市/);
+    if (m) return m[1] + m[2];
+    try { return (typeof extractCityFromAddress === 'function') ? (extractCityFromAddress(a) || '') : ''; } catch (e) { return ''; }
+}
+function _skShareReset(btn) {
+    if (!btn) return;
+    btn.disabled = false; btn.textContent = '确认分享'; btn.style.opacity = '';
+}
+function _skOpenShareDialog(itemId) {
+    if (typeof requireLogin === 'function' && !requireLogin('分享')) return;
+    var arr = (typeof dietKnowledge !== 'undefined' && dietKnowledge) ? dietKnowledge : [];
+    var item = null;
+    for (var i = 0; i < arr.length; i++) { if (arr[i] && String(arr[i].id) === String(itemId)) { item = arr[i]; break; } }
+    if (!item) { showToast('条目不存在'); return; }
+    if (String(item.mainCategory || item.categoryId || '') !== 'recipe') { showToast('分享文库当前只开放食谱分类'); return; }
+    var region = _skRegionFromAddress(_skFamilyAddress());
+    var fid = (typeof getFamilyId === 'function') ? getFamilyId() : null;
+    if (!fid) { try { fid = localStorage.getItem('jj_default_family') || 'default_family'; } catch (e) { fid = 'default_family'; } }
+    var defLevel = region ? 'city' : 'anon';
+    var m = _skNewModal('_skShareModal');
+    m.innerHTML = '<div style="width:' + _skPanelWidth() + 'px;max-width:100%;max-height:88vh;overflow-y:auto;background:#fff;border-radius:14px;padding:14px;box-sizing:border-box;">'
+        + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">'
+        + '<div style="font-size:16px;font-weight:600;color:#1F2937;">🌍 分享到分享文库</div>'
+        + '<button type="button" id="_skShareClose" style="flex-shrink:0;width:32px;height:32px;border:none;border-radius:50%;background:#F3F4F6;color:#6B7280;font-size:20px;line-height:1;cursor:pointer;">×</button>'
+        + '</div>'
+        + '<div style="font-size:13px;color:#374151;margin-bottom:8px;">《' + escapeHtml(item.title || '') + '》</div>'
+        + '<div style="padding:8px 10px;background:#FEF3C7;color:#92400E;border-radius:8px;font-size:12px;line-height:1.6;">'
+        + '⚠️ 内容将出现在分享文库，其他家庭可见。<br>⚠️ ' + escapeHtml(_SK_DISCLAIMER) + '</div>'
+        + '<div style="margin-top:12px;font-size:13px;font-weight:600;color:#374151;">来源展示</div>'
+        + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#374151;margin-top:6px;"><input type="radio" name="_skAlias" value="city"' + (defLevel === 'city' ? ' checked' : '') + (region ? '' : ' disabled') + '> 省+市' + (region ? '（' + escapeHtml(region) + ' · 一个家庭）' : '（未设置家庭住址）') + '</label>'
+        + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#374151;margin-top:4px;"><input type="radio" name="_skAlias" value="community"' + (region ? '' : ' disabled') + '> 公开到小区（需再次确认）</label>'
+        + '<div id="_skCommBox" style="display:none;margin:6px 0 0 22px;">'
+        + '<input id="_skComm" type="text" maxlength="20" placeholder="小区名称（仅中文，2-20字）" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #D1D5DB;border-radius:8px;font-size:13px;">'
+        + '<label style="display:flex;align-items:flex-start;gap:6px;font-size:12px;color:#9A3412;margin-top:6px;line-height:1.5;"><input type="checkbox" id="_skAgreeComm" style="margin-top:2px;"> 我确认公开小区名称，公开后可能被他人识别到居住范围</label>'
+        + '</div>'
+        + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#374151;margin-top:4px;"><input type="radio" name="_skAlias" value="anon"' + (defLevel === 'anon' ? ' checked' : '') + '> 仅显示「来自一个家庭」</label>'
+        + '<div style="margin-top:12px;font-size:13px;font-weight:600;color:#374151;">内容来源</div>'
+        + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#374151;margin-top:6px;"><input type="radio" name="_skSource" value="家庭原创" checked> 家庭原创</label>'
+        + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#374151;margin-top:4px;"><input type="radio" name="_skSource" value="网络整理"> 网络整理</label>'
+        + '<label style="display:flex;align-items:flex-start;gap:6px;font-size:12px;color:#374151;margin-top:12px;line-height:1.5;"><input type="checkbox" id="_skAgreeCopy" style="margin-top:2px;"> 我确认有权分享或已改写整理</label>'
+        + '<label style="display:flex;align-items:flex-start;gap:6px;font-size:12px;color:#374151;margin-top:6px;line-height:1.5;"><input type="checkbox" id="_skAgreeMed" style="margin-top:2px;"> 我理解本内容不能替代医生诊断</label>'
+        + '<button type="button" id="_skShareSubmit" style="width:100%;margin-top:14px;padding:10px;border:none;border-radius:10px;background:#F97316;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">确认分享</button>'
+        + '</div>';
+    document.getElementById('_skShareClose').onclick = function () { _skCloseModal('_skShareModal'); };
+    var radios = m.querySelectorAll('input[name="_skAlias"]');
+    var _syncComm = function () {
+        var lv = '';
+        for (var j = 0; j < radios.length; j++) { if (radios[j].checked) lv = radios[j].value; }
+        var box = document.getElementById('_skCommBox');
+        if (box) box.style.display = (lv === 'community') ? 'block' : 'none';
+    };
+    for (var r = 0; r < radios.length; r++) radios[r].onchange = _syncComm;
+    _syncComm();
+    document.getElementById('_skShareSubmit').onclick = function () {
+        var lv = '';
+        for (var j = 0; j < radios.length; j++) { if (radios[j].checked) lv = radios[j].value; }
+        var comm = String((document.getElementById('_skComm') || {}).value || '').trim();
+        var agreeComm = !!(document.getElementById('_skAgreeComm') || {}).checked;
+        var agreeCopy = !!(document.getElementById('_skAgreeCopy') || {}).checked;
+        var agreeMed = !!(document.getElementById('_skAgreeMed') || {}).checked;
+        var src = '';
+        var srcs = m.querySelectorAll('input[name="_skSource"]');
+        for (var k = 0; k < srcs.length; k++) { if (srcs[k].checked) src = srcs[k].value; }
+        if (lv === 'community') {
+            if (!comm) { showToast('请填写小区名称'); return; }
+            if (!agreeComm) { showToast('请先确认公开小区名称的风险'); return; }
+        }
+        if (!agreeCopy) { showToast('请先勾选版权声明'); return; }
+        if (!agreeMed) { showToast('请先勾选医疗免责声明'); return; }
+        var btn = document.getElementById('_skShareSubmit');
+        btn.disabled = true; btn.textContent = '提交中…'; btn.style.opacity = '0.6';
+        var rawObj = {};
+        try { rawObj = item.rawRecipe ? (typeof item.rawRecipe === 'string' ? JSON.parse(item.rawRecipe) : item.rawRecipe) : {}; } catch (e) { rawObj = {}; }
+        var uid = '';
+        try { var u = JSON.parse(lsGet('jj_login_user') || 'null'); if (u) uid = u.id || u.uid || ''; } catch (e) {}
+        var payload = {
+            sourceId: String(item.id),
+            familyId: String(fid),      // 仅用于后端去重与每日限额，公开接口绝不返回
+            userId: String(uid),
+            title: String(item.title || ''),
+            mainCategory: 'recipe',
+            subCategory: String(item.subCategory || ''),
+            sub2Category: String(item.sub2Category || ''),
+            leafCategory: String(item.leafCategory || item.sub2Category || ''),
+            category: String(item.category || ''),
+            content: String(item.content || ''),
+            rawRecipe: rawObj || {},
+            tags: Array.isArray(item.tags) ? item.tags : [],
+            sourceNote: src || '家庭原创',
+            aliasLevel: lv || 'anon',
+            region: region || '',
+            community: comm,
+            agreeCommunity: agreeComm,
+            agreeCopyright: agreeCopy,
+            agreeMedical: agreeMed
+        };
+        fetch('/api/share-knowledge/submit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        })
+            .then(function (r) { return r.json().then(function (d) { return { code: r.status, d: d }; }); })
+            .then(function (res) {
+                var d = res.d || {};
+                if (res.code === 429) { showToast(d.detail || '今日分享次数已用完'); _skShareReset(btn); return; }
+                if (res.code === 400) { showToast(d.detail || '分享文库当前只开放食谱分类'); _skShareReset(btn); return; }
+                if (!d.ok) { showToast(d.error || '分享失败'); _skShareReset(btn); return; }
+                _skCloseModal('_skShareModal');
+                if (d.duplicated) { showToast(d.message || '这条内容已经分享过了'); return; }
+                var msg = d.status === 'approved' ? '已发布'
+                    : (d.status === 'pending' ? '已提交，等待管理员复核'
+                        : ('未通过：' + ((d.reasons || []).join('；') || '内容不符合分享规范')));
+                if (d.similarCount > 0) msg += '（这道菜还有 ' + d.similarCount + ' 个家庭版本）';
+                showToast(msg);
+            })
+            .catch(function () { showToast('网络异常，请稍后重试'); _skShareReset(btn); });
+    };
+}
+// —— 阶段4：超管审核页（令牌只存 sessionStorage，请求带 X-Share-Admin-Token，退出即清除）——
+function _skAdminToken() { try { return sessionStorage.getItem('skAdminToken') || ''; } catch (e) { return ''; } }
+function _skAdminSetToken(t) {
+    try { if (t) sessionStorage.setItem('skAdminToken', String(t)); else sessionStorage.removeItem('skAdminToken'); } catch (e) {}
+}
+function _skAdminOpen() {
+    var m = _skNewModal('_skAdminModal');
+    m.style.alignItems = 'stretch';
+    m.style.padding = '0';
+    if (!_skAdminToken()) { _skAdminRenderLogin(m); return; }
+    _skAdminRenderPage(m);
+    _skAdminLoad(m, false);
+}
+function _skAdminRenderLogin(m) {
+    m.innerHTML = '<div style="margin:auto;width:' + _skPanelWidth() + 'px;max-width:calc(100% - 24px);background:#fff;border-radius:14px;padding:16px;box-sizing:border-box;">'
+        + '<div style="font-size:16px;font-weight:600;color:#1F2937;margin-bottom:8px;">🛡️ 分享文库审核</div>'
+        + '<div style="font-size:12px;color:#6B7280;margin-bottom:10px;">请输入超管令牌（只保存在本次会话，关闭页面即失效）</div>'
+        + '<input id="_skAdmToken" type="password" placeholder="超管令牌" style="width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;">'
+        + '<div style="display:flex;gap:8px;margin-top:12px;">'
+        + '<button type="button" id="_skAdmCancel" style="flex:1;padding:9px;border:1px solid #E5E7EB;border-radius:10px;background:#fff;color:#6B7280;font-size:14px;cursor:pointer;">取消</button>'
+        + '<button type="button" id="_skAdmGo" style="flex:1;padding:9px;border:none;border-radius:10px;background:#F97316;color:#fff;font-size:14px;cursor:pointer;">进入</button>'
+        + '</div></div>';
+    document.getElementById('_skAdmCancel').onclick = function () { _skCloseModal('_skAdminModal'); };
+    document.getElementById('_skAdmGo').onclick = function () {
+        var el = document.getElementById('_skAdmToken');
+        var v = String((el && el.value) || '').trim();
+        if (!v) { showToast('请输入令牌'); return; }
+        _skAdminSetToken(v);
+        _skAdm.page = 1; _skAdm.items = [];
+        _skAdminRenderPage(m);
+        _skAdminLoad(m, false);
+    };
+}
+function _skAdminRenderPage(m) {
+    var tabs = [['pending', '待复核'], ['approved', '已通过'], ['rejected', '已驳回'], ['all', '全部']];
+    var tabHtml = tabs.map(function (t) {
+        var on = _skAdm.tab === t[0];
+        return '<button type="button" data-tab="' + t[0] + '" style="flex:1;padding:8px 4px;border:none;border-bottom:2px solid ' + (on ? '#F97316' : 'transparent')
+            + ';background:none;color:' + (on ? '#C2410C' : '#6B7280') + ';font-size:13px;font-weight:' + (on ? '700' : '400') + ';cursor:pointer;">' + t[1] + '</button>';
+    }).join('');
+    var subs = ['家宴', '主面食', '中式菜', '小吃', '一人食', '西点', '汤羹粥', '海外风', '季节食'];
+    var subOpts = '<option value="">全部分类</option>' + subs.map(function (s) {
+        return '<option value="' + escapeHtml(s) + '"' + (_skAdm.sub === s ? ' selected' : '') + '>' + escapeHtml(s) + '</option>';
+    }).join('');
+    m.innerHTML = '<div style="display:flex;flex-direction:column;width:100%;height:100%;background:#FFFDF9;">'
+        + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid #EADFD0;">'
+        + '<div style="font-size:15px;font-weight:700;color:#1F2937;">🛡️ 分享文库审核</div>'
+        + '<div style="display:flex;gap:6px;">'
+        + '<button type="button" id="_skAdmLogout" style="padding:5px 10px;border:1px solid #E5E7EB;border-radius:8px;background:#fff;color:#6B7280;font-size:12px;cursor:pointer;">退出</button>'
+        + '<button type="button" id="_skAdmClose" style="width:28px;height:28px;border:none;border-radius:50%;background:#F3F4F6;color:#6B7280;font-size:18px;line-height:1;cursor:pointer;">×</button>'
+        + '</div></div>'
+        + '<div id="_skAdmTabs" style="display:flex;border-bottom:1px solid #EADFD0;">' + tabHtml + '</div>'
+        + '<div style="display:flex;gap:6px;padding:8px 12px;">'
+        + '<select id="_skAdmSub" style="padding:6px 8px;border:1px solid #E5E7EB;border-radius:8px;font-size:12px;background:#fff;">' + subOpts + '</select>'
+        + '<input id="_skAdmKw" type="search" value="' + escapeHtml(_skAdm.kw) + '" placeholder="🔍 标题/正文关键词" style="flex:1;min-width:0;padding:6px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:12px;">'
+        + '<button type="button" id="_skAdmSearch" style="padding:6px 12px;border:none;border-radius:8px;background:#F97316;color:#fff;font-size:12px;cursor:pointer;">搜索</button>'
+        + '</div>'
+        + '<div id="_skAdmList" style="flex:1;min-height:0;overflow-y:auto;padding:4px 12px 16px;"></div>'
+        + '</div>';
+    document.getElementById('_skAdmClose').onclick = function () { _skCloseModal('_skAdminModal'); };
+    document.getElementById('_skAdmLogout').onclick = function () {
+        _skAdminSetToken('');
+        _skAdm.items = []; _skAdm.page = 1;
+        _skAdminRenderLogin(m);
+    };
+    var tabBox = document.getElementById('_skAdmTabs');
+    if (tabBox) {
+        tabBox.onclick = function (ev) {
+            var b = ev.target && ev.target.closest ? ev.target.closest('button[data-tab]') : null;
+            if (!b) return;
+            _skAdm.tab = b.getAttribute('data-tab');
+            _skAdm.page = 1; _skAdm.items = [];
+            _skAdminRenderPage(m);
+            _skAdminLoad(m, false);
+        };
+    }
+    var subEl = document.getElementById('_skAdmSub');
+    if (subEl) subEl.onchange = function () { _skAdm.sub = subEl.value || ''; _skAdm.page = 1; _skAdm.items = []; _skAdminLoad(m, false); };
+    var searchBtn = document.getElementById('_skAdmSearch');
+    if (searchBtn) {
+        searchBtn.onclick = function () {
+            var kwEl = document.getElementById('_skAdmKw');
+            _skAdm.kw = String((kwEl && kwEl.value) || '').trim();
+            _skAdm.page = 1; _skAdm.items = [];
+            _skAdminLoad(m, false);
+        };
+    }
+}
+function _skAdminLoad(m, append) {
+    if (_skAdm.loading) return;
+    _skAdm.loading = true;
+    var box = document.getElementById('_skAdmList');
+    if (!append && box) box.innerHTML = '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;">加载中…</div>';
+    var p = { status: _skAdm.tab, page: append ? (_skAdm.page + 1) : 1, pageSize: _skAdm.pageSize, mainCategory: 'recipe' };
+    if (_skAdm.sub) p.subCategory = _skAdm.sub;
+    if (_skAdm.kw) p.keyword = _skAdm.kw;
+    fetch('/api/shared-knowledge/list?' + _skQs(p), { headers: { 'X-Share-Admin-Token': _skAdminToken() } })
+        .then(function (r) { return r.json().then(function (d) { return { code: r.status, d: d }; }); })
+        .then(function (res) {
+            _skAdm.loading = false;
+            if (res.code === 403 || res.code === 503) {
+                _skAdminSetToken('');
+                showToast(res.code === 503 ? '审核未配置令牌，接口已关闭' : '令牌无效，请重新输入');
+                _skAdminRenderLogin(m);
+                return;
+            }
+            var d = res.d || {};
+            if (!d.ok) { _skAdminRenderList(m, d.error || '加载失败'); return; }
+            _skAdm.page = d.page || 1; _skAdm.total = d.total || 0; _skAdm.hasMore = !!d.hasMore;
+            var arr = d.items || [];
+            if (!append) _skAdm.items = [];
+            arr.forEach(function (it) { _skAdm.items.push(it); });
+            _skAdminRenderList(m, '');
+        })
+        .catch(function () { _skAdm.loading = false; _skAdminRenderList(m, '网络异常，请稍后重试'); });
+}
+function _skAdminCardHtml(it) {
+    var idStr = escapeHtml(String(it.id));
+    var badge = it.aiDecision === 'approve'
+        ? '<span style="padding:1px 6px;border-radius:8px;background:#ECFDF5;color:#047857;font-size:11px;">🟢 AI 自动通过</span>'
+        : (it.aiDecision === 'reject'
+            ? '<span style="padding:1px 6px;border-radius:8px;background:#FEF2F2;color:#B91C1C;font-size:11px;">🔴 AI 驳回</span>'
+            : '<span style="padding:1px 6px;border-radius:8px;background:#FFFBEB;color:#B45309;font-size:11px;">🟡 待人工</span>');
+    var statusTxt = { approved: '已通过', pending: '待复核', rejected: '已驳回' }[it.status] || String(it.status || '');
+    var path = [it.mainCategory, it.subCategory, it.sub2Category, it.leafCategory].filter(Boolean).join(' > ');
+    var reasons = (it.aiReasons || []).join('；');
+    var body = String(it.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (body.length > 120) body = body.slice(0, 120) + '…';
+    var rr = it.rawRecipe || {};
+    var ing = (rr.ingredients || []).map(function (i) { return (i && i.name) ? String(i.name) : (typeof i === 'string' ? i : ''); }).filter(Boolean).join('、');
+    var stp = (rr.steps || []).map(function (s) { return (s && s.action) ? String(s.action) : (typeof s === 'string' ? s : ''); }).filter(Boolean).join(' → ');
+    if (ing.length > 80) ing = ing.slice(0, 80) + '…';
+    if (stp.length > 120) stp = stp.slice(0, 120) + '…';
+    var ops = '';
+    if (it.status !== 'approved') ops += '<button type="button" data-act="approve" data-id="' + idStr + '" style="padding:6px 12px;border:none;border-radius:8px;background:#10B981;color:#fff;font-size:12px;cursor:pointer;">通过</button>';
+    if (it.status === 'pending') ops += '<button type="button" data-act="reject" data-id="' + idStr + '" style="padding:6px 12px;border:none;border-radius:8px;background:#EF4444;color:#fff;font-size:12px;cursor:pointer;">驳回</button>';
+    if (it.status === 'approved') ops += '<button type="button" data-act="takedown" data-id="' + idStr + '" style="padding:6px 12px;border:none;border-radius:8px;background:#F97316;color:#fff;font-size:12px;cursor:pointer;">下架</button>';
+    return '<div style="background:#fff;border:1px solid #EADFD0;border-radius:12px;padding:10px;margin-bottom:8px;">'
+        + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
+        + '<span style="font-size:14px;font-weight:600;color:#1E293B;">' + escapeHtml(it.title || '(未命名)') + '</span>'
+        + badge
+        + '<span style="font-size:11px;color:#9CA3AF;">' + escapeHtml(statusTxt) + '</span>'
+        + (it.aiRisk ? '<span style="font-size:11px;color:#9CA3AF;">风险：' + escapeHtml(String(it.aiRisk)) + '</span>' : '')
+        + '</div>'
+        + '<div style="font-size:12px;color:#6B7280;margin-top:4px;">' + escapeHtml(path) + ' · ' + escapeHtml(it.familyAlias || '来自一个家庭') + ' · ' + escapeHtml(it.sourceNote || '家庭原创') + ' · ' + escapeHtml(String(it.sharedAt || '').slice(0, 16)) + '</div>'
+        + (reasons ? '<div style="font-size:12px;color:#9A3412;margin-top:4px;">AI 理由：' + escapeHtml(reasons) + '</div>' : '')
+        + (it.rejectReason ? '<div style="font-size:12px;color:#B91C1C;margin-top:4px;">驳回/下架原因：' + escapeHtml(it.rejectReason) + '</div>' : '')
+        + (body ? '<div style="font-size:12px;color:#374151;margin-top:6px;line-height:1.6;">正文：' + escapeHtml(body) + '</div>' : '')
+        + (ing ? '<div style="font-size:12px;color:#374151;margin-top:4px;">食材：' + escapeHtml(ing) + '</div>' : '')
+        + (stp ? '<div style="font-size:12px;color:#374151;margin-top:4px;">步骤：' + escapeHtml(stp) + '</div>' : '')
+        + (it.reviewedAt ? '<div style="font-size:11px;color:#9CA3AF;margin-top:4px;">审核：' + escapeHtml(String(it.reviewedBy || '超管')) + ' · ' + escapeHtml(String(it.reviewedAt)) + '</div>' : '')
+        + (ops ? '<div style="display:flex;gap:6px;margin-top:8px;">' + ops + '</div>' : '')
+        + '</div>';
+}
+function _skAdminRenderList(m, err) {
+    var box = document.getElementById('_skAdmList');
+    if (!box) return;
+    var html = '<div style="font-size:12px;color:#9CA3AF;padding:2px 2px 8px;">共 ' + _skAdm.total + ' 条</div>';
+    if (err) {
+        html += '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;">' + escapeHtml(err) + '</div>';
+    } else if (!_skAdm.items.length) {
+        html += '<div style="padding:26px 10px;text-align:center;font-size:13px;color:#A18A6D;">这个 Tab 暂无内容</div>';
+    } else {
+        html += _skAdm.items.map(_skAdminCardHtml).join('');
+        if (_skAdm.hasMore) {
+            html += '<button type="button" id="_skAdmMore" style="width:100%;margin-top:6px;padding:9px;border:1px solid #EADFD0;border-radius:10px;background:#fff;color:#9A3412;font-size:13px;cursor:pointer;">加载更多</button>';
+        }
+    }
+    box.innerHTML = html;
+    var moreBtn = document.getElementById('_skAdmMore');
+    if (moreBtn) moreBtn.onclick = function () { _skAdminLoad(m, true); };
+    box.onclick = function (ev) {
+        var b = ev.target && ev.target.closest ? ev.target.closest('button[data-act]') : null;
+        if (!b) return;
+        var id = b.getAttribute('data-id');
+        var act = b.getAttribute('data-act');
+        if (act === 'approve') { _skAdminAct(m, id, 'approve', ''); return; }
+        _skPrompt(act === 'takedown' ? '下架原因' : '驳回原因', '请填写原因（必填）', function (reason) {
+            _skAdminAct(m, id, act, reason);
+        });
+    };
+}
+function _skAdminAct(m, id, action, reason) {
+    fetch('/api/shared-knowledge/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Share-Admin-Token': _skAdminToken() },
+        body: JSON.stringify({ id: id, action: action, reason: reason || '', reviewer: '超管' })
+    })
+        .then(function (r) { return r.json().then(function (d) { return { code: r.status, d: d }; }); })
+        .then(function (res) {
+            if (res.code === 403 || res.code === 503) {
+                _skAdminSetToken('');
+                showToast(res.code === 503 ? '审核未配置令牌，接口已关闭' : '令牌无效，请重新输入');
+                _skAdminRenderLogin(m);
+                return;
+            }
+            var d = res.d || {};
+            if (!d.ok) { showToast(d.error || '操作失败'); return; }
+            showToast(action === 'approve' ? '已通过' : (action === 'takedown' ? '已下架' : '已驳回'));
+            _skAdm.page = 1; _skAdm.items = [];
+            _skAdminLoad(m, false);
+        })
+        .catch(function () { showToast('网络异常，请稍后重试'); });
 }
 // 状态初始化与兜底：V692 默认全部收起、只显示主分类行（点三角手动展开子分类）；默认选中「食材」；失效 key 回落
 function _kbBrEnsureState() {
@@ -62613,7 +63298,8 @@ function _kbBrEnsureState() {
         _kbBrSel = (_libCurTab === 'shibang') ? _KB_BR_SB : (_libCurTab || 'ingredient');
     }
     if (_kbBrSel !== _KB_BR_SB && String(_kbBrSel).indexOf('shiyang') === 0 && !_kbBrIsSuper()) _kbBrSel = ''; // 非超管不可选食方
-    if (_kbBrSel !== _KB_BR_SB && !_saLibFindNode(_kbBrSel)) _kbBrSel = '';
+    // V830k: 分享文库 key 不在本地分类树里，跳过节点校验
+    if (_kbBrSel !== _KB_BR_SB && !(typeof _skIsShareKey === 'function' && _skIsShareKey(_kbBrSel)) && !_saLibFindNode(_kbBrSel)) _kbBrSel = '';
     if (!_kbBrSel) {
         var roots = _kbBrRoots();
         var def = null;
@@ -62651,10 +63337,13 @@ document.addEventListener('click', function (e) {
     if (row && area.contains(row)) {
         var key = row.getAttribute('data-key');
         if (!key) return;
+        // V830k: 超管审核入口（令牌手动输入，只存 sessionStorage）
+        if (key === _KB_SHARE_ADMIN_KEY) { _skAdminOpen(); return; }
         // V709c: 食榜也参与展开/折叠（它是可展开分支）；子榜 key（__shibang__|xxx）无子节点，跳过展开
         var node = _saLibFindNode(key);
         var isSb = key === _KB_BR_SB;
-        if ((node && node.children && node.children.length) || isSb) {
+        var isShare = _skIsShareKey(key);
+        if ((node && node.children && node.children.length) || isSb || isShare) {
             if (_kbBrOpen[key]) delete _kbBrOpen[key]; else _kbBrOpen[key] = true;
         }
         _kbBrSel = key;
@@ -62663,6 +63352,9 @@ document.addEventListener('click', function (e) {
     }
     var item = e.target.closest('.sad-item');
     if (item && area.contains(item)) {
+        // V830k: 分享文库卡片 → 走分享详情（免责声明/来源/脱敏别名/收藏）
+        var skid = item.getAttribute('data-skid');
+        if (skid) { _skOpenDetail(skid); return; }
         var kid = item.getAttribute('data-kid');
         var found = _kbBrPool().find(function (k) { return String(k.id) === kid; });
         if (found) showKnowledgeDetail(found.id);
@@ -65495,6 +66187,9 @@ function editKnowledgeItem(itemId) {
         var _panelW = _appW > 0 ? Math.min(_appW, _cw - 24) : Math.min(430, _cw - 24);
         if (_panelW < 200) _panelW = 200;
 
+        // V830k: 分享文库当前只开放食谱分类
+        var _isShareable = String(item.mainCategory || item.categoryId || '') === 'recipe';
+
         var _modal = document.createElement('div');
         _modal.id = '_kbEditModal';
         _modal.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;width:100%;height:100%;z-index:99999;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:12px;margin:0;box-sizing:border-box;overflow:hidden;';
@@ -65517,6 +66212,11 @@ function editKnowledgeItem(itemId) {
             +     '<div id="_kbEditImgArea" style="flex:1;min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto;overflow-y:hidden;padding:2px 0;"></div>'
             +     '<button type="button" id="_kbEditUpload" style="flex-shrink:0;padding:8px 12px;border:1px solid #FED7AA;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:13px;cursor:pointer;white-space:nowrap;">📷 上传图片</button>'
             +     '<button type="button" id="_kbEditSave" style="flex-shrink:0;padding:8px 20px;border:none;border-radius:8px;background:#F97316;color:#fff;font-size:14px;cursor:pointer;white-space:nowrap;">保存</button>'
+            +   '</div>'
+            // V830k: 阶段2 —— 底部【🌍 分享到分享文库】（仅食谱分类显示）
+            +   '<div id="_kbEditShareWrap" style="margin-top:12px;padding-top:10px;border-top:1px dashed #E5E7EB;display:' + (_isShareable ? 'block' : 'none') + ';">'
+            +     '<button type="button" id="_kbEditShare" style="width:100%;padding:9px 12px;border:1px solid #FDBA74;border-radius:10px;background:#FFF7ED;color:#C2410C;font-size:13px;font-weight:600;cursor:pointer;">🌍 分享到分享文库</button>'
+            +     '<div style="font-size:11px;color:#9CA3AF;margin-top:4px;text-align:center;">内容将出现在分享文库，其他家庭可见（分享的是已保存的内容）</div>'
             +   '</div>'
             + '</div>';
         document.body.appendChild(_modal);
@@ -65712,6 +66412,19 @@ function editKnowledgeItem(itemId) {
 
         document.getElementById('_kbEditCancel').onclick = _close;
         document.getElementById('_kbEditSave').onclick = _save;
+        // V830k: 阶段2 —— 分享入口：有未保存修改先落库，再开二次确认弹窗
+        var _shareBtn = document.getElementById('_kbEditShare');
+        if (_shareBtn) {
+            _shareBtn.onclick = function() {
+                var _nt = String(_tEl.value || '').trim();
+                if (!_nt) { showToast('标题不能为空'); return; }
+                var _dirty = (_nt !== String(item.title || ''))
+                    || (String(_cEl.value || '').replace(/\n/g, '<br>') !== String(item.content || ''));
+                if (_dirty) _save();
+                _close();
+                _skOpenShareDialog(item.id);
+            };
+        }
         // 点遮罩关闭
         _modal.addEventListener('click', function(ev) { if (ev.target === _modal) _close(); });
     } catch (err) {

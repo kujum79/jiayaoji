@@ -5218,6 +5218,7 @@ CREATE TABLE IF NOT EXISTS shared_knowledge (
     family_alias  TEXT DEFAULT '',
     alias_level   TEXT DEFAULT 'city',
     title         TEXT DEFAULT '',
+    title_fp      TEXT DEFAULT '',
     main_category TEXT DEFAULT '',
     sub_category  TEXT DEFAULT '',
     sub2_category TEXT DEFAULT '',
@@ -5242,6 +5243,7 @@ CREATE TABLE IF NOT EXISTS shared_knowledge (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sk_family_source ON shared_knowledge(family_id, source_id);
 CREATE INDEX IF NOT EXISTS idx_sk_status_time ON shared_knowledge(status, shared_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sk_title_fp ON shared_knowledge(title_fp, status);
 CREATE TABLE IF NOT EXISTS share_submit_quota (
     family_id TEXT NOT NULL,
     day       TEXT NOT NULL,
@@ -5280,11 +5282,26 @@ _SHARE_FORCE_MANUAL_WORDS = [
 
 
 def _shared_kb_db():
-    """分享文库 SQLite 连接（首次调用自动建表）。"""
+    """分享文库 SQLite 连接（首次调用自动建表 + 旧库补列）。"""
     _FH_DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = _sqlite3.connect(str(_FH_DB_PATH), timeout=10)
     conn.row_factory = _sqlite3.Row
     conn.executescript(_SHARE_DB_SQL)
+    # 旧库补列：V830k 新增菜名指纹 title_fp（只用于「还有 N 个家庭版本」提示，不参与审核判定）
+    try:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(shared_knowledge)").fetchall()}
+        if "title_fp" not in cols:
+            conn.execute("ALTER TABLE shared_knowledge ADD COLUMN title_fp TEXT DEFAULT ''")
+        # 历史数据补算指纹（表很小，命中才更新）
+        olds = conn.execute(
+            "SELECT id, title FROM shared_knowledge WHERE title_fp IS NULL OR title_fp = '' LIMIT 500"
+        ).fetchall()
+        for r in olds:
+            conn.execute(
+                "UPDATE shared_knowledge SET title_fp = ? WHERE id = ?", (_share_title_fp(r["title"]), r["id"])
+            )
+    except Exception:
+        pass
     conn.commit()
     return conn
 
@@ -5344,6 +5361,53 @@ def _share_json_load(raw: str, default: Any) -> Any:
         return default
 
 
+# —— V830k: 菜名指纹（title_fp）——
+# 用途：跨家庭「同一道菜的不同写法/做法」聚合提示「这道菜还有 N 个家庭版本」。
+# 边界：指纹只用于提示，绝不参与审核判定，也不是去重依据（同家庭同 source_id 才是硬去重）；
+#       重复食谱不删除、不自动合并，各家版本独立成条；唯一删除路径是超管下架。
+_SHARE_TITLE_BRACKETS = re.compile(r"[（(【\[《〈][^）)】\]》〉]*[）)】\]》〉]")
+# 同义食材归一（长词优先）
+_SHARE_TITLE_SYNONYMS = sorted([
+    ("西红柿", "番茄"), ("圣女果", "小番茄"), ("马铃薯", "土豆"), ("洋芋", "土豆"),
+    ("鸡蛋", "蛋"), ("鸡子", "蛋"), ("鸡胸脯肉", "鸡胸肉"),
+    ("大蒜", "蒜"), ("蒜头", "蒜"), ("生姜", "姜"), ("老姜", "姜"),
+    ("小葱", "葱"), ("香葱", "葱"), ("米饭", "饭"), ("面条", "面"),
+    ("虾仁", "虾"), ("猪肉", "肉"), ("瘦肉", "肉"), ("五花", "肉"),
+], key=lambda kv: -len(kv[0]))
+# 做法词 / 口味词 / 版本修饰词（长词优先）：同一道菜换个做法或口味视为「另一个家庭版本」
+_SHARE_TITLE_MOD_WORDS = sorted([
+    "空气炸锅", "电饭煲", "高压锅", "砂锅", "微波炉", "烤箱",
+    "红烧", "清蒸", "干煸", "干锅", "油焖", "蒜蓉", "葱油", "盐焗", "酱爆", "宫保", "鱼香", "糖醋",
+    "酸汤", "水煮", "凉拌", "爆炒", "生炒", "熟炒", "软炸", "酥炸", "香煎", "香烤", "白切", "冰镇",
+    "麻辣", "香辣", "酸辣", "微辣", "免辣", "不辣", "甜辣", "咸甜", "蒜香", "葱香", "酱香", "五香",
+    "家常", "传统", "老式", "正宗", "地道", "秘制", "独家", "私房", "改良", "升级", "复刻",
+    "简单", "快手", "懒人", "零失败", "新手", "万能", "好吃", "美味", "鲜香", "营养", "清淡", "少油", "无油",
+    "做法", "食谱", "教程", "大全", "配方", "吃法", "版本", "家庭版", "妈妈", "奶奶", "外婆", "姥姥",
+    "炒", "烧", "炖", "煮", "蒸", "煎", "炸", "烤", "拌", "焖", "卤", "煲", "煨", "烩", "溜",
+    "爆", "扒", "熏", "腌", "泡", "涮", "焗", "煸", "炝", "烹", "熬", "焯", "汆",
+    "香", "辣", "麻", "甜", "酸", "咸", "鲜", "的", "之", "版",
+], key=lambda w: -len(w))
+
+
+def _share_title_fp(title: str) -> str:
+    """菜名指纹：去括号 → 同义食材归一 → 去做法/口味/修饰词；过短时回退，避免把不同菜聚成一类。"""
+    t = (title or "").strip().lower()
+    if not t:
+        return ""
+    t = _SHARE_TITLE_BRACKETS.sub("", t)
+    t = re.sub(r"[^0-9a-z\u4e00-\u9fa5]", "", t)
+    if not t:
+        return ""
+    for a, b in _SHARE_TITLE_SYNONYMS:
+        t = t.replace(a, b)
+    base = t
+    for w in _SHARE_TITLE_MOD_WORDS:
+        t = t.replace(w, "")
+    if len(t) < 2:      # 去掉做法词后只剩一两个字（如「红烧肉」→肉），回退保留做法词，避免误聚
+        t = base
+    return t[:40]
+
+
 def _share_row_public(r) -> Dict[str, Any]:
     """公开输出白名单：绝不返回 family_id / user_id / AI 内部字段。"""
     return {
@@ -5381,6 +5445,19 @@ def _share_row_admin(r) -> Dict[str, Any]:
         "reviewedBy": r["reviewed_by"],
     })
     return d
+
+
+def _share_similar_counts(conn, fps: List[str]) -> Dict[str, int]:
+    """按菜名指纹统计「还有多少个其他家庭版本」（只数 approved，不含自己）。"""
+    uniq = [fp for fp in {f for f in (fps or []) if f}]
+    if not uniq:
+        return {}
+    q = ",".join("?" * len(uniq))
+    rows = conn.execute(
+        "SELECT title_fp, COUNT(*) AS c FROM shared_knowledge WHERE status = 'approved' AND title_fp IN (%s) "
+        "GROUP BY title_fp" % q, uniq,
+    ).fetchall()
+    return {r["title_fp"]: int(r["c"] or 0) for r in rows}
 
 
 def _share_admin_ok(token: str) -> bool:
@@ -5538,8 +5615,9 @@ async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[
         reject_reason = "；".join(reasons[:3]) if status == "rejected" else ""
         now = _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S")
         tags = [str(t).strip()[:20] for t in (req.tags or []) if str(t).strip()][:20]
+        title_fp = _share_title_fp(title)
         values = (
-            title[:80], (req.mainCategory or "").strip()[:40], (req.subCategory or "").strip()[:40],
+            title[:80], title_fp, (req.mainCategory or "").strip()[:40], (req.subCategory or "").strip()[:40],
             (req.sub2Category or "").strip()[:40], (req.leafCategory or "").strip()[:40],
             (req.category or "").strip()[:40], content[:20000], raw_text[:60000],
             json.dumps(tags, ensure_ascii=False), source_note, status, reject_reason,
@@ -5550,7 +5628,7 @@ async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[
         if existed:
             rid = existed["id"]
             conn.execute(
-                "UPDATE shared_knowledge SET title=?, main_category=?, sub_category=?, sub2_category=?, "
+                "UPDATE shared_knowledge SET title=?, title_fp=?, main_category=?, sub_category=?, sub2_category=?, "
                 "leaf_category=?, category=?, content=?, raw_recipe=?, tags=?, source_note=?, status=?, "
                 "reject_reason=?, ai_decision=?, ai_risk=?, ai_reasons=?, ai_privacy=?, ai_medical=?, "
                 "ai_raw=?, shared_at=?, updated_at=?, family_alias=?, alias_level=?, reviewed_at='', reviewed_by='' "
@@ -5560,13 +5638,14 @@ async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[
         else:
             rid = "sk_" + _secrets.token_hex(6)
             conn.execute(
-                "INSERT INTO shared_knowledge (title, main_category, sub_category, sub2_category, leaf_category, "
+                "INSERT INTO shared_knowledge (title, title_fp, main_category, sub_category, sub2_category, leaf_category, "
                 "category, content, raw_recipe, tags, source_note, status, reject_reason, ai_decision, ai_risk, "
                 "ai_reasons, ai_privacy, ai_medical, ai_raw, shared_at, updated_at, family_alias, alias_level, "
-                "id, source_id, family_id, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "id, source_id, family_id, user_id) VALUES (%s)" % ",".join(["?"] * 27),
                 values + (alias, alias_level, rid, source_id, fid, (req.userId or "").strip()[:64]),
             )
         conn.commit()
+        sim_counts = _share_similar_counts(conn, [title_fp])
     finally:
         conn.close()
 
@@ -5583,6 +5662,8 @@ async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[
         "ok": True, "duplicated": False, "id": rid, "status": status,
         "decision": ai_decision, "riskLevel": ai_risk, "reasons": reasons,
         "familyAlias": alias, "disclaimer": SHARE_DISCLAIMER, "message": message,
+        # 同名/近似菜的其他家庭版本数（仅提示，不合并、不覆盖）
+        "similarCount": max(0, sim_counts.get(title_fp or "", 0) - (1 if status == "approved" else 0)),
     }
 
 
@@ -5636,10 +5717,16 @@ async def shared_knowledge_list(
             "SELECT * FROM shared_knowledge WHERE " + where_sql + " ORDER BY shared_at DESC LIMIT ? OFFSET ?",
             params + [page_size, (page - 1) * page_size],
         ).fetchall()
+        sim_counts = _share_similar_counts(conn, [r["title_fp"] for r in rows])
     finally:
         conn.close()
 
-    items = [(_share_row_admin(r) if is_admin else _share_row_public(r)) for r in rows]
+    items = []
+    for r in rows:
+        it = _share_row_admin(r) if is_admin else _share_row_public(r)
+        # 同指纹的其他家庭版本数（只统计 approved 且排除自己）
+        it["similarCount"] = max(0, sim_counts.get(r["title_fp"] or "", 0) - (1 if r["status"] == "approved" else 0))
+        items.append(it)
     return {
         "ok": True, "items": items, "total": total, "page": page, "pageSize": page_size,
         "hasMore": page * page_size < total, "disclaimer": SHARE_DISCLAIMER,
@@ -5659,6 +5746,19 @@ async def shared_knowledge_detail(
     conn = _shared_kb_db()
     try:
         row = conn.execute("SELECT * FROM shared_knowledge WHERE id = ?", (rid,)).fetchone()
+        sim_counts = _share_similar_counts(conn, [row["title_fp"]] if row else [])
+        similar: List[Dict[str, Any]] = []
+        if row and (row["title_fp"] or ""):
+            # 同一道菜的其他家庭版本（只列 approved，只给脱敏字段，最多 10 条）
+            for s in conn.execute(
+                "SELECT id, title, family_alias, shared_at FROM shared_knowledge "
+                "WHERE status = 'approved' AND title_fp = ? AND id != ? ORDER BY shared_at DESC LIMIT 10",
+                (row["title_fp"], rid),
+            ).fetchall():
+                similar.append({
+                    "id": s["id"], "title": s["title"],
+                    "familyAlias": s["family_alias"], "sharedAt": s["shared_at"],
+                })
     finally:
         conn.close()
     if not row:
@@ -5666,7 +5766,9 @@ async def shared_knowledge_detail(
     is_admin = _share_admin_ok(x_share_admin_token)
     if row["status"] != "approved" and not is_admin:
         return {"ok": False, "error": "内容不存在或已下架"}
-    return {"ok": True, "item": (_share_row_admin(row) if is_admin else _share_row_public(row))}
+    item = _share_row_admin(row) if is_admin else _share_row_public(row)
+    item["similarCount"] = max(0, sim_counts.get(row["title_fp"] or "", 0) - (1 if row["status"] == "approved" else 0))
+    return {"ok": True, "item": item, "similar": similar, "disclaimer": SHARE_DISCLAIMER}
 
 
 @app.post("/api/shared-knowledge/review", include_in_schema=False)
@@ -5703,6 +5805,27 @@ async def shared_knowledge_review(
         "reason": reason, "reviewer": (req.reviewer or "超管").strip()[:40],
     })
     return {"ok": True, "id": row["id"], "status": new_status, "reviewedAt": now}
+
+
+@app.get("/api/shared-knowledge/status")
+@app.get("/shared-knowledge/status", include_in_schema=False)
+async def shared_knowledge_status(ids: str = "") -> Dict[str, Any]:
+    """V830k: 已收藏条目的原分享状态批量核对（最多 50 个 id）。
+
+    只回 approved / off 两种值，不泄露未上架内容；未命中的 id 视为 off（原分享已删除）。
+    """
+    id_list = [x.strip() for x in (ids or "").split(",") if x.strip()][:50]
+    if not id_list:
+        return {"ok": True, "map": {}}
+    conn = _shared_kb_db()
+    try:
+        q = ",".join("?" * len(id_list))
+        rows = conn.execute(
+            "SELECT id, status FROM shared_knowledge WHERE id IN (%s)" % q, id_list
+        ).fetchall()
+    finally:
+        conn.close()
+    return {"ok": True, "map": {r["id"]: ("approved" if r["status"] == "approved" else "off") for r in rows}}
 
 
 # ========== 前端静态文件托管（用于 TRAE 预览面板直接打开 APP） ==========
