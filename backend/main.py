@@ -5242,10 +5242,19 @@ CREATE TABLE IF NOT EXISTS shared_knowledge (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sk_family_source ON shared_knowledge(family_id, source_id);
 CREATE INDEX IF NOT EXISTS idx_sk_status_time ON shared_knowledge(status, shared_at DESC);
+CREATE TABLE IF NOT EXISTS share_submit_quota (
+    family_id TEXT NOT NULL,
+    day       TEXT NOT NULL,
+    cnt       INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (family_id, day)
+);
 """
 
 _SHARE_LOG_PATH = _FH_DATA_DIR / "share_review_logs.jsonl"
 _SHARE_ANON_ALIAS = "来自一个家庭"
+# V830j1: 分享文库只开放食谱分类；每家庭每日提交上限（可用环境变量覆盖）
+_SHARE_ALLOWED_MAIN = "recipe"
+SHARE_DAILY_LIMIT = max(1, int(os.getenv("SHARE_DAILY_LIMIT", "5") or 5))
 _SHARE_SOURCE_NOTES = {"网络整理", "家庭原创"}
 _SHARE_FAMILY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,40}$")
 # 展示名清洗：只允许纯中文，杜绝门牌号/手机号/英文 ID 混进公开来源地
@@ -5319,16 +5328,13 @@ def _share_privacy_hits(text: str) -> List[str]:
     return hits
 
 
-def _share_force_manual_reasons(title: str, content: str, raw_text: str, main_category: str) -> List[str]:
+def _share_force_manual_reasons(title: str, content: str, raw_text: str) -> List[str]:
     """返回需要人工确认的原因；空列表表示可按 AI 结论放行。"""
     blob = " ".join([title or "", content or "", raw_text or ""])
-    reasons: List[str] = []
     hit = [w for w in _SHARE_FORCE_MANUAL_WORDS if w in blob]
     if hit:
-        reasons.append("涉及医疗食养/药膳/特殊人群内容（%s），需人工确认" % "、".join(hit[:3]))
-    if (main_category or "").strip() != "recipe":
-        reasons.append("非食谱主分类（%s），需人工确认" % ((main_category or "未分类").strip()))
-    return reasons
+        return ["涉及医疗食养/药膳/特殊人群内容（%s），需人工确认" % "、".join(hit[:3])]
+    return []
 
 
 def _share_json_load(raw: str, default: Any) -> Any:
@@ -5427,6 +5433,8 @@ async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[
     fid = (req.familyId or "").strip()
     if not _SHARE_FAMILY_ID_RE.match(fid):
         return {"ok": False, "error": "家庭身份无效，请重新登录后再分享"}
+    if (req.mainCategory or "").strip() != _SHARE_ALLOWED_MAIN:
+        raise HTTPException(status_code=400, detail="分享文库当前只开放食谱分类")
     if not (req.agreeCopyright and req.agreeMedical):
         return {"ok": False, "error": "请先勾选版权声明与医疗免责声明"}
     title = (req.title or "").strip()
@@ -5445,6 +5453,23 @@ async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[
 
     conn = _shared_kb_db()
     try:
+        # 每家庭每日提交上限（含重复提交与被驳回的提交，防刷屏）
+        day = _dt_cls.now().strftime("%Y-%m-%d")
+        used = conn.execute(
+            "SELECT cnt FROM share_submit_quota WHERE family_id = ? AND day = ?", (fid, day)
+        ).fetchone()
+        if used and used["cnt"] >= SHARE_DAILY_LIMIT:
+            raise HTTPException(
+                status_code=429,
+                detail="每个家庭每天最多分享 %d 条，请明天再来" % SHARE_DAILY_LIMIT,
+            )
+        conn.execute(
+            "INSERT INTO share_submit_quota (family_id, day, cnt) VALUES (?, ?, 1) "
+            "ON CONFLICT(family_id, day) DO UPDATE SET cnt = cnt + 1",
+            (fid, day),
+        )
+        conn.commit()
+
         existed = conn.execute(
             "SELECT id, status FROM shared_knowledge WHERE family_id = ? AND source_id = ?",
             (fid, source_id),
@@ -5489,13 +5514,14 @@ async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[
             ai_error = str(getattr(exc, "detail", None) or exc)[:200]
             ai_decision = "manual_review"
 
-        privacy_hits = _share_privacy_hits(title + "\n" + content)
-        force_reasons = _share_force_manual_reasons(title, content, raw_text, req.mainCategory)
+        # 隐私/广告硬拦截：标题、正文、结构化食材步骤（rawRecipe）全量扫描
+        privacy_hits = _share_privacy_hits(title + "\n" + content + "\n" + raw_text)
+        force_reasons = _share_force_manual_reasons(title, content, raw_text)
 
         if privacy_hits:
             status = "rejected"
             ai_decision = "reject"
-            reasons = ["含%s，分享文库禁止出现联系方式与外链" % "、".join(privacy_hits)] + ai_reasons[:2]
+            reasons = ["含联系方式或外链（%s）" % "、".join(privacy_hits)] + ai_reasons[:2]
         elif ai_error:
             status = "pending"
             reasons = ["AI 初审未完成（%s），已转人工复核" % ai_error] + ai_reasons[:2]
@@ -5519,7 +5545,7 @@ async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[
             json.dumps(tags, ensure_ascii=False), source_note, status, reject_reason,
             ai_decision, ai_risk, json.dumps(reasons, ensure_ascii=False),
             json.dumps(ai_privacy, ensure_ascii=False), json.dumps(ai_medical, ensure_ascii=False),
-            ai_raw, now, now,
+            "", now, now,   # ai_raw 不落库：只保留结构化结论，避免正文原文外泄
         )
         if existed:
             rid = existed["id"]
@@ -5544,10 +5570,9 @@ async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[
     finally:
         conn.close()
 
+    # 审核日志只留结论（id/status/decision/risk/reasons），不存正文原文与家庭标识
     _share_log("submit", {
-        "id": rid, "familyId": fid, "sourceId": source_id, "status": status,
-        "aiDecision": ai_decision, "aiRisk": ai_risk, "reasons": reasons,
-        "aiError": ai_error, "aliasLevel": alias_level,
+        "id": rid, "status": status, "decision": ai_decision, "risk": ai_risk, "reasons": reasons,
     })
     message = {
         "approved": "已发布到分享文库",

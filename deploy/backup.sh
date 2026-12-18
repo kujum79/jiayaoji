@@ -14,8 +14,14 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 mkdir -p "$BACKUP_DIR"
 log "开始备份 → $ARCHIVE"
 
+# V830j1: 动态文件清单——分享文库表 shared_knowledge 就在 jiayaoji.db 里（已在备份范围）；
+#         另把审核日志 share_review_logs.jsonl 一并打包（文件不存在时跳过，不让备份失败）
+FILES="jiayaoji.db"
+[ -d "$DATA_DIR/family_backups" ] && FILES="$FILES family_backups"
+[ -f "$DATA_DIR/share_review_logs.jsonl" ] && FILES="$FILES share_review_logs.jsonl"
+
 # 若当天已有备份则覆盖（同一天多次手动执行时保持最新）
-if tar -czf "$ARCHIVE" -C "$DATA_DIR" jiayaoji.db family_backups; then
+if tar -czf "$ARCHIVE" -C "$DATA_DIR" $FILES; then
     SIZE=$(du -h "$ARCHIVE" | cut -f1)
     log "备份成功: $ARCHIVE ($SIZE)"
 else
