@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830k-20261218-分享文库：食谱分享弹窗+分享文库树/列表/详情/收藏+超管审核页+菜名指纹'
+        var APP_VER = 'V830k1-20261218-分享文库：食谱分享弹窗+分享文库树/列表/详情/收藏+超管审核页+菜名指纹'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -63326,7 +63326,13 @@ function _kbBrRender() {
     if (!area) { try { renderLibTabView(); } catch (e) {} return; }
     _kbBrRestoreBody();
     var tree = document.getElementById('kbBrTree');
-    if (tree) tree.outerHTML = _kbBrTreeHtml(_kbBrPool());
+    if (tree) {
+        // V830k: 分享文库节点在树最底部，重渲后保留滚动位置，避免点选后跳回顶部
+        var _kbTreeTop = tree.scrollTop;
+        tree.outerHTML = _kbBrTreeHtml(_kbBrPool());
+        var _kbTreeNew = document.getElementById('kbBrTree');
+        if (_kbTreeNew) _kbTreeNew.scrollTop = _kbTreeTop;
+    }
     _kbBrRenderMain();
 }
 // 双栏点击事件委托（重渲染后仍生效，仿管理态 _saLibDualArea 委托）
