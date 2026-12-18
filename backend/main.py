@@ -5158,6 +5158,528 @@ def _api_dk_public_delete(req: dict):
         return {"success": False, "error": str(e)}, 500
 
 
+# ==============================================================================
+# V830j: 分享文库（跨家庭共享）—— 阶段 1：后端接口
+# ------------------------------------------------------------------------------
+# 架构决策（用户拍板）：
+#   1. 前端不直连 Supabase 写共享表，一律走后端接口代理；service_role key 永不进前端。
+#   2. 后端当前未配置 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY，先用本地 SQLite 实现，
+#      接口契约与未来 Supabase 版保持一致，后续可无缝迁移。
+#   3. AI 只做初审：approve→approved / reject→rejected / manual_review→pending；
+#      AI 超时、解析失败、命中医疗食养/药膳/特殊人群关键词 → 一律 pending，绝不自动放行。
+#   4. family_alias 由后端生成并清洗，前端只传 region / community，
+#      绝不接收也绝不返回家庭名、家庭ID、手机号。
+#   5. 路由必须注册在下方 catch-all GET /{path:path} 之前，否则 GET 会被静态回退吞掉。
+# ==============================================================================
+
+SHARE_DISCLAIMER = "本内容为家庭饮食经验分享，不能替代医生诊断；孕妇、儿童、慢病患者请遵医嘱。"
+
+_SHARE_AI_SYSTEM = (
+    "你是“家肴记”家庭食谱分享社区的内容安全与质量审核员。你的任务是对用户提交分享的食谱进行初审，"
+    "决定是否允许进入“分享文库”。\n\n"
+    "审核维度（按优先级）：\n"
+    "1. 违法违规：不得含有野生动物、保护动物、罂粟壳、毒品、处方药、毒性中药材、烟酒诱导等内容。\n"
+    "2. 医疗安全：严禁出现“根治、治愈、降压神方、降糖特效、抗癌、包治百病”等绝对化疗效宣称；"
+    "涉及疾病治疗、孕妇、婴幼儿、慢病停药建议的，一律转人工复核。\n"
+    "3. 隐私与广告：不得含手机号、微信号、二维码、外链、群号、机构招生/带货广告；"
+    "不得泄露他人真实姓名、住址、电话。\n"
+    "4. 内容质量：必须有明确菜名、食材、步骤；明显乱码、OCR残片、无实质内容、纯复制搬运无整理价值 → 驳回或转人工。\n"
+    "5. 分类合规：菜谱分类应属于“家肴记”现有分类体系；明显错分可给出建议但不作为驳回主因。\n\n"
+    "输出严格JSON，不要任何多余文字：\n"
+    '{\n'
+    '  "decision": "approve | reject | manual_review",\n'
+    '  "risk_level": "low | medium | high",\n'
+    '  "reasons": ["不超过3条，中文说明"],\n'
+    '  "suggested_category": {"main":"", "sub":"", "leaf":""},\n'
+    '  "privacy_issues": [],\n'
+    '  "medical_claims": []\n'
+    '}\n\n'
+    "判定规则：\n"
+    "- 普通家常菜、食材清晰、无隐私广告无疗效宣称 → approve\n"
+    "- 含违规/广告/隐私/明显低质 → reject\n"
+    "- 涉及药膳、食疗功效、孕妇/儿童/慢病人群、疗效边界模糊、AI不确定 → manual_review"
+)
+
+_SHARE_AI_USER_TMPL = (
+    "请审核以下待分享食谱：\n"
+    "- 标题：{title}\n"
+    "- 分类：{main} > {sub} > {leaf}\n"
+    "- 正文：{content}\n"
+    "- 结构化食材与步骤：{raw}\n"
+    "- 分享者脱敏地区：{alias}\n"
+)
+
+_SHARE_DB_SQL = """
+CREATE TABLE IF NOT EXISTS shared_knowledge (
+    id            TEXT PRIMARY KEY,
+    source_id     TEXT NOT NULL DEFAULT '',
+    family_id     TEXT NOT NULL DEFAULT '',
+    user_id       TEXT DEFAULT '',
+    family_alias  TEXT DEFAULT '',
+    alias_level   TEXT DEFAULT 'city',
+    title         TEXT DEFAULT '',
+    main_category TEXT DEFAULT '',
+    sub_category  TEXT DEFAULT '',
+    sub2_category TEXT DEFAULT '',
+    leaf_category TEXT DEFAULT '',
+    category      TEXT DEFAULT '',
+    content       TEXT DEFAULT '',
+    raw_recipe    TEXT DEFAULT '{}',
+    tags          TEXT DEFAULT '[]',
+    source_note   TEXT DEFAULT '',
+    status        TEXT DEFAULT 'pending',
+    reject_reason TEXT DEFAULT '',
+    ai_decision   TEXT DEFAULT '',
+    ai_risk       TEXT DEFAULT '',
+    ai_reasons    TEXT DEFAULT '[]',
+    ai_privacy    TEXT DEFAULT '[]',
+    ai_medical    TEXT DEFAULT '[]',
+    ai_raw        TEXT DEFAULT '',
+    shared_at     TEXT DEFAULT '',
+    updated_at    TEXT DEFAULT '',
+    reviewed_at   TEXT DEFAULT '',
+    reviewed_by   TEXT DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sk_family_source ON shared_knowledge(family_id, source_id);
+CREATE INDEX IF NOT EXISTS idx_sk_status_time ON shared_knowledge(status, shared_at DESC);
+"""
+
+_SHARE_LOG_PATH = _FH_DATA_DIR / "share_review_logs.jsonl"
+_SHARE_ANON_ALIAS = "来自一个家庭"
+_SHARE_SOURCE_NOTES = {"网络整理", "家庭原创"}
+_SHARE_FAMILY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,40}$")
+# 展示名清洗：只允许纯中文，杜绝门牌号/手机号/英文 ID 混进公开来源地
+_SHARE_REGION_RE = re.compile(r"^[\u4e00-\u9fa5]{2,20}$")
+_SHARE_COMMUNITY_RE = re.compile(r"^[\u4e00-\u9fa5]{2,20}$")
+
+# 隐私/广告硬拦截（不依赖 AI，服务端兜底）：命中即驳回
+_SHARE_PRIVACY_PATTERNS = [
+    (re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)"), "手机号"),
+    (re.compile(r"(?:微信|微信号|加我|威信|vx|wx)\s*[:：]?\s*[A-Za-z0-9_\-]{4,}", re.IGNORECASE), "微信号"),
+    (re.compile(r"(?:qq群|QQ群|群号)\s*[:：]?\s*\d{5,12}", re.IGNORECASE), "群号"),
+    (re.compile(r"https?://|www\.", re.IGNORECASE), "外链"),
+]
+
+# 兜底转人工：涉及医疗食养 / 药膳 / 特殊人群，AI 即使判 approve 也不放行
+_SHARE_FORCE_MANUAL_WORDS = [
+    "药膳", "食疗", "食养", "药食同源", "中药", "药材", "草药", "偏方", "秘方",
+    "疗效", "功效", "治疗", "治愈", "根治", "特效", "降压", "降糖", "降脂", "抗癌", "消炎",
+    "滋补", "补肾", "壮阳", "排毒", "养生",
+    "孕妇", "孕期", "哺乳", "婴幼儿", "宝宝", "儿童", "慢病",
+    "糖尿病", "高血压", "高血脂", "痛风", "癌症", "肿瘤", "停药", "遵医嘱", "处方",
+]
+
+
+def _shared_kb_db():
+    """分享文库 SQLite 连接（首次调用自动建表）。"""
+    _FH_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = _sqlite3.connect(str(_FH_DB_PATH), timeout=10)
+    conn.row_factory = _sqlite3.Row
+    conn.executescript(_SHARE_DB_SQL)
+    conn.commit()
+    return conn
+
+
+def _share_log(event: str, payload: Dict[str, Any]) -> None:
+    """审核动作审计日志（追加写 JSONL，失败不影响主流程）。"""
+    try:
+        _FH_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        rec: Dict[str, Any] = {"ts": _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S"), "event": event}
+        rec.update(payload or {})
+        with _SHARE_LOG_PATH.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def _share_build_alias(alias_level: str, region: str, community: str, agree_community: bool) -> Tuple[str, str]:
+    """后端生成脱敏展示名，返回 (展示名, 实际生效级别)。
+
+    级别：city（默认，省+市 · 一个家庭）/ community（需用户二次确认）/ anon（仅"来自一个家庭"）。
+    任何不合规输入一律降级，绝不把原始字符串透出到公开接口。
+    """
+    level = (alias_level or "city").strip().lower()
+    region = re.sub(r"\s+", "", (region or "").strip())
+    community = re.sub(r"\s+", "", (community or "").strip())
+    if level == "anon" or not _SHARE_REGION_RE.match(region):
+        return _SHARE_ANON_ALIAS, "anon"
+    if level == "community" and agree_community and _SHARE_COMMUNITY_RE.match(community):
+        return "%s·%s" % (region, community), "community"
+    return "%s · 一个家庭" % region, "city"
+
+
+def _share_privacy_hits(text: str) -> List[str]:
+    """返回命中的隐私/广告类型（服务端硬拦截，不依赖 AI）。"""
+    hits: List[str] = []
+    if not text:
+        return hits
+    for pat, label in _SHARE_PRIVACY_PATTERNS:
+        if pat.search(text):
+            hits.append(label)
+    return hits
+
+
+def _share_force_manual_reasons(title: str, content: str, raw_text: str, main_category: str) -> List[str]:
+    """返回需要人工确认的原因；空列表表示可按 AI 结论放行。"""
+    blob = " ".join([title or "", content or "", raw_text or ""])
+    reasons: List[str] = []
+    hit = [w for w in _SHARE_FORCE_MANUAL_WORDS if w in blob]
+    if hit:
+        reasons.append("涉及医疗食养/药膳/特殊人群内容（%s），需人工确认" % "、".join(hit[:3]))
+    if (main_category or "").strip() != "recipe":
+        reasons.append("非食谱主分类（%s），需人工确认" % ((main_category or "未分类").strip()))
+    return reasons
+
+
+def _share_json_load(raw: str, default: Any) -> Any:
+    try:
+        return json.loads(raw) if raw else default
+    except (json.JSONDecodeError, TypeError):
+        return default
+
+
+def _share_row_public(r) -> Dict[str, Any]:
+    """公开输出白名单：绝不返回 family_id / user_id / AI 内部字段。"""
+    return {
+        "id": r["id"],
+        "title": r["title"],
+        "mainCategory": r["main_category"],
+        "subCategory": r["sub_category"],
+        "sub2Category": r["sub2_category"],
+        "leafCategory": r["leaf_category"],
+        "category": r["category"],
+        "content": r["content"],
+        "rawRecipe": _share_json_load(r["raw_recipe"], {}),
+        "tags": _share_json_load(r["tags"], []),
+        "familyAlias": r["family_alias"],
+        "aliasLevel": r["alias_level"],
+        "sourceNote": r["source_note"],
+        "status": r["status"],
+        "sharedAt": r["shared_at"],
+        "disclaimer": SHARE_DISCLAIMER,
+    }
+
+
+def _share_row_admin(r) -> Dict[str, Any]:
+    """超管审核视图：在公开字段基础上补 AI 结论与审核记录（仍不含 family_id）。"""
+    d = _share_row_public(r)
+    d.update({
+        "sourceId": r["source_id"],
+        "aiDecision": r["ai_decision"],
+        "aiRisk": r["ai_risk"],
+        "aiReasons": _share_json_load(r["ai_reasons"], []),
+        "aiPrivacy": _share_json_load(r["ai_privacy"], []),
+        "aiMedical": _share_json_load(r["ai_medical"], []),
+        "rejectReason": r["reject_reason"],
+        "reviewedAt": r["reviewed_at"],
+        "reviewedBy": r["reviewed_by"],
+    })
+    return d
+
+
+def _share_admin_ok(token: str) -> bool:
+    """超管令牌校验：未配置 SHARE_ADMIN_TOKEN 时 fail-closed（拒绝一切审核请求）。"""
+    expect = os.getenv("SHARE_ADMIN_TOKEN", "").strip()
+    if not expect or not (token or "").strip():
+        return False
+    return _secrets.compare_digest(token.strip(), expect)
+
+
+def _share_require_admin(token: str) -> None:
+    if not os.getenv("SHARE_ADMIN_TOKEN", "").strip():
+        raise HTTPException(status_code=503, detail="分享文库审核未配置 SHARE_ADMIN_TOKEN，审核接口已关闭")
+    if not _share_admin_ok(token):
+        raise HTTPException(status_code=403, detail="管理员令牌无效")
+
+
+class ShareSubmitReq(BaseModel):
+    sourceId: str = Field(..., min_length=1, max_length=80)      # 家庭文库原条目 id（查重依据）
+    familyId: str = Field(..., min_length=4, max_length=40)
+    userId: str = Field(default="", max_length=64)
+    title: str = Field(..., min_length=1, max_length=80)
+    mainCategory: str = Field(default="recipe", max_length=40)
+    subCategory: str = Field(default="", max_length=40)
+    sub2Category: str = Field(default="", max_length=40)
+    leafCategory: str = Field(default="", max_length=40)
+    category: str = Field(default="", max_length=40)
+    content: str = Field(default="", max_length=20000)
+    rawRecipe: Dict[str, Any] = Field(default_factory=dict)
+    tags: List[str] = Field(default_factory=list)
+    sourceNote: str = Field(default="家庭原创", max_length=20)   # 网络整理 / 家庭原创
+    aliasLevel: str = Field(default="city", max_length=20)       # city / community / anon
+    region: str = Field(default="", max_length=40)               # 省+市，前端传，后端清洗
+    community: str = Field(default="", max_length=40)            # 小区名，需 agreeCommunity
+    agreeCommunity: bool = False
+    agreeCopyright: bool = False
+    agreeMedical: bool = False
+
+
+class ShareReviewReq(BaseModel):
+    id: str = Field(..., min_length=1, max_length=64)
+    action: str = Field(..., max_length=20)   # approve / reject / takedown
+    reason: str = Field(default="", max_length=300)
+    reviewer: str = Field(default="超管", max_length=40)
+
+
+@app.post("/api/share-knowledge/submit", dependencies=[Depends(check_ai_quota)])
+async def share_knowledge_submit(req: ShareSubmitReq, request: Request) -> Dict[str, Any]:
+    """分享到分享文库：校验 → 查重 → AI 初审 → 落库（AI 异常一律 pending，绝不自动通过）。"""
+    fid = (req.familyId or "").strip()
+    if not _SHARE_FAMILY_ID_RE.match(fid):
+        return {"ok": False, "error": "家庭身份无效，请重新登录后再分享"}
+    if not (req.agreeCopyright and req.agreeMedical):
+        return {"ok": False, "error": "请先勾选版权声明与医疗免责声明"}
+    title = (req.title or "").strip()
+    content = (req.content or "").strip()
+    raw_recipe = req.rawRecipe if isinstance(req.rawRecipe, dict) else {}
+    raw_text = json.dumps(raw_recipe, ensure_ascii=False)
+    if len(raw_text) > 60000:
+        return {"ok": False, "error": "食谱内容过大，请精简后再分享"}
+    has_body = len(content) >= 10 or bool(raw_recipe.get("ingredients")) or bool(raw_recipe.get("steps"))
+    if not title or not has_body:
+        return {"ok": False, "error": "缺少菜名或食材步骤，无法分享"}
+    source_note = (req.sourceNote or "").strip()
+    if source_note not in _SHARE_SOURCE_NOTES:
+        source_note = "家庭原创"
+    source_id = (req.sourceId or "").strip()
+
+    conn = _shared_kb_db()
+    try:
+        existed = conn.execute(
+            "SELECT id, status FROM shared_knowledge WHERE family_id = ? AND source_id = ?",
+            (fid, source_id),
+        ).fetchone()
+        if existed and existed["status"] in ("approved", "pending"):
+            return {
+                "ok": True, "duplicated": True, "id": existed["id"], "status": existed["status"],
+                "message": "这条内容已经分享过了，无需重复提交",
+            }
+
+        alias, alias_level = _share_build_alias(req.aliasLevel, req.region, req.community, req.agreeCommunity)
+
+        # —— AI 初审（任何异常都转人工，绝不自动放行）——
+        ai_decision, ai_risk = "manual_review", ""
+        ai_reasons: List[str] = []
+        ai_privacy: List[str] = []
+        ai_medical: List[str] = []
+        ai_raw, ai_error = "", ""
+        try:
+            user_prompt = _SHARE_AI_USER_TMPL.format(
+                title=title[:80],
+                main=(req.mainCategory or "").strip()[:40],
+                sub=(req.subCategory or "").strip()[:40],
+                leaf=(req.leafCategory or req.sub2Category or "").strip()[:40],
+                content=content[:6000],
+                raw=raw_text[:3000],
+                alias=alias,
+            )
+            ai_raw = (await call_qwen(
+                [{"role": "system", "content": _SHARE_AI_SYSTEM},
+                 {"role": "user", "content": user_prompt}],
+                json_mode=True, max_tokens=800, task_type="share_review", timeout=40.0,
+            ))[:4000]
+            parsed = extract_json_object(ai_raw)
+            decision = str(parsed.get("decision") or "").strip().lower()
+            ai_decision = decision if decision in ("approve", "reject", "manual_review") else "manual_review"
+            ai_risk = str(parsed.get("risk_level") or "").strip().lower()[:10]
+            ai_reasons = [str(x).strip()[:120] for x in (parsed.get("reasons") or []) if str(x).strip()][:3]
+            ai_privacy = [str(x).strip()[:80] for x in (parsed.get("privacy_issues") or []) if str(x).strip()][:5]
+            ai_medical = [str(x).strip()[:80] for x in (parsed.get("medical_claims") or []) if str(x).strip()][:5]
+        except Exception as exc:  # 超时 / 502 / JSON 解析失败 → 兜底转人工
+            ai_error = str(getattr(exc, "detail", None) or exc)[:200]
+            ai_decision = "manual_review"
+
+        privacy_hits = _share_privacy_hits(title + "\n" + content)
+        force_reasons = _share_force_manual_reasons(title, content, raw_text, req.mainCategory)
+
+        if privacy_hits:
+            status = "rejected"
+            ai_decision = "reject"
+            reasons = ["含%s，分享文库禁止出现联系方式与外链" % "、".join(privacy_hits)] + ai_reasons[:2]
+        elif ai_error:
+            status = "pending"
+            reasons = ["AI 初审未完成（%s），已转人工复核" % ai_error] + ai_reasons[:2]
+        elif ai_decision == "reject":
+            status = "rejected"
+            reasons = ai_reasons or ["AI 初审未通过"]
+        elif ai_decision == "approve" and not force_reasons:
+            status = "approved"
+            reasons = ai_reasons
+        else:
+            status = "pending"
+            reasons = (force_reasons + ai_reasons)[:3] or ["AI 判定需人工复核"]
+
+        reject_reason = "；".join(reasons[:3]) if status == "rejected" else ""
+        now = _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S")
+        tags = [str(t).strip()[:20] for t in (req.tags or []) if str(t).strip()][:20]
+        values = (
+            title[:80], (req.mainCategory or "").strip()[:40], (req.subCategory or "").strip()[:40],
+            (req.sub2Category or "").strip()[:40], (req.leafCategory or "").strip()[:40],
+            (req.category or "").strip()[:40], content[:20000], raw_text[:60000],
+            json.dumps(tags, ensure_ascii=False), source_note, status, reject_reason,
+            ai_decision, ai_risk, json.dumps(reasons, ensure_ascii=False),
+            json.dumps(ai_privacy, ensure_ascii=False), json.dumps(ai_medical, ensure_ascii=False),
+            ai_raw, now, now,
+        )
+        if existed:
+            rid = existed["id"]
+            conn.execute(
+                "UPDATE shared_knowledge SET title=?, main_category=?, sub_category=?, sub2_category=?, "
+                "leaf_category=?, category=?, content=?, raw_recipe=?, tags=?, source_note=?, status=?, "
+                "reject_reason=?, ai_decision=?, ai_risk=?, ai_reasons=?, ai_privacy=?, ai_medical=?, "
+                "ai_raw=?, shared_at=?, updated_at=?, family_alias=?, alias_level=?, reviewed_at='', reviewed_by='' "
+                "WHERE id=?",
+                values + (alias, alias_level, rid),
+            )
+        else:
+            rid = "sk_" + _secrets.token_hex(6)
+            conn.execute(
+                "INSERT INTO shared_knowledge (title, main_category, sub_category, sub2_category, leaf_category, "
+                "category, content, raw_recipe, tags, source_note, status, reject_reason, ai_decision, ai_risk, "
+                "ai_reasons, ai_privacy, ai_medical, ai_raw, shared_at, updated_at, family_alias, alias_level, "
+                "id, source_id, family_id, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                values + (alias, alias_level, rid, source_id, fid, (req.userId or "").strip()[:64]),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _share_log("submit", {
+        "id": rid, "familyId": fid, "sourceId": source_id, "status": status,
+        "aiDecision": ai_decision, "aiRisk": ai_risk, "reasons": reasons,
+        "aiError": ai_error, "aliasLevel": alias_level,
+    })
+    message = {
+        "approved": "已发布到分享文库",
+        "pending": "已提交，等待管理员复核",
+        "rejected": "未通过：" + (reject_reason or "内容不符合分享规范"),
+    }[status]
+    return {
+        "ok": True, "duplicated": False, "id": rid, "status": status,
+        "decision": ai_decision, "riskLevel": ai_risk, "reasons": reasons,
+        "familyAlias": alias, "disclaimer": SHARE_DISCLAIMER, "message": message,
+    }
+
+
+@app.get("/api/shared-knowledge/list")
+@app.get("/shared-knowledge/list", include_in_schema=False)
+async def shared_knowledge_list(
+    status: str = "approved",
+    mainCategory: str = "",
+    subCategory: str = "",
+    sub2Category: str = "",
+    leafCategory: str = "",
+    keyword: str = "",
+    page: int = 1,
+    pageSize: int = 20,
+    x_share_admin_token: str = Header(default=""),
+) -> Dict[str, Any]:
+    """分享文库列表：默认只返回 approved；非 approved 需超管令牌。分页，不一次拉全量。"""
+    is_admin = _share_admin_ok(x_share_admin_token)
+    status = (status or "approved").strip().lower()
+    if status not in ("approved", "pending", "rejected", "all"):
+        return {"ok": False, "error": "status 参数不合法"}
+    if status != "approved":
+        _share_require_admin(x_share_admin_token)
+    page = max(1, int(page or 1))
+    page_size = min(50, max(1, int(pageSize or 20)))
+
+    where = ["1=1"]
+    params: List[Any] = []
+    if status != "all":
+        where.append("status = ?")
+        params.append(status)
+    for col, val in (
+        ("main_category", mainCategory), ("sub_category", subCategory),
+        ("sub2_category", sub2Category), ("leaf_category", leafCategory),
+    ):
+        val = (val or "").strip()
+        if val:
+            where.append("%s = ?" % col)
+            params.append(val[:40])
+    kw = (keyword or "").strip()[:40]
+    if kw:
+        where.append("(title LIKE ? OR content LIKE ? OR tags LIKE ? OR raw_recipe LIKE ? OR sub_category LIKE ?)")
+        like = "%" + kw + "%"
+        params.extend([like, like, like, like, like])
+
+    conn = _shared_kb_db()
+    try:
+        where_sql = " AND ".join(where)
+        total = conn.execute("SELECT COUNT(*) FROM shared_knowledge WHERE " + where_sql, params).fetchone()[0]
+        rows = conn.execute(
+            "SELECT * FROM shared_knowledge WHERE " + where_sql + " ORDER BY shared_at DESC LIMIT ? OFFSET ?",
+            params + [page_size, (page - 1) * page_size],
+        ).fetchall()
+    finally:
+        conn.close()
+
+    items = [(_share_row_admin(r) if is_admin else _share_row_public(r)) for r in rows]
+    return {
+        "ok": True, "items": items, "total": total, "page": page, "pageSize": page_size,
+        "hasMore": page * page_size < total, "disclaimer": SHARE_DISCLAIMER,
+    }
+
+
+@app.get("/api/shared-knowledge/detail")
+@app.get("/shared-knowledge/detail", include_in_schema=False)
+async def shared_knowledge_detail(
+    id: str = "",
+    x_share_admin_token: str = Header(default=""),
+) -> Dict[str, Any]:
+    """分享文库详情：非 approved 仅超管可见（避免探测未上架内容）。"""
+    rid = (id or "").strip()
+    if not rid:
+        return {"ok": False, "error": "缺少 id"}
+    conn = _shared_kb_db()
+    try:
+        row = conn.execute("SELECT * FROM shared_knowledge WHERE id = ?", (rid,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return {"ok": False, "error": "内容不存在或已下架"}
+    is_admin = _share_admin_ok(x_share_admin_token)
+    if row["status"] != "approved" and not is_admin:
+        return {"ok": False, "error": "内容不存在或已下架"}
+    return {"ok": True, "item": (_share_row_admin(row) if is_admin else _share_row_public(row))}
+
+
+@app.post("/api/shared-knowledge/review", include_in_schema=False)
+async def shared_knowledge_review(
+    req: ShareReviewReq,
+    x_share_admin_token: str = Header(default=""),
+) -> Dict[str, Any]:
+    """超管审核：通过 / 驳回 / 下架（approved→rejected）。记录 reviewed_by、reviewed_at 与操作日志。"""
+    _share_require_admin(x_share_admin_token)
+    action = (req.action or "").strip().lower()
+    if action not in ("approve", "reject", "takedown"):
+        return {"ok": False, "error": "action 只能是 approve / reject / takedown"}
+    reason = (req.reason or "").strip()[:300]
+    if action in ("reject", "takedown") and not reason:
+        return {"ok": False, "error": "驳回或下架必须填写原因"}
+    new_status = "approved" if action == "approve" else "rejected"
+    now = _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = _shared_kb_db()
+    try:
+        row = conn.execute("SELECT id, status FROM shared_knowledge WHERE id = ?", (req.id.strip(),)).fetchone()
+        if not row:
+            return {"ok": False, "error": "内容不存在"}
+        conn.execute(
+            "UPDATE shared_knowledge SET status=?, reject_reason=?, reviewed_at=?, reviewed_by=?, updated_at=? WHERE id=?",
+            (new_status, "" if action == "approve" else reason, now, (req.reviewer or "超管").strip()[:40], now, row["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _share_log("review", {
+        "id": row["id"], "action": action, "from": row["status"], "to": new_status,
+        "reason": reason, "reviewer": (req.reviewer or "超管").strip()[:40],
+    })
+    return {"ok": True, "id": row["id"], "status": new_status, "reviewedAt": now}
+
+
 # ========== 前端静态文件托管（用于 TRAE 预览面板直接打开 APP） ==========
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
