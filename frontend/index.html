@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kf-20261220-外就餐9类餐厅类型改为三字名称'
+        var APP_VER = 'V830kg-20261220-公共文库食材/烹饪/食文/食榜仅超管可见'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62621,6 +62621,49 @@ function _kbBrRowsHtml(nodes, parentKey, depth, pool) {
 }
 // 左栏（约 148px 可滚动）：公共文库分组 + 🏆 食榜（可展开4子榜）+ 家庭文库分组（默认展开）
 // V830s-fix: 公共根和家庭根必须各自用分层 pool，同一条目绝不能在两个分组里同时计数
+// V830kg: 公共文库「食材 / 烹饪 / 食文 / 食榜」暂不开放——仅超管可见，其他用户一律隐藏；
+//         超管准备好后把 _KB_PUBLIC_HIDE_MAINS 清空、_KB_PUBLIC_HIDE_SHIBANG 改成 false 即可全量开放
+var _KB_PUBLIC_HIDE_MAINS = { ingredient: 1, cooking: 1, article: 1, shiwen: 1 };
+var _KB_PUBLIC_HIDE_NAMES = { '食材': 1, '烹饪': 1, '食文': 1 };
+var _KB_PUBLIC_HIDE_SHIBANG = true;
+function _kbViewerIsSuperAdmin() {
+    try { if (typeof isSuperAdmin === 'function' && isSuperAdmin()) return true; } catch (e) {}
+    try { if (typeof getSuperAdminSession === 'function' && getSuperAdminSession()) return true; } catch (e) {}
+    try { if (typeof _skAdminToken === 'function' && _skAdminToken()) return true; } catch (e) {}
+    return false;
+}
+function _kbPublicRootsShown() {
+    var roots = _kbBrRoots() || [];
+    if (_kbViewerIsSuperAdmin()) return roots;
+    return roots.filter(function (n) {
+        if (!n) return false;
+        return !(_KB_PUBLIC_HIDE_MAINS[String(n.id || '')] || _KB_PUBLIC_HIDE_NAMES[String(n.name || '')]);
+    });
+}
+function _kbBrHiddenPublicKey(k) {
+    try {
+        var key = String(k || '');
+        if (key === _KB_BR_SB || key.indexOf(_KB_BR_SB + '|') === 0) return _KB_PUBLIC_HIDE_SHIBANG;
+        if (typeof _kbBrIsFamKey === 'function' && _kbBrIsFamKey(key)) return false;
+        if (typeof _skIsShareKey === 'function' && _skIsShareKey(key)) return false;
+        var segs = String((typeof _kbBrStripFamKey === 'function') ? _kbBrStripFamKey(key) : key).split('|').filter(Boolean);
+        if (_KB_PUBLIC_HIDE_MAINS[segs[0] || '']) return true;
+        var names = (typeof _saLibPathNames === 'function') ? _saLibPathNames(key) : [];
+        return !!(names && _KB_PUBLIC_HIDE_NAMES[String(names[0] || '')]);
+    } catch (e) { return false; }
+}
+function _kbBrGuardSel() {
+    try {
+        if (_kbViewerIsSuperAdmin()) return;
+        if (_kbBrHiddenPublicKey(_kbBrSel)) _kbBrSel = 'recipe';
+        // 旧版「食知」Tab 栏若仍可见，同步隐藏对应入口
+        var tabs = document.querySelectorAll('#knowledgeFilterTabs .knowledge-filter-tab');
+        for (var i = 0; i < tabs.length; i++) {
+            var f = tabs[i].getAttribute('data-filter') || '';
+            if (_KB_PUBLIC_HIDE_MAINS[f] || (f === 'shibang' && _KB_PUBLIC_HIDE_SHIBANG)) tabs[i].style.display = 'none';
+        }
+    } catch (e) {}
+}
 function _kbBrTreeHtml(pool) {
     var famOpen = true; // V709b: 家庭文库默认展开
     var famRoots = _kbBrFamRoots();
@@ -62628,7 +62671,9 @@ function _kbBrTreeHtml(pool) {
     // V830s-fix: 公共根只用 public layer 条目，家庭根只用 family layer 条目
     var pubPool = (pool || []).filter(function(k) { return k && String(k.layer || '') === 'public'; });
     var famPool = (pool || []).filter(function(k) { return k && String(k.layer || '') === 'family'; });
-    var sbTabs = _SB_LIB_TABS.filter(function (t) { return isModuleEnabled(t.key); });
+    var isSA = _kbViewerIsSuperAdmin();
+    var showSb = isSA || !_KB_PUBLIC_HIDE_SHIBANG; // V830kg: 食榜仅超管可见
+    var sbTabs = showSb ? _SB_LIB_TABS.filter(function (t) { return isModuleEnabled(t.key); }) : [];
     var sbOpen = !!(_kbBrOpen && _kbBrOpen[_KB_BR_SB]);
     var sbBranchHtml = '';
     if (sbOpen) {
@@ -62641,11 +62686,11 @@ function _kbBrTreeHtml(pool) {
     var sbSel = _kbBrSel === _KB_BR_SB || sbTabs.some(function (t) { return _kbBrSel === _KB_BR_SB + '|' + t.key; });
     var html = '<div class="sad-tree" id="kbBrTree" style="width:148px;max-width:148px;align-self:stretch;overflow-y:auto;">'
         + '<div class="sad-tree-head"><span>公共文库</span></div>'
-        + _kbBrRowsHtml(_kbBrRoots(), '', 0, pubPool)
-        + '<div class="sad-row' + (sbSel ? ' sel' : '') + '" data-key="' + _KB_BR_SB + '" style="padding-left:7px">'
+        + _kbBrRowsHtml(_kbPublicRootsShown(), '', 0, pubPool)
+        + (showSb ? ('<div class="sad-row' + (sbSel ? ' sel' : '') + '" data-key="' + _KB_BR_SB + '" style="padding-left:7px">'
         + '<span class="sad-chev' + (sbOpen ? ' open' : '') + '">&#9656;</span>'
         + '<span>🏆 食榜</span></div>'
-        + sbBranchHtml;
+        + sbBranchHtml) : '');
     html += '<div class="sad-tree-head" style="margin-top:4px;"><span>家庭文库</span></div>';
     // V830kc: 家庭文库精简——空分类不显示，食文只留「食随想」
     var famRootsShown = _kbFamRootsShown(famPool);
@@ -62683,6 +62728,7 @@ function _kbBrRenderMain() {
     var main = document.getElementById('kbBrMain');
     if (!main) return;
     _kbBrRestoreBody();
+    _kbBrGuardSel(); // V830kg: 非超管不得停留在被隐藏的公共分类
     // V830k: 分享文库节点（服务端分页 + 筛选 + 搜索）
     if (typeof _skIsShareKey === 'function' && _skIsShareKey(_kbBrSel)) { _skRenderMain(); return; }
     // V709c: 子榜 key 处理——自动切换 _helpActiveTab
@@ -62771,6 +62817,7 @@ function _kbBrSearchItems(key, pool) {
 function _kbBrRenderList() {
     var box = document.getElementById('kbBrListBox');
     if (!box) return;
+    _kbBrGuardSel(); // V830kg
     var key = _kbBrSel || '';
     var items;
     if (_kbBrKw) {
