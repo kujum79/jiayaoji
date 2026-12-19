@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kc-20261220-家庭文库精简：空分类隐藏+食文只留食随想'
+        var APP_VER = 'V830kd-20261220-家庭文库：食材/烹饪隐藏，食文(食随想)与外就餐保留'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62392,8 +62392,8 @@ function _kbBrFamRoots() {
     return famTree.filter(function (m) { return m && exclude.indexOf(m.id) === -1; });
 }
 function _kbBrIsArticleNode(key) { return key === 'article' || String(key || '').indexOf('article|') === 0; }
-// V830kc: 家庭文库精简——只显示有条目的主分类；食材/烹饪（与「食材」页重叠、做法已写在食谱里）无条目时隐藏；
-//         食文只保留「食随想」一个子分类（其余子分类仅在该家庭已有条目时保留，避免数据看不见）
+// V830kc/V830kd: 家庭文库精简——食材/烹饪（与「食材」页重叠、做法已写在食谱里）无条目时隐藏；
+//         食谱/食文/外就餐始终保留（即使 0 条）；食文只保留「食随想」一个子分类（其余子分类仅在该家庭已有条目时保留，避免数据看不见）
 var _KB_FAM_HIDE_MAINS = { ingredient: 1, cooking: 1 };
 var _KB_FAM_ARTICLE_SUB = '食随想';
 function _kbFamPool() {
@@ -62432,7 +62432,8 @@ function _kbFamRootsShown(famPool) {
         if (!n) return;
         var key = _KB_FAM_KEY + '|' + n.id;
         var cnt = _kbFamNodeCnt(n, key, pool);
-        if (cnt <= 0) return; // 空分类不显示（食材/烹饪/食文/外就餐现在都是 0）
+        // V830kd: 只有食材/烹饪在无条目时隐藏；食谱/食文/外就餐始终保留（空着也要能看到、往里存）
+        if (_KB_FAM_HIDE_MAINS[String(n.id || '')] && cnt <= 0) return;
         if (String(n.id || '') !== 'article') { out.push(n); return; }
         var kids = (n.children || []).slice();
         var kept = kids.filter(function (c) {
