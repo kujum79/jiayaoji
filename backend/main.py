@@ -5463,7 +5463,7 @@ def _share_similar_counts(conn, fps: List[str]) -> Dict[str, int]:
     return {r["title_fp"]: int(r["c"] or 0) for r in rows}
 
 
-_SHARE_ADMIN_SESSION_TTL = 8 * 3600  # 超管会话令牌有效期（8 小时）
+_SHARE_ADMIN_SESSION_TTL = 30 * 24 * 3600  # 超管会话令牌有效期（30 天，前端本机记住免重复输入）
 
 
 def _share_admin_session_issue() -> str:
@@ -5881,9 +5881,10 @@ async def shared_knowledge_update(
 
 @app.post("/api/shared-knowledge/admin-login", include_in_schema=False)
 async def shared_knowledge_admin_login(req: Dict[str, Any]) -> Dict[str, Any]:
-    """V830k7: 超管口令登录——口令即 SHARE_ADMIN_TOKEN（服务端校验），通过后签发 8 小时会话令牌。
+    """V830k7: 超管口令登录——口令即 SHARE_ADMIN_TOKEN（服务端校验），通过后签发会话令牌。
 
     前端不再硬编码口令；登录成功后审核接口用会话令牌鉴权，不再要求单独输入令牌。
+    V830ka: 会话令牌有效期由 8 小时改为 30 天，前端本机记住，期间免重复输入口令。
     """
     secret = os.getenv("SHARE_ADMIN_TOKEN", "").strip()
     if not secret:

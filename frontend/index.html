@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830k9-20261219-分享文库审核页：限宽居中+完整内容+可直接编辑后通过'
+        var APP_VER = 'V830ka-20261220-超管审核令牌本机记住30天，免重复输入口令'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -10005,7 +10005,7 @@ function doSuperAdminLogin() {
                 lastActiveAt: Date.now()
             });
             lsSet('adminFailTries', '0');
-            try { sessionStorage.setItem('skAdminToken', String(res.j.sessionToken)); } catch (e) {}
+            try { _skAdminSetToken(res.j.sessionToken); } catch (e) {}
             var md = document.getElementById('superAdminLoginModal');
             if (md) md.remove();
             showToast('✅ 超级管理员模式已开启');
@@ -10020,7 +10020,8 @@ function doSuperAdminLogin() {
 
 function logoutSuperAdmin(silent) {
     saveSuperAdminSession({ isLoggedIn: false, lastLoginAt: 0, lastActiveAt: 0 });
-    try { sessionStorage.removeItem('skAdminToken'); } catch (e) {}
+    // V830ka: 30 分钟空闲自动登出（silent）不清本机审核令牌，只有显式退出才清
+    if (!silent) { try { _skAdminSetToken(''); } catch (e) {} }
     if (!silent) showToast('已退出管理员模式');
     emitPermissionChanged();
 }
@@ -63136,12 +63137,37 @@ function _skOpenShareDialog(itemId) {
     };
 }
 // —— 阶段4：超管审核页（令牌只存 sessionStorage，请求带 X-Share-Admin-Token，退出即清除）——
-function _skAdminToken() { try { return sessionStorage.getItem('skAdminToken') || ''; } catch (e) { return ''; } }
+// V830ka: 超管审核令牌本机记住 30 天（localStorage + 过期时间），到期或显式退出才清除
+var _SK_ADMIN_TOKEN_KEY = 'skAdminToken';
+var _SK_ADMIN_TOKEN_TTL = 30 * 24 * 3600 * 1000;
+function _skAdminToken() {
+    try {
+        var s = sessionStorage.getItem(_SK_ADMIN_TOKEN_KEY);
+        if (s) return s;
+        var l = localStorage.getItem(_SK_ADMIN_TOKEN_KEY);
+        if (!l) return '';
+        var exp = parseInt(localStorage.getItem(_SK_ADMIN_TOKEN_KEY + 'Exp') || '0', 10);
+        if (exp && Date.now() > exp) { _skAdminSetToken(''); return ''; }
+        try { sessionStorage.setItem(_SK_ADMIN_TOKEN_KEY, l); } catch (e) {}
+        return l;
+    } catch (e) { return ''; }
+}
 function _skAdminSetToken(t) {
-    try { if (t) sessionStorage.setItem('skAdminToken', String(t)); else sessionStorage.removeItem('skAdminToken'); } catch (e) {}
+    try {
+        if (t) {
+            var v = String(t);
+            sessionStorage.setItem(_SK_ADMIN_TOKEN_KEY, v);
+            localStorage.setItem(_SK_ADMIN_TOKEN_KEY, v);
+            localStorage.setItem(_SK_ADMIN_TOKEN_KEY + 'Exp', String(Date.now() + _SK_ADMIN_TOKEN_TTL));
+        } else {
+            sessionStorage.removeItem(_SK_ADMIN_TOKEN_KEY);
+            localStorage.removeItem(_SK_ADMIN_TOKEN_KEY);
+            localStorage.removeItem(_SK_ADMIN_TOKEN_KEY + 'Exp');
+        }
+    } catch (e) {}
 }
 function _skAdminOpen() {
-    // V830k7: 不再单独输令牌——复用超级管理员登录（长按版本号同一个口令），登录成功后自动进入
+    // V830ka: 本机已记住超管令牌（30 天）时直接进入；否则复用超级管理员口令登录，登录成功后自动进入
     if (!_skAdminToken()) {
         window.__skAdminPending = true;
         if (typeof openSuperAdminLoginModal === 'function') { openSuperAdminLoginModal(); }
@@ -63182,10 +63208,10 @@ function _skAdminRenderPage(m) {
         + '</div>';
     document.getElementById('_skAdmClose').onclick = function () { _skCloseModal('_skAdminModal'); };
     document.getElementById('_skAdmLogout').onclick = function () {
-        _skAdminSetToken('');
-        _skAdm.items = []; _skAdm.page = 1;
+        // V830ka: 关闭审核页不清本机超管令牌（30 天内免口令）；要彻底退出请用超管弹窗的「退出」
+        _skAdm.items = []; _skAdm.page = 1; _skAdm.editing = '';
         _skCloseModal('_skAdminModal');
-        try { logoutSuperAdmin(); } catch (e) {}
+        showToast('已关闭审核页');
     };
     var tabBox = document.getElementById('_skAdmTabs');
     if (tabBox) {
