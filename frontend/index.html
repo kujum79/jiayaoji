@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830k8-20261219-分享文库审核入口并入文库管理审核分享文章弹窗'
+        var APP_VER = 'V830k9-20261219-分享文库审核页：限宽居中+完整内容+可直接编辑后通过'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62682,7 +62682,7 @@ var _skState = { page: 1, pageSize: 20, total: 0, hasMore: false, items: [], loa
 var _skItemsById = {};
 var _skStatusMap = {};        // 已收藏条目的原分享状态：sharedId → 'approved' | 'off'
 var _skStatusChecked = false;
-var _skAdm = { tab: 'pending', page: 1, pageSize: 10, items: [], total: 0, hasMore: false, sub: '', kw: '', loading: false };
+var _skAdm = { tab: 'pending', page: 1, pageSize: 10, items: [], total: 0, hasMore: false, sub: '', kw: '', loading: false, editing: '' };
 
 function _skIsShareKey(key) { return String(key || '').indexOf(_KB_SHARE_KEY) === 0; }
 function _skPublicKey(key) { return String(key || '').replace(/^__share__\|?/, ''); }
@@ -63149,8 +63149,6 @@ function _skAdminOpen() {
         return;
     }
     var m = _skNewModal('_skAdminModal');
-    m.style.alignItems = 'stretch';
-    m.style.padding = '0';
     _skAdminRenderPage(m);
     _skAdminLoad(m, false);
 }
@@ -63165,7 +63163,9 @@ function _skAdminRenderPage(m) {
     var subOpts = '<option value="">全部分类</option>' + subs.map(function (s) {
         return '<option value="' + escapeHtml(s) + '"' + (_skAdm.sub === s ? ' selected' : '') + '>' + escapeHtml(s) + '</option>';
     }).join('');
-    m.innerHTML = '<div style="display:flex;flex-direction:column;width:100%;height:100%;background:#FFFDF9;">'
+    // V830k9: 审核页不再铺满整屏——跟随 App 外框宽度（最大 430px），居中圆角面板
+    var _admW = Math.min(_skPanelWidth(), 430);
+    m.innerHTML = '<div style="display:flex;flex-direction:column;width:' + _admW + 'px;max-width:100%;height:calc(100% - 24px);margin:auto;background:#FFFDF9;border-radius:14px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.25);">'
         + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid #EADFD0;">'
         + '<div style="font-size:15px;font-weight:700;color:#1F2937;">🛡️ 分享文库审核</div>'
         + '<div style="display:flex;gap:6px;">'
@@ -63248,14 +63248,37 @@ function _skAdminCardHtml(it) {
     var statusTxt = { approved: '已通过', pending: '待复核', rejected: '已驳回' }[it.status] || String(it.status || '');
     var path = [it.mainCategory, it.subCategory, it.sub2Category, it.leafCategory].filter(Boolean).join(' > ');
     var reasons = (it.aiReasons || []).join('；');
-    var body = String(it.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    if (body.length > 120) body = body.slice(0, 120) + '…';
+    // V830k9: 审核页展示完整内容（正文/食材/步骤/小贴士），不再截断
+    var body = String(it.content || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').trim();
     var rr = it.rawRecipe || {};
-    var ing = (rr.ingredients || []).map(function (i) { return (i && i.name) ? String(i.name) : (typeof i === 'string' ? i : ''); }).filter(Boolean).join('、');
-    var stp = (rr.steps || []).map(function (s) { return (s && s.action) ? String(s.action) : (typeof s === 'string' ? s : ''); }).filter(Boolean).join(' → ');
-    if (ing.length > 80) ing = ing.slice(0, 80) + '…';
-    if (stp.length > 120) stp = stp.slice(0, 120) + '…';
-    var ops = '';
+    var ing = (rr.ingredients || []).map(function (i) {
+        if (typeof i === 'string') return i;
+        var nm = (i && i.name) ? String(i.name) : '';
+        var amt = (i && i.amount) ? String(i.amount) : '';
+        var note = (i && i.note) ? String(i.note) : '';
+        return nm + (amt ? '：' + amt : '') + (note ? '（' + note + '）' : '');
+    }).filter(Boolean).join('\n');
+    var stp = (rr.steps || []).map(function (s, idx) {
+        if (typeof s === 'string') return (idx + 1) + '. ' + s;
+        var act = (s && s.action) ? String(s.action) : '';
+        var det = (s && s.detail) ? String(s.detail) : '';
+        return (idx + 1) + '. ' + act + (det ? '（' + det + '）' : '');
+    }).filter(Boolean).join('\n');
+    var tips = (rr.tips || []).map(function (t) { return (typeof t === 'string') ? t : String((t && t.text) || ''); }).filter(Boolean).join('\n');
+    var boxStyle = 'font-size:12px;color:#374151;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:220px;overflow-y:auto;background:#FBF6EF;border:1px solid #EADFD0;border-radius:8px;padding:8px;';
+    // 编辑态：标题 + 正文可直接改，保存后回到卡片再点通过
+    if (_skAdm.editing === String(it.id)) {
+        return '<div style="background:#fff;border:1px solid #F97316;border-radius:12px;padding:10px;margin-bottom:8px;">'
+            + '<div style="font-size:13px;font-weight:700;color:#9A3412;margin-bottom:6px;">✏️ 编辑内容（保存后再点「通过」）</div>'
+            + '<input id="_skEdTitle" type="text" value="' + escapeHtml(it.title || '') + '" placeholder="标题" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;margin-bottom:6px;">'
+            + '<textarea id="_skEdBody" placeholder="正文" style="width:100%;box-sizing:border-box;height:240px;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:13px;line-height:1.6;">' + escapeHtml(body) + '</textarea>'
+            + '<div style="font-size:11px;color:#9CA3AF;margin-top:4px;">正文里的功效、宜忌等内容都可以直接改；食材/步骤清单仍按原分享展示。</div>'
+            + '<div style="display:flex;gap:6px;margin-top:8px;">'
+            + '<button type="button" data-act="cancel" data-id="' + idStr + '" style="flex:1;padding:8px;border:1px solid #E5E7EB;border-radius:8px;background:#fff;color:#6B7280;font-size:13px;cursor:pointer;">取消</button>'
+            + '<button type="button" data-act="save" data-id="' + idStr + '" style="flex:1;padding:8px;border:none;border-radius:8px;background:#F97316;color:#fff;font-size:13px;cursor:pointer;">保存修改</button>'
+            + '</div></div>';
+    }
+    var ops = '<button type="button" data-act="edit" data-id="' + idStr + '" style="padding:6px 12px;border:1px solid #E5E7EB;border-radius:8px;background:#fff;color:#374151;font-size:12px;cursor:pointer;">✏️ 编辑</button>';
     if (it.status !== 'approved') ops += '<button type="button" data-act="approve" data-id="' + idStr + '" style="padding:6px 12px;border:none;border-radius:8px;background:#10B981;color:#fff;font-size:12px;cursor:pointer;">通过</button>';
     if (it.status === 'pending') ops += '<button type="button" data-act="reject" data-id="' + idStr + '" style="padding:6px 12px;border:none;border-radius:8px;background:#EF4444;color:#fff;font-size:12px;cursor:pointer;">驳回</button>';
     if (it.status === 'approved') ops += '<button type="button" data-act="takedown" data-id="' + idStr + '" style="padding:6px 12px;border:none;border-radius:8px;background:#F97316;color:#fff;font-size:12px;cursor:pointer;">下架</button>';
@@ -63269,12 +63292,34 @@ function _skAdminCardHtml(it) {
         + '<div style="font-size:12px;color:#6B7280;margin-top:4px;">' + escapeHtml(path) + ' · ' + escapeHtml(it.familyAlias || '来自一个家庭') + ' · ' + escapeHtml(it.sourceNote || '家庭原创') + ' · ' + escapeHtml(String(it.sharedAt || '').slice(0, 16)) + '</div>'
         + (reasons ? '<div style="font-size:12px;color:#9A3412;margin-top:4px;">AI 理由：' + escapeHtml(reasons) + '</div>' : '')
         + (it.rejectReason ? '<div style="font-size:12px;color:#B91C1C;margin-top:4px;">驳回/下架原因：' + escapeHtml(it.rejectReason) + '</div>' : '')
-        + (body ? '<div style="font-size:12px;color:#374151;margin-top:6px;line-height:1.6;">正文：' + escapeHtml(body) + '</div>' : '')
-        + (ing ? '<div style="font-size:12px;color:#374151;margin-top:4px;">食材：' + escapeHtml(ing) + '</div>' : '')
-        + (stp ? '<div style="font-size:12px;color:#374151;margin-top:4px;">步骤：' + escapeHtml(stp) + '</div>' : '')
+        + (body ? '<div style="font-size:12px;color:#9A3412;font-weight:600;margin-top:6px;">正文</div><div style="' + boxStyle + '">' + escapeHtml(body) + '</div>' : '')
+        + (ing ? '<div style="font-size:12px;color:#9A3412;font-weight:600;margin-top:6px;">食材</div><div style="' + boxStyle + '">' + escapeHtml(ing) + '</div>' : '')
+        + (stp ? '<div style="font-size:12px;color:#9A3412;font-weight:600;margin-top:6px;">步骤</div><div style="' + boxStyle + '">' + escapeHtml(stp) + '</div>' : '')
+        + (tips ? '<div style="font-size:12px;color:#9A3412;font-weight:600;margin-top:6px;">小贴士</div><div style="' + boxStyle + '">' + escapeHtml(tips) + '</div>' : '')
         + (it.reviewedAt ? '<div style="font-size:11px;color:#9CA3AF;margin-top:4px;">审核：' + escapeHtml(String(it.reviewedBy || '超管')) + ' · ' + escapeHtml(String(it.reviewedAt)) + '</div>' : '')
-        + (ops ? '<div style="display:flex;gap:6px;margin-top:8px;">' + ops + '</div>' : '')
+        + '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">' + ops + '</div>'
         + '</div>';
+}
+// V830k9: 保存超管在审核页做的标题/正文修改（不改变审核状态，改完可继续点通过）
+function _skAdminSave(m, id) {
+    var tEl = document.getElementById('_skEdTitle');
+    var bEl = document.getElementById('_skEdBody');
+    var title = String((tEl && tEl.value) || '').trim();
+    var body = String((bEl && bEl.value) || '').trim();
+    if (!title || !body) { showToast('标题和正文不能为空'); return; }
+    fetch('/api/shared-knowledge/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Share-Admin-Token': _skAdminToken() },
+        body: JSON.stringify({ id: id, title: title, content: body })
+    }).then(function (r) { return r.json().catch(function () { return {}; }); })
+        .then(function (d) {
+            if (!d || !d.ok) { showToast((d && d.error) || '保存失败'); return; }
+            _skAdm.items.forEach(function (it) { if (String(it.id) === String(id)) { it.title = title; it.content = body; } });
+            _skAdm.editing = '';
+            showToast('✅ 已保存修改，可继续审核');
+            _skAdminRenderList(m, '');
+        })
+        .catch(function () { showToast('网络异常，保存失败'); });
 }
 function _skAdminRenderList(m, err) {
     var box = document.getElementById('_skAdmList');
@@ -63299,6 +63344,9 @@ function _skAdminRenderList(m, err) {
         var id = b.getAttribute('data-id');
         var act = b.getAttribute('data-act');
         if (act === 'approve') { _skAdminAct(m, id, 'approve', ''); return; }
+        if (act === 'edit') { _skAdm.editing = String(id); _skAdminRenderList(m, ''); return; }
+        if (act === 'cancel') { _skAdm.editing = ''; _skAdminRenderList(m, ''); return; }
+        if (act === 'save') { _skAdminSave(m, id); return; }
         _skPrompt(act === 'takedown' ? '下架原因' : '驳回原因', '请填写原因（必填）', function (reason) {
             _skAdminAct(m, id, act, reason);
         });

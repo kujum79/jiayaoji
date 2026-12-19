@@ -5844,6 +5844,41 @@ async def shared_knowledge_review(
     return {"ok": True, "id": row["id"], "status": new_status, "reviewedAt": now}
 
 
+@app.post("/api/shared-knowledge/update", include_in_schema=False)
+async def shared_knowledge_update(
+    req: Dict[str, Any],
+    x_share_admin_token: str = Header(default=""),
+) -> Dict[str, Any]:
+    """V830k9: 超管在审核页直接改标题/正文（改完再通过）。只改内容，不改审核状态。"""
+    _share_require_admin(x_share_admin_token)
+    sid = str((req or {}).get("id") or "").strip()
+    title = str((req or {}).get("title") or "").strip()
+    content = str((req or {}).get("content") or "").strip()
+    if not sid:
+        return {"ok": False, "error": "缺少 id"}
+    if not title or not content:
+        return {"ok": False, "error": "标题和正文不能为空"}
+    if len(title) > 60 or len(content) > 8000:
+        return {"ok": False, "error": "标题不超过 60 字、正文不超过 8000 字"}
+    now = _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = _shared_kb_db()
+    try:
+        row = conn.execute("SELECT id FROM shared_knowledge WHERE id = ?", (sid,)).fetchone()
+        if not row:
+            return {"ok": False, "error": "内容不存在"}
+        conn.execute(
+            "UPDATE shared_knowledge SET title=?, title_fp=?, content=?, updated_at=? WHERE id=?",
+            (title, _share_title_fp(title), content, now, sid),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _share_log("update", {"id": sid, "title_len": len(title), "content_len": len(content)})
+    return {"ok": True, "id": sid, "updatedAt": now}
+
+
 @app.post("/api/shared-knowledge/admin-login", include_in_schema=False)
 async def shared_knowledge_admin_login(req: Dict[str, Any]) -> Dict[str, Any]:
     """V830k7: 超管口令登录——口令即 SHARE_ADMIN_TOKEN（服务端校验），通过后签发 8 小时会话令牌。

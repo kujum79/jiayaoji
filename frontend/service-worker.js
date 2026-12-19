@@ -5,7 +5,7 @@
  *   - manifest.json: Network First（图标/配置更新必须生效）
  *   - 图片/JS/CSS/字体: Cache First（静态资源，加 ?v=3 版本号绕过缓存）
  */
-const CACHE_NAME = 'jiayaoji-v284';
+const CACHE_NAME = 'jiayaoji-v285';
 const ASSETS = [
     '/',
     '/app',
