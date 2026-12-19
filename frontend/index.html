@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830ke-20261220-外就餐子分类改为9类餐厅类型，场景降级为标签'
+        var APP_VER = 'V830kf-20261220-外就餐9类餐厅类型改为三字名称'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62403,7 +62403,7 @@ function _kbBrIsArticleNode(key) { return key === 'article' || String(key || '')
 var _KB_FAM_HIDE_MAINS = { ingredient: 1, cooking: 1 };
 var _KB_FAM_ARTICLE_SUB = '食随想';
 // V830ke: 家庭文库「外就餐」子分类改为按餐厅类型分 9 类；原 5 个场景（日常吃/约聚餐/宴请席/咖啡甜/夜宵场）降级为标签
-var _KB_FAM_DINING_SUBS = ['面食早点', '快餐/简餐', '家常菜馆', '中餐厅（含8大菜系）', '火锅/烧烤/特色', '日韩料理', '东南亚风味', '西餐/自助', '融合/其他'];
+var _KB_FAM_DINING_SUBS = ['早点铺', '快简餐', '家常馆', '中餐厅', '涮烤店', '日韩菜', '东南亚', '西餐店', '其他类'];
 function _kbFamPool() {
     try {
         return (typeof dietKnowledge !== 'undefined' && dietKnowledge ? dietKnowledge : []).filter(function (k) {
@@ -77140,6 +77140,15 @@ function autoClassifyRestaurant(name) {
         result.leafCategory = '家常菜馆';
     }
 
+    // V830kf: 家庭文库外就餐子分类=餐厅类型（3 字），原「地理范围（附近/本区/本市/其他）」维度取消；
+    //         菜系保留在 subCategory3 字段里（细分类不再占用）
+    var _typeToSub = {
+        '面食早点': '早点铺', '快餐/简餐': '快简餐', '家常菜馆': '家常馆',
+        '中餐厅（含8大菜系）': '中餐厅', '火锅/烧烤/特色': '涮烤店', '日韩料理': '日韩菜',
+        '东南亚风味': '东南亚', '西餐/自助': '西餐店', '融合/其他': '其他类'
+    };
+    result.subCategory = _typeToSub[result.leafCategory] || '其他类';
+    result.leafCategory = '';
     return result;
 }
 
@@ -78227,7 +78236,7 @@ function addManualRestaurant() {
             var _entry = {
                 id: 'rest_' + Date.now(),
                 mainCategory: 'dining-out',
-                subCategory: '家常菜馆',
+                subCategory: '家常馆',
                 sceneTags: ['日常吃'],
                 leafCategory: '',
                 layer: 'family',
