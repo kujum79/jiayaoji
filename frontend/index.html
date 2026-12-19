@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kd-20261220-家庭文库：食材/烹饪隐藏，食文(食随想)与外就餐保留'
+        var APP_VER = 'V830ke-20261220-外就餐子分类改为9类餐厅类型，场景降级为标签'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -60458,7 +60458,13 @@ const SCENE_TAGS = [
     { id: '家庭聚餐', icon: '' },
     { id: '商务宴请', icon: '' },
     { id: '朋友聚会', icon: '' },
-    { id: '情侣约会', icon: '' }
+    { id: '情侣约会', icon: '' },
+    // V830ke: 外就餐原 5 个场景子分类降级为标签
+    { id: '日常吃', icon: '' },
+    { id: '约聚餐', icon: '' },
+    { id: '宴请席', icon: '' },
+    { id: '咖啡甜', icon: '' },
+    { id: '夜宵场', icon: '' }
 ];
 
 const DEFAULT_SCENE_TAGS = ['早餐', '一人餐', '宴请'];
@@ -62396,6 +62402,8 @@ function _kbBrIsArticleNode(key) { return key === 'article' || String(key || '')
 //         食谱/食文/外就餐始终保留（即使 0 条）；食文只保留「食随想」一个子分类（其余子分类仅在该家庭已有条目时保留，避免数据看不见）
 var _KB_FAM_HIDE_MAINS = { ingredient: 1, cooking: 1 };
 var _KB_FAM_ARTICLE_SUB = '食随想';
+// V830ke: 家庭文库「外就餐」子分类改为按餐厅类型分 9 类；原 5 个场景（日常吃/约聚餐/宴请席/咖啡甜/夜宵场）降级为标签
+var _KB_FAM_DINING_SUBS = ['面食早点', '快餐/简餐', '家常菜馆', '中餐厅（含8大菜系）', '火锅/烧烤/特色', '日韩料理', '东南亚风味', '西餐/自助', '融合/其他'];
 function _kbFamPool() {
     try {
         return (typeof dietKnowledge !== 'undefined' && dietKnowledge ? dietKnowledge : []).filter(function (k) {
@@ -62434,6 +62442,19 @@ function _kbFamRootsShown(famPool) {
         var cnt = _kbFamNodeCnt(n, key, pool);
         // V830kd: 只有食材/烹饪在无条目时隐藏；食谱/食文/外就餐始终保留（空着也要能看到、往里存）
         if (_KB_FAM_HIDE_MAINS[String(n.id || '')] && cnt <= 0) return;
+        // V830ke: 外就餐子分类改为「餐厅类型」9 类；原 5 个场景仅在该家庭已有条目时保留旧节点，避免数据看不见
+        if (String(n.id || '') === 'dining-out') {
+            var oldKids = (n.children || []).slice();
+            var keptOld = oldKids.filter(function (c) {
+                return c && _kbFamNodeCnt(c, key + '|' + c.id, pool) > 0;
+            });
+            var newKids = _KB_FAM_DINING_SUBS.map(function (nm, i) { return { id: nm, name: nm, order: i + 1, children: [] }; });
+            var copyD = {};
+            for (var q in n) { if (Object.prototype.hasOwnProperty.call(n, q)) copyD[q] = n[q]; }
+            copyD.children = newKids.concat(keptOld);
+            out.push(copyD);
+            return;
+        }
         if (String(n.id || '') !== 'article') { out.push(n); return; }
         var kids = (n.children || []).slice();
         var kept = kids.filter(function (c) {
@@ -62453,7 +62474,26 @@ function _kbFamRootsShown(famPool) {
 }
 function _kbFamFilterSubs(mainCat, subs) {
     try {
-        if (String(mainCat || '') !== 'article') return subs;
+        var mc = String(mainCat || '');
+        // V830ke: 外就餐 → 9 类餐厅类型（+ 该家庭已有条目的旧场景节点）
+        if (mc === 'dining-out') {
+            var poolD = _kbFamPool();
+            var rootsD = _kbBrFamRoots() || [];
+            var dn = null;
+            for (var a = 0; a < rootsD.length; a++) {
+                if (rootsD[a] && String(rootsD[a].id) === 'dining-out') { dn = rootsD[a]; break; }
+            }
+            var kidsD = (dn && dn.children) || [];
+            var extra = [];
+            kidsD.forEach(function (c) {
+                if (!c) return;
+                var nm = String(c.name || c.id || '');
+                if (_KB_FAM_DINING_SUBS.indexOf(nm) >= 0) return;
+                if (_saLibNodeTotal(c, _KB_FAM_KEY + '|dining-out|' + c.id, poolD) > 0) extra.push(nm);
+            });
+            return _KB_FAM_DINING_SUBS.concat(extra);
+        }
+        if (mc !== 'article') return subs;
         var pool = _kbFamPool();
         var roots = _kbBrFamRoots() || [];
         var artNode = null;
@@ -68377,7 +68417,7 @@ const AUTO_SCENE_TAG_MAP = {
     'food-therapy': ['汤品'],
     'symptom': ['汤品', '一人餐'],
     'cooking': ['快手'],
-    'dining-out': ['家庭聚餐', '朋友聚会', '商务宴请', '生日宴', '寿宴', '婚宴', '情侣约会']
+    'dining-out': ['日常吃', '约聚餐', '宴请席', '咖啡甜', '夜宵场', '家庭聚餐', '朋友聚会', '商务宴请', '生日宴', '寿宴', '婚宴', '情侣约会']
 };
 
 // 常用标签库（按分类分组）
@@ -72793,7 +72833,7 @@ const MANUAL_SECTIONS = [
     { title: '📚 食知 · 家庭文库 + 公共文库', items: [
         { t: '两种范围', more: ['🌍 公共文库：官方精选的 85+ 条食方/食谱/食文', '🏠 家庭文库：自家收藏或整理的内容', '默认开启「食方」开关后，会显示营养调理类条目'] },
         { t: '上传扫描件', more: ['点家庭文库右上角「+」→ 拍一张食方书/笔记的照片', 'AI 自动 OCR 转录并整理成结构化食方', '识别后可手动编辑再保存，系统自动去重匹配分类'] },
-        { t: '十大主分类', more: ['🍚 主粮 · 🥩 肉蛋奶 · 🥬 蔬菜 · 🐟 水产 · 🌿 干货药材', '🧂 调味品 · 🍎 水果 · 🥤 饮料零食 · ❄️ 冷冻 · 🥟 方便食品', '🍽️ 外就餐（仅家庭层：日常吃/约聚餐/宴请席/咖啡甜/夜宵场）'] }
+        { t: '十大主分类', more: ['🍚 主粮 · 🥩 肉蛋奶 · 🥬 蔬菜 · 🐟 水产 · 🌿 干货药材', '🧂 调味品 · 🍎 水果 · 🥤 饮料零食 · ❄️ 冷冻 · 🥟 方便食品', '🍽️ 外就餐（仅家庭层：按餐厅类型分 9 类，场景用标签）'] }
     ] },
     { title: '🗓️ 规划食谱', items: [
         { t: '四步出一周菜单', more: ['① 选日期：顶部日历点选某天（或点「一键规划一周」）', '② 自动推荐：系统根据家庭画像（人数/忌口/预算/健康标签）AI 推荐早午晚餐', '③ 微调：「换一道」AI 重选 · 「推荐理由」看 AI 选这道菜的原因 · 「手动添加」自己敲菜名 · 「从食知补菜」从文库搜一道加进来', '④ 确认加入食记：一键填入当天三餐'] },
@@ -78187,7 +78227,8 @@ function addManualRestaurant() {
             var _entry = {
                 id: 'rest_' + Date.now(),
                 mainCategory: 'dining-out',
-                subCategory: '日常吃',
+                subCategory: '家常菜馆',
+                sceneTags: ['日常吃'],
                 leafCategory: '',
                 layer: 'family',
                 sourceLayer: 'family',
