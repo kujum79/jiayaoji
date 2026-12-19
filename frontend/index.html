@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830k7-20261219-超管口令改后端校验并签发会话令牌，分享文库审核不再单独输令牌'
+        var APP_VER = 'V830k8-20261219-分享文库审核入口并入文库管理审核分享文章弹窗'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62040,9 +62040,29 @@ function _kbAuditModalRefresh() {
     var pendingPool = _saPendingPool();
     var titleEl = document.getElementById('kbAuditModalTitle');
     if (titleEl) titleEl.textContent = '📝 审核分享文章（' + pendingPool.length + '）';
-    body.innerHTML = pendingPool.length
+    // V830k8: 分享文库（线上）审核入口并入本弹窗，顶部一键进入；下方仍是本机旧共享池的待审文章
+    var entry = '<div style="margin-bottom:10px;">'
+        + '<button type="button" onclick="_kbAuditModalClose();_skAdminOpen();" style="width:100%;padding:10px;border:1px solid #FED7AA;border-radius:12px;background:#FFF7ED;color:#C2410C;font-size:14px;font-weight:600;cursor:pointer;">🛡️ 分享文库审核<span id="_kbSkAuditBadge" style="color:#EA580C;"></span></button>'
+        + '<div style="font-size:11px;color:#A18A6D;margin-top:4px;">上面是线上「分享文库」审核；下面是本机旧共享池的待审文章。</div>'
+        + '</div>';
+    body.innerHTML = entry + (pendingPool.length
         ? _saPendingCardsHtml()
-        : '<div style="padding:36px 10px;text-align:center;font-size:13px;color:#A18A6D;background:#FBF6EF;border:1px dashed #EADFD0;border-radius:12px;">暂无待审分享</div>';
+        : '<div style="padding:36px 10px;text-align:center;font-size:13px;color:#A18A6D;background:#FBF6EF;border:1px dashed #EADFD0;border-radius:12px;">暂无待审分享</div>');
+    _kbSkPendingCount(function (n) {
+        var el = document.getElementById('_kbSkAuditBadge');
+        if (el) el.textContent = (n === null) ? '' : ('（' + n + '）');
+    });
+}
+// V830k8: 拉取线上分享文库待复核数量（需超管登录态；未登录或失败时返回 null，不显示数字）
+function _kbSkPendingCount(cb) {
+    try {
+        var tok = (typeof _skAdminToken === 'function') ? _skAdminToken() : '';
+        if (!tok) { cb(null); return; }
+        fetch('/api/shared-knowledge/list?status=pending&page=1&pageSize=1', { headers: { 'X-Share-Admin-Token': tok } })
+            .then(function (r) { return r.json().catch(function () { return {}; }); })
+            .then(function (j) { cb((j && j.ok && typeof j.total === 'number') ? j.total : null); })
+            .catch(function () { cb(null); });
+    } catch (e) { cb(null); }
 }
 // V625: 待审核+工具条注入 libtab 层级浏览视图顶部（#knowledgeLibTabView 首子，固定 id #saLibAdminHeader，随视图刷新）
 // V631: 同时在视图根节点末尾注入 #saLibAdminFooter「📋操作日志」小链接（flex 纵向布局最末子，食养/食榜/双栏各 Tab 均可见；非管理态移除）
@@ -62698,12 +62718,7 @@ function _skShareTreeHtml() {
         + '<span class="sad-chev' + (open ? ' open' : '') + '">&#9656;</span>'
         + '<span>🌍 分享文库</span></div>';
     if (open && node) html += _skShareRowsHtml(node.children || [], _KB_SHARE_KEY + '|' + node.id, 1);
-    // V830k7: 审核入口仅在超级管理员登录后显示，普通用户看不到
-    var _sa = (typeof getSuperAdminSession === 'function') ? getSuperAdminSession() : {};
-    if (_sa && _sa.isLoggedIn) {
-        html += '<div class="sad-row" data-key="' + _KB_SHARE_ADMIN_KEY + '" style="padding-left:7px">'
-            + '<span style="width:9px;flex:0 0 9px;"></span><span>🛡️ 分享文库审核</span></div>';
-    }
+    // V830k8: 审核入口已并入「文库管理 → 审核分享文章」弹窗顶部，树里不再单独放节点
     return html;
 }
 // —— 通用弹窗骨架（跟随 App 外框宽度，微信 WebView 不用 CSS min()）——
