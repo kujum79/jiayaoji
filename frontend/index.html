@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kb-20261220-分享文库树根节点改为「食谱」并去掉地球图标'
+        var APP_VER = 'V830kc-20261220-家庭文库精简：空分类隐藏+食文只留食随想'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -62392,6 +62392,87 @@ function _kbBrFamRoots() {
     return famTree.filter(function (m) { return m && exclude.indexOf(m.id) === -1; });
 }
 function _kbBrIsArticleNode(key) { return key === 'article' || String(key || '').indexOf('article|') === 0; }
+// V830kc: 家庭文库精简——只显示有条目的主分类；食材/烹饪（与「食材」页重叠、做法已写在食谱里）无条目时隐藏；
+//         食文只保留「食随想」一个子分类（其余子分类仅在该家庭已有条目时保留，避免数据看不见）
+var _KB_FAM_HIDE_MAINS = { ingredient: 1, cooking: 1 };
+var _KB_FAM_ARTICLE_SUB = '食随想';
+function _kbFamPool() {
+    try {
+        return (typeof dietKnowledge !== 'undefined' && dietKnowledge ? dietKnowledge : []).filter(function (k) {
+            return k && String(k.layer || '') === 'family';
+        });
+    } catch (e) { return []; }
+}
+function _kbFamNodeCnt(n, key, pool) {
+    try {
+        if (typeof _kbBrIsArticleNode === 'function' && _kbBrIsArticleNode(key)) return _kbBrArticleCount(key);
+        return _saLibNodeTotal(n, key, pool);
+    } catch (e) { return 0; }
+}
+function _kbFamHideMain(mainId) {
+    if (!_KB_FAM_HIDE_MAINS[String(mainId || '')]) return false;
+    try {
+        var roots = _kbBrFamRoots() || [];
+        var node = null;
+        for (var i = 0; i < roots.length; i++) {
+            if (roots[i] && String(roots[i].id) === String(mainId)) { node = roots[i]; break; }
+        }
+        if (!node) return true;
+        return _saLibNodeTotal(node, _KB_FAM_KEY + '|' + mainId, _kbFamPool()) === 0;
+    } catch (e) { return true; }
+}
+function _kbFormIsFamilyLayer() {
+    try { return String(getFormCategoryLayer()) === 'family'; } catch (e) { return false; }
+}
+function _kbFamRootsShown(famPool) {
+    var pool = famPool || _kbFamPool();
+    var roots = _kbBrFamRoots() || [];
+    var out = [];
+    roots.forEach(function (n) {
+        if (!n) return;
+        var key = _KB_FAM_KEY + '|' + n.id;
+        var cnt = _kbFamNodeCnt(n, key, pool);
+        if (cnt <= 0) return; // 空分类不显示（食材/烹饪/食文/外就餐现在都是 0）
+        if (String(n.id || '') !== 'article') { out.push(n); return; }
+        var kids = (n.children || []).slice();
+        var kept = kids.filter(function (c) {
+            if (!c) return false;
+            if (String(c.name || c.id || '') === _KB_FAM_ARTICLE_SUB) return true;
+            return _kbFamNodeCnt(c, key + '|' + c.id, pool) > 0;
+        });
+        if (!kept.some(function (c) { return String(c.name || c.id || '') === _KB_FAM_ARTICLE_SUB; })) {
+            kept.unshift({ id: _KB_FAM_ARTICLE_SUB, name: _KB_FAM_ARTICLE_SUB, order: -1, children: [] });
+        }
+        var copy = {};
+        for (var p in n) { if (Object.prototype.hasOwnProperty.call(n, p)) copy[p] = n[p]; }
+        copy.children = kept;
+        out.push(copy);
+    });
+    return out;
+}
+function _kbFamFilterSubs(mainCat, subs) {
+    try {
+        if (String(mainCat || '') !== 'article') return subs;
+        var pool = _kbFamPool();
+        var roots = _kbBrFamRoots() || [];
+        var artNode = null;
+        for (var i = 0; i < roots.length; i++) {
+            if (roots[i] && String(roots[i].id) === 'article') { artNode = roots[i]; break; }
+        }
+        var kids = (artNode && artNode.children) || [];
+        var kept = (subs || []).filter(function (s) {
+            if (String(s) === _KB_FAM_ARTICLE_SUB) return true;
+            var cn = null;
+            for (var j = 0; j < kids.length; j++) {
+                if (kids[j] && (String(kids[j].name || '') === String(s) || String(kids[j].id || '') === String(s))) { cn = kids[j]; break; }
+            }
+            if (!cn) return false;
+            return _saLibNodeTotal(cn, _KB_FAM_KEY + '|article|' + cn.id, pool) > 0;
+        });
+        if (kept.indexOf(_KB_FAM_ARTICLE_SUB) === -1) kept.unshift(_KB_FAM_ARTICLE_SUB);
+        return kept;
+    } catch (e) { return subs; }
+}
 // 食文节点徽标：数据源 foodArticles（非 dietKnowledge），子级按 subCategoryId/leafCategoryId 计数；名家食话细分类按 authorType
 function _kbBrArticleCount(key) {
     var names = _saLibPathNames(key);
@@ -62525,8 +62606,10 @@ function _kbBrTreeHtml(pool) {
         + '<span>🏆 食榜</span></div>'
         + sbBranchHtml;
     html += '<div class="sad-tree-head" style="margin-top:4px;"><span>家庭文库</span></div>';
-    if (famRoots.length) {
-        html += _kbBrRowsHtml(famRoots, famKey, 0, famPool);
+    // V830kc: 家庭文库精简——空分类不显示，食文只留「食随想」
+    var famRootsShown = _kbFamRootsShown(famPool);
+    if (famRootsShown.length) {
+        html += _kbBrRowsHtml(famRootsShown, famKey, 0, famPool);
     } else {
         html += '<div style="padding:4px 7px;font-size:11px;color:#9CA3AF;">暂无家庭分类</div>';
     }
@@ -67397,6 +67480,8 @@ function onMainCategoryChange() {
         } catch(e) { return null; }
     })();
     var subs2 = _kcTree && _kcTree.length ? _kcTree : subs;
+    // V830kc: 家庭文库的食文只保留「食随想」（其余子分类仅在已有条目时保留）
+    if (_kbFormIsFamilyLayer()) subs2 = _kbFamFilterSubs(mainCat, subs2);
     let html = '<option value="">请选择子分类</option>';
     subs2.forEach(s => { html += `<option value="${s}">${s}</option>`; });
     subSel.innerHTML = html;
@@ -68625,6 +68710,8 @@ function openAddKnowledgeModal() {
         var _curMain = mainCatSel.value;
         mainCatSel.innerHTML = '<option value="">请选择主分类</option>' + getKnowledgeCatalog().mains
             .filter(function(c) { return c.id !== 'uncategorized'; })
+            // V830kc: 家庭文库隐藏食材/烹饪（该家庭没有这类条目时）
+            .filter(function(c) { return !(_kbFormIsFamilyLayer() && _kbFamHideMain(c.id)); })
             .map(function(c) { return `<option value="${c.id}">${c.icon || ''} ${c.label}</option>`; }).join('');
         mainCatSel.value = _curMain;
     }
