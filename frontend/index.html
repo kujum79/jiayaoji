@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830k4-20261219-共享文库分享弹窗：宽度跟随App外框不再溢出+提示文案调整'
+        var APP_VER = 'V830k5-20261219-食谱分享入口统一走分享文库后端流程（修复分享后审核页与分享文库看不到）'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -10228,12 +10228,23 @@ function stampKnowledgePermissions(item, opts) {
 
 // ============ 完整分享流程 ============
 // 入口：卡片"🔗 分享"开关（已通过 can('share') 前置门控：family 层仅管理员）
+// V830k5: 食谱分享统一走「分享文库」后端流程（原共享池只写本机，审核页与分享文库都看不到）
+function _kbShareToNewLib(item) {
+    try {
+        if (!item) return false;
+        if (String(item.mainCategory || item.categoryId || '') !== 'recipe') return false;
+        if (typeof _skOpenShareDialog !== 'function') return false;
+        _skOpenShareDialog(item.id);
+        return true;
+    } catch (e) { return false; }
+}
 function shareKnowledgeItem(itemId) {
     var item = dietKnowledge.find(function(k) { return k.id === itemId; });
     if (!item) { showToast('条目不存在'); return; }
     if (!can('share', item)) { showToast('无权分享此条目'); return; }
     if ((item.layer || 'family') === 'public') { showToast('公共条目不可分享'); return; }
     // 弹确认框（含匿名/实名选项 + 已下载无法收回提示）
+    if (_kbShareToNewLib(item)) return;
     openShareConfirmModal(item);
 }
 
@@ -10268,6 +10279,7 @@ function toggleShareFromCard(id) {
         return;
     }
     // 当前未开启 → 弹开启确认框
+    if (_kbShareToNewLib(item)) return;
     openShareConfirmModal(item);
 }
 
