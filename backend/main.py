@@ -1658,6 +1658,8 @@ async def _foodhall_audit_core(
 
 # ========== V143: 食养堂自动发布流水线（22:30 生成→审核→选篇入库，次日首页直接展示） ==========
 import secrets as _secrets
+import hashlib as _hashlib
+import hmac as _hmac
 import sqlite3 as _sqlite3
 from datetime import date as _date_cls, datetime as _dt_cls, timedelta as _td_cls
 
@@ -5461,12 +5463,46 @@ def _share_similar_counts(conn, fps: List[str]) -> Dict[str, int]:
     return {r["title_fp"]: int(r["c"] or 0) for r in rows}
 
 
-def _share_admin_ok(token: str) -> bool:
-    """超管令牌校验：未配置 SHARE_ADMIN_TOKEN 时 fail-closed（拒绝一切审核请求）。"""
-    expect = os.getenv("SHARE_ADMIN_TOKEN", "").strip()
-    if not expect or not (token or "").strip():
+_SHARE_ADMIN_SESSION_TTL = 8 * 3600  # 超管会话令牌有效期（8 小时）
+
+
+def _share_admin_session_issue() -> str:
+    """用 SHARE_ADMIN_TOKEN 作密钥签发带时间戳的会话令牌（HMAC-SHA256）。
+
+    前端超管登录成功后只把会话令牌存 sessionStorage，审核请求带它即可，不必再暴露静态令牌。
+    """
+    secret = os.getenv("SHARE_ADMIN_TOKEN", "").strip()
+    ts = int(time.time())
+    sig = _hmac.new(secret.encode("utf-8"), str(ts).encode("utf-8"), _hashlib.sha256).hexdigest()
+    return "%d.%s" % (ts, sig)
+
+
+def _share_admin_session_valid(token: str) -> bool:
+    """校验会话令牌：格式 ts.sig、签名匹配、未超过有效期。"""
+    secret = os.getenv("SHARE_ADMIN_TOKEN", "").strip()
+    tok = (token or "").strip()
+    if not secret or "." not in tok:
         return False
-    return _secrets.compare_digest(token.strip(), expect)
+    ts_str, _, sig = tok.partition(".")
+    try:
+        ts = int(ts_str)
+    except Exception:
+        return False
+    if abs(int(time.time()) - ts) > _SHARE_ADMIN_SESSION_TTL:
+        return False
+    expect = _hmac.new(secret.encode("utf-8"), ts_str.encode("utf-8"), _hashlib.sha256).hexdigest()
+    return _secrets.compare_digest(sig, expect)
+
+
+def _share_admin_ok(token: str) -> bool:
+    """超管凭证校验：静态 SHARE_ADMIN_TOKEN 或登录签发的会话令牌；未配置时 fail-closed。"""
+    expect = os.getenv("SHARE_ADMIN_TOKEN", "").strip()
+    tok = (token or "").strip()
+    if not expect or not tok:
+        return False
+    if _secrets.compare_digest(tok, expect):
+        return True
+    return _share_admin_session_valid(tok)
 
 
 def _share_require_admin(token: str) -> None:
@@ -5806,6 +5842,21 @@ async def shared_knowledge_review(
         "reason": reason, "reviewer": (req.reviewer or "超管").strip()[:40],
     })
     return {"ok": True, "id": row["id"], "status": new_status, "reviewedAt": now}
+
+
+@app.post("/api/shared-knowledge/admin-login", include_in_schema=False)
+async def shared_knowledge_admin_login(req: Dict[str, Any]) -> Dict[str, Any]:
+    """V830k7: 超管口令登录——口令即 SHARE_ADMIN_TOKEN（服务端校验），通过后签发 8 小时会话令牌。
+
+    前端不再硬编码口令；登录成功后审核接口用会话令牌鉴权，不再要求单独输入令牌。
+    """
+    secret = os.getenv("SHARE_ADMIN_TOKEN", "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="分享文库审核未配置 SHARE_ADMIN_TOKEN，审核接口已关闭")
+    pwd = str((req or {}).get("password") or "").strip()
+    if not pwd or not _secrets.compare_digest(pwd, secret):
+        raise HTTPException(status_code=403, detail="口令无效")
+    return {"ok": True, "sessionToken": _share_admin_session_issue(), "expiresIn": _SHARE_ADMIN_SESSION_TTL}
 
 
 @app.get("/api/shared-knowledge/status")

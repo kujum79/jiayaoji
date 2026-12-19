@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830k6-20261219-分享弹窗版权与医疗声明合并为一次勾选'
+        var APP_VER = 'V830k7-20261219-超管口令改后端校验并签发会话令牌，分享文库审核不再单独输令牌'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -9549,8 +9549,7 @@ try { initKnowledgePermissionStores(); } catch(e) { console.error('initKnowledge
 // ⚠️ processPendingAudits() 已移到 dietKnowledge 定义之后（L8628 附近），因为 TDZ 导致 ReferenceError
 
 // ============ 三层角色权限体系（家庭 member / 家庭 admin / 超级 admin） ============
-// TODO: SUPER_ADMIN_PASS 正式上线改为后端校验，前端只做引导跳转
-const SUPER_ADMIN_PASS = 'jiayaoji_admin_2026';
+// V830k7: 超管口令不再写在前端，改由后端 /api/shared-knowledge/admin-login 校验并签发会话令牌
 
 // familyCore 迁移（members 角色 / isCurrentUser 补齐）——启动时跑一次
 __runAfterSync(function() { migrateFamilyRoles(); });
@@ -9972,37 +9971,56 @@ function doSuperAdminLogin() {
     if (isSuperAdminLocked()) {
         showToast('🔒 已锁定'); return;
     }
-    var tries = parseInt(lsGet('adminFailTries') || '0', 10);
-    if (input.value === SUPER_ADMIN_PASS) {
-        // 成功
-        saveSuperAdminSession({
-            isLoggedIn: true,
-            lastLoginAt: Date.now(),
-            lastActiveAt: Date.now()
-        });
-        lsSet('adminFailTries', '0');
-        document.getElementById('superAdminLoginModal').remove();
-        showToast('✅ 超级管理员模式已开启');
-        emitPermissionChanged();
-        scheduleSuperAdminAutoLogout();
-    } else {
-        // 失败
-        tries++;
+    var pwd = String(input.value || '');
+    if (!pwd) { showToast('请输入口令'); return; }
+    var btn = document.getElementById('superAdminLoginBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '验证中…'; }
+    var _fail = function (msg) {
+        var tries = parseInt(lsGet('adminFailTries') || '0', 10) + 1;
         lsSet('adminFailTries', String(tries));
+        if (btn) { btn.disabled = false; btn.textContent = '确定'; }
         if (tries >= 3) {
             lsSet('adminLockUntil', String(Date.now() + 5 * 60 * 1000));
             lsSet('adminFailTries', '0');
             showToast('🔒 口令输错 3 次，锁定 5 分钟');
-            document.getElementById('superAdminLoginModal').remove();
+            var md = document.getElementById('superAdminLoginModal');
+            if (md) md.remove();
         } else {
-            showToast('❌ 口令错误，还剩 ' + (3 - tries) + ' 次');
+            showToast('❌ ' + (msg || '口令错误') + '，还剩 ' + (3 - tries) + ' 次');
             input.value = '';
         }
-    }
+    };
+    // V830k7: 口令由后端校验，通过后签发会话令牌（存 sessionStorage），审核页不再单独输令牌
+    fetch('/api/shared-knowledge/admin-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pwd })
+    }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j || {} }; });
+    }).then(function (res) {
+        if (res.ok && res.j && res.j.ok && res.j.sessionToken) {
+            saveSuperAdminSession({
+                isLoggedIn: true,
+                lastLoginAt: Date.now(),
+                lastActiveAt: Date.now()
+            });
+            lsSet('adminFailTries', '0');
+            try { sessionStorage.setItem('skAdminToken', String(res.j.sessionToken)); } catch (e) {}
+            var md = document.getElementById('superAdminLoginModal');
+            if (md) md.remove();
+            showToast('✅ 超级管理员模式已开启');
+            emitPermissionChanged();
+            scheduleSuperAdminAutoLogout();
+            if (window.__skAdminPending) { window.__skAdminPending = false; try { _skAdminOpen(); } catch (e) {} }
+        } else {
+            _fail(res.j && res.j.detail);
+        }
+    }).catch(function () { _fail('无法连接服务器'); });
 }
 
 function logoutSuperAdmin(silent) {
     saveSuperAdminSession({ isLoggedIn: false, lastLoginAt: 0, lastActiveAt: 0 });
+    try { sessionStorage.removeItem('skAdminToken'); } catch (e) {}
     if (!silent) showToast('已退出管理员模式');
     emitPermissionChanged();
 }
@@ -62680,8 +62698,12 @@ function _skShareTreeHtml() {
         + '<span class="sad-chev' + (open ? ' open' : '') + '">&#9656;</span>'
         + '<span>🌍 分享文库</span></div>';
     if (open && node) html += _skShareRowsHtml(node.children || [], _KB_SHARE_KEY + '|' + node.id, 1);
-    html += '<div class="sad-row" data-key="' + _KB_SHARE_ADMIN_KEY + '" style="padding-left:7px">'
-        + '<span style="width:9px;flex:0 0 9px;"></span><span>🛡️ 分享文库审核</span></div>';
+    // V830k7: 审核入口仅在超级管理员登录后显示，普通用户看不到
+    var _sa = (typeof getSuperAdminSession === 'function') ? getSuperAdminSession() : {};
+    if (_sa && _sa.isLoggedIn) {
+        html += '<div class="sad-row" data-key="' + _KB_SHARE_ADMIN_KEY + '" style="padding-left:7px">'
+            + '<span style="width:9px;flex:0 0 9px;"></span><span>🛡️ 分享文库审核</span></div>';
+    }
     return html;
 }
 // —— 通用弹窗骨架（跟随 App 外框宽度，微信 WebView 不用 CSS min()）——
@@ -63104,32 +63126,18 @@ function _skAdminSetToken(t) {
     try { if (t) sessionStorage.setItem('skAdminToken', String(t)); else sessionStorage.removeItem('skAdminToken'); } catch (e) {}
 }
 function _skAdminOpen() {
+    // V830k7: 不再单独输令牌——复用超级管理员登录（长按版本号同一个口令），登录成功后自动进入
+    if (!_skAdminToken()) {
+        window.__skAdminPending = true;
+        if (typeof openSuperAdminLoginModal === 'function') { openSuperAdminLoginModal(); }
+        else { showToast('请先登录超级管理员'); }
+        return;
+    }
     var m = _skNewModal('_skAdminModal');
     m.style.alignItems = 'stretch';
     m.style.padding = '0';
-    if (!_skAdminToken()) { _skAdminRenderLogin(m); return; }
     _skAdminRenderPage(m);
     _skAdminLoad(m, false);
-}
-function _skAdminRenderLogin(m) {
-    m.innerHTML = '<div style="margin:auto;width:' + _skPanelWidth() + 'px;max-width:calc(100% - 24px);background:#fff;border-radius:14px;padding:16px;box-sizing:border-box;">'
-        + '<div style="font-size:16px;font-weight:600;color:#1F2937;margin-bottom:8px;">🛡️ 分享文库审核</div>'
-        + '<div style="font-size:12px;color:#6B7280;margin-bottom:10px;">请输入超管令牌（只保存在本次会话，关闭页面即失效）</div>'
-        + '<input id="_skAdmToken" type="password" placeholder="超管令牌" style="width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;">'
-        + '<div style="display:flex;gap:8px;margin-top:12px;">'
-        + '<button type="button" id="_skAdmCancel" style="flex:1;padding:9px;border:1px solid #E5E7EB;border-radius:10px;background:#fff;color:#6B7280;font-size:14px;cursor:pointer;">取消</button>'
-        + '<button type="button" id="_skAdmGo" style="flex:1;padding:9px;border:none;border-radius:10px;background:#F97316;color:#fff;font-size:14px;cursor:pointer;">进入</button>'
-        + '</div></div>';
-    document.getElementById('_skAdmCancel').onclick = function () { _skCloseModal('_skAdminModal'); };
-    document.getElementById('_skAdmGo').onclick = function () {
-        var el = document.getElementById('_skAdmToken');
-        var v = String((el && el.value) || '').trim();
-        if (!v) { showToast('请输入令牌'); return; }
-        _skAdminSetToken(v);
-        _skAdm.page = 1; _skAdm.items = [];
-        _skAdminRenderPage(m);
-        _skAdminLoad(m, false);
-    };
 }
 function _skAdminRenderPage(m) {
     var tabs = [['pending', '待复核'], ['approved', '已通过'], ['rejected', '已驳回'], ['all', '全部']];
@@ -63161,7 +63169,8 @@ function _skAdminRenderPage(m) {
     document.getElementById('_skAdmLogout').onclick = function () {
         _skAdminSetToken('');
         _skAdm.items = []; _skAdm.page = 1;
-        _skAdminRenderLogin(m);
+        _skCloseModal('_skAdminModal');
+        try { logoutSuperAdmin(); } catch (e) {}
     };
     var tabBox = document.getElementById('_skAdmTabs');
     if (tabBox) {
@@ -63200,8 +63209,8 @@ function _skAdminLoad(m, append) {
             _skAdm.loading = false;
             if (res.code === 403 || res.code === 503) {
                 _skAdminSetToken('');
-                showToast(res.code === 503 ? '审核未配置令牌，接口已关闭' : '令牌无效，请重新输入');
-                _skAdminRenderLogin(m);
+                _skCloseModal('_skAdminModal');
+                showToast(res.code === 503 ? '审核接口未配置，暂不可用' : '登录已失效，请重新登录超级管理员');
                 return;
             }
             var d = res.d || {};
@@ -63290,8 +63299,8 @@ function _skAdminAct(m, id, action, reason) {
         .then(function (res) {
             if (res.code === 403 || res.code === 503) {
                 _skAdminSetToken('');
-                showToast(res.code === 503 ? '审核未配置令牌，接口已关闭' : '令牌无效，请重新输入');
-                _skAdminRenderLogin(m);
+                _skCloseModal('_skAdminModal');
+                showToast(res.code === 503 ? '审核接口未配置，暂不可用' : '登录已失效，请重新登录超级管理员');
                 return;
             }
             var d = res.d || {};
