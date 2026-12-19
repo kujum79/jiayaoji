@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830k3-20261219-集食录：移除读取剪贴板按钮仅保留开始识别菜谱+顶部提示改为复制到下框中'
+        var APP_VER = 'V830k4-20261219-共享文库分享弹窗：宽度跟随App外框不再溢出+提示文案调整'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -10276,16 +10276,18 @@ function openShareConfirmModal(item) {
     var user = getCurrentUserContext();
     var anon = (item.shareAnonymity || lsGet('shareDefaultAnonymity') || 'real') === 'anon';
     var safeName = anon ? '匿名' : (user.name || '我');
+    // V830k4: 弹窗宽度跟随 App 外框，避免在手机上超出界面（微信 WebView 不支持 CSS min()）
+    var _pw = (typeof _skPanelWidth === 'function') ? _skPanelWidth() : Math.max(200, Math.min(430, (window.innerWidth || 430) - 24));
     var modalHtml = `
-        <div id="shareConfirmModal" style="position:fixed;inset:0;background:rgba(15,23,42,0.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;">
-            <div style="background:white;border-radius:16px 16px 0 0;width:100%;max-width:520px;max-height:85vh;overflow-y:auto;padding:20px 20px 24px;">
+        <div id="shareConfirmModal" style="position:fixed;inset:0;background:rgba(15,23,42,0.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;overflow:hidden;">
+            <div style="background:white;border-radius:16px 16px 0 0;width:${_pw}px;max-width:100%;box-sizing:border-box;max-height:85vh;overflow-y:auto;padding:20px 20px 24px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
                     <div style="font-size:16px;font-weight:700;color:#1E293B;">🔗 分享到共享文库</div>
                     <button onclick="document.getElementById('shareConfirmModal').remove()" style="background:none;border:none;font-size:22px;color:#94A3B8;cursor:pointer;">×</button>
                 </div>
                 <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px 12px;font-size:13px;color:#1E40AF;margin-bottom:14px;line-height:1.5;">
-                    内容将出现在 <b>【共享文库】</b>，所有登录者均可浏览。您可随时关闭分享。<br/>
-                    <b style="color:#B45309;">⚠️ 已下载的副本无法收回，请对内容负责。</b>
+                    内容将出现在 <b>【共享文库】</b>，所有登录者均可浏览。<br/>
+                    <b style="color:#B45309;">⚠️ 禁止分享饮食之外的内容，请对内容负责。</b>
                 </div>
                 <div style="font-size:13px;color:#64748B;margin-bottom:6px;">📝 条目标题：<b style="color:#1E293B;">${escapeHtml(item.title || '')}</b></div>
                 <div style="font-size:13px;color:#64748B;margin-bottom:14px;">所属文库：<b>${({public:'🌍 公共',family:'🏠 家庭'})[item.layer || 'family'] || '家庭'}</b></div>
