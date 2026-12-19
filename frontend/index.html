@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830k2-20261219-集食录：读取剪贴板与开始识别菜谱按钮同行左右排列'
+        var APP_VER = 'V830k3-20261219-集食录：移除读取剪贴板按钮仅保留开始识别菜谱+顶部提示改为复制到下框中'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -97405,16 +97405,13 @@ function _jrTextPanel() {
     var famFid = typeof getFamilyId === 'function' ? (getFamilyId() || '') : '';
     return '<div>'
       + '  <div style="font-size:12px;color:#9CA3AF;margin-bottom:6px;">'
-      + '    复制抖音/小红书的分享文案或视频链接（AI 会自动提炼）'
+      + '    复制抖音/小红书的分享文案或视频链接到下框中：'
       + '  </div>'
       + '  <textarea id="jrTextArea" autofocus'
       + '    placeholder="例如：番茄鸡蛋面！今天教大家做一个超简单的番茄鸡蛋面...（复制视频分享时那段文字就行）"'
       + '    style="width:100%;min-height:140px;padding:12px;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;resize:vertical;box-sizing:border-box;outline:none;font-family:inherit;"'
       + '    onfocus="this.style.borderColor=\'#F97316\'" onblur="this.style.borderColor=\'#E5E7EB\'"></textarea>'
-      + '  <div style="display:flex;align-items:stretch;gap:8px;margin-top:10px;">'
-      + '    <button type="button" onclick="_jrReadClipboard()" style="flex:0 0 auto;white-space:nowrap;padding:6px 12px;border:1px solid #FED7AA;background:#FFF7ED;color:#C2410C;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">📋 读取剪贴板</button>'
-      + '    <button type="button" onclick="_jrAutoParse(\'' + famFid + '\')" style="flex:1 1 auto;min-width:0;white-space:nowrap;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别菜谱</button>'
-      + '  </div>'
+      + '  <button type="button" onclick="_jrAutoParse(\'' + famFid + '\')" style="width:100%;margin-top:10px;padding:12px;border:none;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;">🚀 开始识别菜谱</button>'
       + '</div>';
 }
 // V830i: 视频截图 Tab / 上传区 / 图片网格已整体下线（只保留粘贴文案单入口）
@@ -97441,22 +97438,8 @@ async function _jrAutoParse(famFid) {
         } catch(e) { /* 剪贴板权限被拒，继续往下 */ }
     }
     // 3. 剪贴板也没 → 提示用户手动粘贴
-    showToast('请先粘贴视频分享文案或菜谱文字，再点此按钮');
+    showToast('没找到刚复制的文字，请长按输入框粘贴后再点一次');
     if (ta) ta.focus();
-}
-// V830i: 【📋 读取剪贴板】——只把内容填进输入框交给用户确认/修改，不自动开跑
-function _jrReadClipboard() {
-    if (!navigator.clipboard || !navigator.clipboard.readText) {
-        showToast('当前浏览器不支持读取剪贴板，请长按输入框手动粘贴');
-        return;
-    }
-    navigator.clipboard.readText().then(function(text) {
-        var t = (text || '').trim();
-        if (t.length < 3) { showToast('剪贴板是空的，请先去抖音/小红书复制分享文案'); return; }
-        var ta = document.getElementById('jrTextArea');
-        if (ta) { ta.value = t; try { ta.focus(); } catch(e) {} }
-        showToast('✅ 已读取剪贴板内容，可修改后点「开始识别菜谱」');
-    }).catch(function() { showToast('剪贴板读取被拒绝，请长按输入框手动粘贴'); });
 }
 async function _jrParseText(famFid) {
     var ta = document.getElementById('jrTextArea');
