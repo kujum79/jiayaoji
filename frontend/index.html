@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830k5-20261219-食谱分享入口统一走分享文库后端流程（修复分享后审核页与分享文库看不到）'
+        var APP_VER = 'V830k6-20261219-分享弹窗版权与医疗声明合并为一次勾选'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -63021,8 +63021,7 @@ function _skOpenShareDialog(itemId) {
         + '<div style="margin-top:12px;font-size:13px;font-weight:600;color:#374151;">内容来源</div>'
         + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#374151;margin-top:6px;"><input type="radio" name="_skSource" value="家庭原创" checked> 家庭原创</label>'
         + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#374151;margin-top:4px;"><input type="radio" name="_skSource" value="网络整理"> 网络整理</label>'
-        + '<label style="display:flex;align-items:flex-start;gap:6px;font-size:12px;color:#374151;margin-top:12px;line-height:1.5;"><input type="checkbox" id="_skAgreeCopy" style="margin-top:2px;"> 我确认有权分享或已改写整理</label>'
-        + '<label style="display:flex;align-items:flex-start;gap:6px;font-size:12px;color:#374151;margin-top:6px;line-height:1.5;"><input type="checkbox" id="_skAgreeMed" style="margin-top:2px;"> 我理解本内容不能替代医生诊断</label>'
+        + '<label style="display:flex;align-items:flex-start;gap:6px;font-size:12px;color:#374151;margin-top:12px;line-height:1.5;"><input type="checkbox" id="_skAgreeCopy" style="margin-top:2px;"> 我理解本内容不能替代医生诊断，确认有权分享或已改写整理。</label>'
         + '<button type="button" id="_skShareSubmit" style="width:100%;margin-top:14px;padding:10px;border:none;border-radius:10px;background:#F97316;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">确认分享</button>'
         + '</div>';
     document.getElementById('_skShareClose').onclick = function () { _skCloseModal('_skShareModal'); };
@@ -63041,7 +63040,7 @@ function _skOpenShareDialog(itemId) {
         var comm = String((document.getElementById('_skComm') || {}).value || '').trim();
         var agreeComm = !!(document.getElementById('_skAgreeComm') || {}).checked;
         var agreeCopy = !!(document.getElementById('_skAgreeCopy') || {}).checked;
-        var agreeMed = !!(document.getElementById('_skAgreeMed') || {}).checked;
+        var agreeMed = agreeCopy;   // V830k6: 版权与医疗声明合并为一次勾选，后端两个字段同时置真
         var src = '';
         var srcs = m.querySelectorAll('input[name="_skSource"]');
         for (var k = 0; k < srcs.length; k++) { if (srcs[k].checked) src = srcs[k].value; }
@@ -63049,8 +63048,7 @@ function _skOpenShareDialog(itemId) {
             if (!comm) { showToast('请填写小区名称'); return; }
             if (!agreeComm) { showToast('请先确认公开小区名称的风险'); return; }
         }
-        if (!agreeCopy) { showToast('请先勾选版权声明'); return; }
-        if (!agreeMed) { showToast('请先勾选医疗免责声明'); return; }
+        if (!agreeCopy) { showToast('请先勾选确认声明'); return; }
         var btn = document.getElementById('_skShareSubmit');
         btn.disabled = true; btn.textContent = '提交中…'; btn.style.opacity = '0.6';
         var rawObj = {};
