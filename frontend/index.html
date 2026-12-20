@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kh-20261220-修复超管判定：公共文库四类仅超管可见'
+        var APP_VER = 'V830ki-20261220-拍照/相册按钮统一绑定，PWA与浏览器都能直接调起'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -6380,26 +6380,9 @@ async function _submitFeedback() {
     <input type="file" id="ingrRecCameraInput_v3" accept="image/*" capture="environment" style="display:none;">
     <input type="file" id="ingrRecGalleryInput_v3" accept="image/*" style="display:none;">
     <script>
-    // V740d5oK: 极简统一版 —— PWA 模式两个按钮统一弹「用浏览器打开」
+    // V830ki: 按钮绑定统一交给主脚本 _bindIngrRecButtons()（弹窗每次打开都会重绑；PWA 与浏览器都直接调起相机/相册）；
+    //         这里只负责隐藏 input 的选图事件
     (function(){
-        var isPWA = !!(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone);
-        
-        var btnPhoto = document.getElementById('btnTakePhoto');
-        var btnAlbum = document.getElementById('btnPickAlbum');
-        
-        if (isPWA) {
-            // PWA standalone: 所有入口统一引导「用浏览器打开」（最快解决）
-            var _isAndroid = /Android/.test(navigator.userAgent);
-            var _isIOS = /iPhone|iPad/.test(navigator.userAgent);
-            var _showBrowserModal = function(){ showPermFixModal(_isAndroid, _isIOS, false); };
-            if (btnPhoto) btnPhoto.onclick = _showBrowserModal;
-            if (btnAlbum) btnAlbum.onclick = _showBrowserModal;
-        } else {
-            // 浏览器: 两个按钮都走 input type=file
-            if (btnPhoto) btnPhoto.onclick = function() { document.getElementById('ingrRecCameraInput_v3').click(); };
-            if (btnAlbum) btnAlbum.onclick = function() { document.getElementById('ingrRecGalleryInput_v3').click(); };
-        }
-        
         ['ingrRecCameraInput_v3','ingrRecGalleryInput_v3'].forEach(function(id){
             var el = document.getElementById(id);
             if (!el) return;
@@ -30822,14 +30805,15 @@ function openIngrRecognizeModal(target, source) {
     document.getElementById('ingrRecPreviewWrap').style.display = 'none';
     _setIngrRecStatus('', false);
     renderIngrRecRows();
+    _bindIngrRecButtons(); // V830ki: 每次打开都重绑按钮
     m.classList.add('show');
 }
 
 function closeIngrRecognizeModal() {
     var m = document.getElementById('ingrRecognizeModal');
     if (m) m.classList.remove('show');
-    var ci = document.getElementById('ingrRecCameraInput');
-    var gi = document.getElementById('ingrRecGalleryInput');
+    var ci = document.getElementById('ingrRecCameraInput_v3');
+    var gi = document.getElementById('ingrRecGalleryInput_v3');
     if (ci) ci.value = '';
     if (gi) gi.value = '';
 }
@@ -30844,11 +30828,41 @@ function backFromIngrRecognize() {
     }
 }
 
-// 调起相机或相册（手机上 capture="environment" 直接打开后置摄像头）
-function triggerIngrCapture(kind) {
-    var el = document.getElementById(kind === 'camera' ? 'ingrRecCameraInput' : 'ingrRecGalleryInput');
-    if (el) el.click();
+// V830ki: 统一调起相机/相册（隐藏 input 缺失时动态创建临时 input 兜底；PWA 与浏览器都可用）
+function _openIngrPicker(kind) {
+    var isCam = (kind === 'camera');
+    var el = document.getElementById(isCam ? 'ingrRecCameraInput_v3' : 'ingrRecGalleryInput_v3');
+    if (!el) {
+        el = document.createElement('input');
+        el.type = 'file';
+        el.accept = 'image/*';
+        if (isCam) el.setAttribute('capture', 'environment');
+        el.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+        el.addEventListener('change', function () {
+            if (this.files && this.files[0]) handleIngrRecFile(this.files[0]);
+            this.value = '';
+            try { document.body.removeChild(this); } catch (e) {}
+        });
+        document.body.appendChild(el);
+    }
+    try {
+        el.click();
+    } catch (e) {
+        showToast('无法打开' + (isCam ? '相机' : '相册') + '，请换用浏览器打开家肴记');
+    }
 }
+// V830ki: 绑定「📷 拍照 / 🖼️ 从相册」按钮（幂等；弹窗每次打开都重绑，避免首次脚本未执行导致点了没反应）
+function _bindIngrRecButtons() {
+    try {
+        var btnPhoto = document.getElementById('btnTakePhoto');
+        var btnAlbum = document.getElementById('btnPickAlbum');
+        if (btnPhoto) btnPhoto.onclick = function () { _openIngrPicker('camera'); };
+        if (btnAlbum) btnAlbum.onclick = function () { _openIngrPicker('gallery'); };
+    } catch (e) {}
+}
+// 调起相机或相册（手机上 capture="environment" 直接打开后置摄像头）
+function triggerIngrCapture(kind) { _openIngrPicker(kind === 'camera' ? 'camera' : 'gallery'); }
+_bindIngrRecButtons();
 
 // 绑定隐藏 input 的选图事件（只绑一次）
 (function () {
@@ -30960,11 +30974,11 @@ async function _uploadIngrForRecognize(dataUrl, filename) {
 }
 
 function _setIngrRecButtonsLoading(loading) {
-    var cam = document.getElementById('ingrRecCameraBtn');
-    var gal = document.getElementById('ingrRecGalleryBtn');
+    var cam = document.getElementById('btnTakePhoto') || document.getElementById('ingrRecCameraBtn');
+    var gal = document.getElementById('btnPickAlbum') || document.getElementById('ingrRecGalleryBtn');
     var cf = document.getElementById('ingrRecConfirmBtn');
     if (cam) { cam.disabled = loading; cam.textContent = loading ? '识别中…' : '📷 拍照'; }
-    if (gal) { gal.disabled = loading; gal.textContent = loading ? '识别中…' : '🖼️ 从相册选择'; }
+    if (gal) { gal.disabled = loading; gal.textContent = loading ? '识别中…' : '🖼️ 从相册'; }
     if (cf) cf.disabled = loading;
 }
 
