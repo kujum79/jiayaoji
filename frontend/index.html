@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kj-20261220-拍照/相册改为label原生激活，修复点击无响应'
+        var APP_VER = 'V830kk-20261220-拍照/相册input直接覆盖按钮，最稳妥方案'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -6338,13 +6338,23 @@ async function _submitFeedback() {
 
             <!-- V740d5oH 统一UI：浏览器和PWA都显示「📷拍照」+「🖼️从相册」
                  内部按环境走不同技术实现（label[for=] vs MediaDevices）-->
-            <div style="display:flex;gap:10px;margin-bottom:12px;">
-                <!-- V830kj: 改为 label[for] 原生激活——部分 WebView / PWA 会静默拦截脚本触发的 input.click() -->
-                <label for="ingrRecCameraInput_v3" id="btnTakePhoto"
-                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;text-align:center;display:block;box-sizing:border-box;">📷 拍照</label>
-                <label for="ingrRecGalleryInput_v3" id="btnPickAlbum"
-                        style="flex:1;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;text-align:center;display:block;box-sizing:border-box;">🖼️ 从相册</label>
+            <div style="display:flex;gap:10px;margin-bottom:6px;">
+                <!-- V830kk: 最稳妥方案——真正的 file input 直接盖在按钮上（用户点到的就是 input 本身），
+                     不依赖脚本 click、不依赖 label[for]，任何 WebView / PWA 都拦不住 -->
+                <div style="position:relative;flex:1;">
+                    <div id="btnTakePhoto"
+                         style="padding:11px;background:#F97316;color:#fff;border-radius:10px;font-size:14px;font-weight:600;text-align:center;box-sizing:border-box;">📷 拍照</div>
+                    <input type="file" id="ingrRecCameraInput_v3" accept="image/*" capture="environment"
+                           style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;opacity:0;z-index:2;cursor:pointer;margin:0;padding:0;border:0;">
+                </div>
+                <div style="position:relative;flex:1;">
+                    <div id="btnPickAlbum"
+                         style="padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;text-align:center;box-sizing:border-box;">🖼️ 从相册</div>
+                    <input type="file" id="ingrRecGalleryInput_v3" accept="image/*"
+                           style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;opacity:0;z-index:2;cursor:pointer;margin:0;padding:0;border:0;">
+                </div>
             </div>
+            <div style="font-size:11px;color:#9CA3AF;text-align:center;margin-bottom:8px;">拍照/相册 v830kk</div>
             <!-- MediaDevices 相机预览区 -->
             <div id="mediaCameraWrap" style="display:none;margin-bottom:12px;position:relative;">
                 <video id="mediaCameraVideo" autoplay playsinline muted style="width:100%;max-height:260px;background:#000;border-radius:10px;"></video>
@@ -6375,9 +6385,7 @@ async function _submitFeedback() {
             </div>
         </div>
     </div>
-    <!-- V830kj: v3 input 改为"渲染但不可见"（display:none 在部分 WebView 下 click 会被静默拦截） -->
-    <input type="file" id="ingrRecCameraInput_v3" accept="image/*" capture="environment" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;">
-    <input type="file" id="ingrRecGalleryInput_v3" accept="image/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;">
+    <!-- V830kk: v3 file input 已移入上方按钮区（直接盖在按钮上），此处不再重复定义 -->
     <script>
     // V830ki: 按钮绑定统一交给主脚本 _bindIngrRecButtons()（弹窗每次打开都会重绑；PWA 与浏览器都直接调起相机/相册）；
     //         这里只负责隐藏 input 的选图事件
@@ -30858,9 +30866,12 @@ function _bindIngrRecButtons() {
     try {
         var btnPhoto = document.getElementById('btnTakePhoto');
         var btnAlbum = document.getElementById('btnPickAlbum');
-        var isLabel = function (el) { return !!el && String(el.tagName).toUpperCase() === 'LABEL'; };
-        if (btnPhoto && !isLabel(btnPhoto)) btnPhoto.onclick = function () { _openIngrPicker('camera'); };
-        if (btnAlbum && !isLabel(btnAlbum)) btnAlbum.onclick = function () { _openIngrPicker('gallery'); };
+        var inCam = document.getElementById('ingrRecCameraInput_v3');
+        var inGal = document.getElementById('ingrRecGalleryInput_v3');
+        var isBtn = function (el) { return !!el && String(el.tagName).toUpperCase() === 'BUTTON'; };
+        // V830kk: 现为「input 直接盖在按钮上」，只有遗留 <button> 且没有 input 覆盖时才需要脚本 click
+        if (btnPhoto && isBtn(btnPhoto) && !inCam) btnPhoto.onclick = function () { _openIngrPicker('camera'); };
+        if (btnAlbum && isBtn(btnAlbum) && !inGal) btnAlbum.onclick = function () { _openIngrPicker('gallery'); };
         [btnPhoto, btnAlbum].forEach(function (b, i) {
             if (!b) return;
             try { b.disabled = false; } catch (e) {}
@@ -30868,10 +30879,14 @@ function _bindIngrRecButtons() {
             b.style.opacity = '';
             b.textContent = (i === 0) ? '📷 拍照' : '🖼️ 从相册';
         });
+        [inCam, inGal].forEach(function (inp) { if (inp) { try { inp.disabled = false; } catch (e) {} } });
     } catch (e) {}
 }
-// 调起相机或相册（手机上 capture="environment" 直接打开后置摄像头）
-function triggerIngrCapture(kind) { _openIngrPicker(kind === 'camera' ? 'camera' : 'gallery'); }
+// 调起相机或相册（V830kk：脚本触发的 input.click() 在部分 WebView/PWA 下会被静默拦截，
+// 改为提示用户直接点弹窗里「盖着 input 的按钮」，由浏览器原生弹选择器）
+function triggerIngrCapture(kind) {
+    try { showToast('请在弹窗中点「' + (kind === 'camera' ? '📷 拍照' : '🖼️ 从相册') + '」'); } catch (e) {}
+}
 _bindIngrRecButtons();
 
 // 绑定隐藏 input 的选图事件（只绑一次）
@@ -30987,6 +31002,8 @@ function _setIngrRecButtonsLoading(loading) {
     var cam = document.getElementById('btnTakePhoto') || document.getElementById('ingrRecCameraBtn');
     var gal = document.getElementById('btnPickAlbum') || document.getElementById('ingrRecGalleryBtn');
     var cf = document.getElementById('ingrRecConfirmBtn');
+    var inCam = document.getElementById('ingrRecCameraInput_v3');
+    var inGal = document.getElementById('ingrRecGalleryInput_v3');
     // V830kj: label 没有 disabled，用 pointer-events + 透明度表示"识别中"
     [cam, gal].forEach(function (b, i) {
         if (!b) return;
@@ -30999,6 +31016,8 @@ function _setIngrRecButtonsLoading(loading) {
         b.textContent = loading ? '识别中…' : ((i === 0) ? '📷 拍照' : '🖼️ 从相册');
     });
     if (cf) cf.disabled = loading;
+    // V830kk: 盖在按钮上的 input 也要一起禁用/恢复
+    [inCam, inGal].forEach(function (inp) { if (inp) { try { inp.disabled = loading; } catch (e) {} } });
 }
 
 function _setIngrRecStatus(text, isLoading) {
