@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kr-20261220-单位改为紧凑下拉不再满屏'
+        var APP_VER = 'V830ks-20261220-识别结果直接填入表单并按购买日期推算保管期限'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -31025,6 +31025,8 @@ async function _uploadIngrForRecognize(dataUrl, filename) {
         }));
         _ingrRec.items = merged.items;
         renderIngrRecRows();
+        // V830ks: 识别结果直接填进下方手工表单（现购入口不显示表单，跳过）
+        if (_ingrRec.target !== 'newbuy') { try { _fillFormFromIngrRec(); } catch (e) {} }
         _setIngrRecStatus('', false);
         var msg = '识别完成：新增 ' + merged.appended + ' 种' + (merged.mergeded ? '，同名合并 ' + merged.mergeded + ' 种' : '') + '（可继续拍照追加，共 ' + _ingrRec.items.length + ' 种）';
         var lowCnt = _ingrRec.items.filter(function (it) { return (typeof it.confidence === 'number' ? it.confidence : 0.5) < INGR_REC_LOW_CONFIDENCE; }).length;
@@ -31455,7 +31457,7 @@ function openAddFridgeModal() {
     document.getElementById('fridgeStorageLocation').value = '';
     document.getElementById('fridgeQuantity').value = '';
     document.getElementById('fridgeUnit').value = '';
-    document.getElementById('fridgePurchaseDate').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('fridgePurchaseDate').value = _todayStr();
     document.getElementById('fridgeExpiryDate').value = '';
     _fridgeExpiryAuto = true;
     // emoji自动补全 + 自动填充保质期 + 自动匹配单位 + 本地规则引擎自动分类（V115，无 AI 调用）
@@ -31474,6 +31476,8 @@ function openAddFridgeModal() {
     };
     document.getElementById('fridgeCategory').onchange = function () { try { toggleCondimentFields(); } catch (e) {} autoFillAddFridgeExpiry(); };
     document.getElementById('fridgeStorage').onchange = autoFillAddFridgeExpiry;
+    // V830ks: 改购买日期时，保管期限跟着重算（用户手动改过保管期限则不覆盖）
+    document.getElementById('fridgePurchaseDate').onchange = autoFillAddFridgeExpiry;
     document.getElementById('fridgeExpiryDate').onchange = function () { _fridgeExpiryAuto = false; };
     autoFillAddFridgeExpiry();
     _syncFridgeUnitBtn();
@@ -31538,6 +31542,94 @@ function _openFridgeUnitPicker() {
     document.body.appendChild(box);
 }
 
+// V830ks: 按「食材名称/分类」给默认存储方式（冷藏/常温/冷冻）
+function _defaultStorageByCategory(name, category) {
+    var n = String(name || '').trim();
+    var c = String(category || '').trim();
+    if (/速冻|冷冻|冻|冰/.test(n) || c === '冷冻') return '冷冻';
+    if (/大米|小米|糯米|面粉|面条|挂面|米粉|粉丝|燕麦|藜麦|薏米|干货|木耳|银耳|莲子|百合|枸杞|红枣|核桃|花生|瓜子|腰果|盐|白糖|冰糖|蜂蜜|酱油|生抽|老抽|醋|蚝油|料酒|食用油|罐头|方便面|速食|饼干|零食|饮料|可乐|果汁|矿泉水/.test(n)) return '常温';
+    if (c === '主粮' || c === '干货药材' || c === '调味品' || c === '饮料零食' || c === '方便食品') return '常温';
+    return '冷藏';
+}
+
+// V830ks: 把识别结果直接填进手工表单（食材名称/数量/单位/分类/存储方式），保管期限按「名称+购买日期」自动推算
+function _fillFormFromIngrRec(idx) {
+    var items = _ingrRec.items || [];
+    var it = (typeof idx === 'number' && items[idx]) ? items[idx] : null;
+    if (!it) {
+        for (var i = 0; i < items.length; i++) {
+            if (items[i].checked && String(items[i].name || '').trim()) { it = items[i]; break; }
+        }
+    }
+    if (!it) return false;
+    var name = String(it.name || '').trim();
+    if (!name) return false;
+    var nameEl = document.getElementById('fridgeName');
+    var qtyEl = document.getElementById('fridgeQuantity');
+    var unitSel = document.getElementById('fridgeUnit');
+    var catEl = document.getElementById('fridgeCategory');
+    var stoEl = document.getElementById('fridgeStorage');
+    if (!nameEl || !catEl || !stoEl) return false;
+
+    nameEl.value = name;
+
+    // 数量 + 单位：识别结果是「3个」「500克」「适量」这类合并串，拆成数量与单位
+    var raw = String(it.quantity || '').trim();
+    var unit = '';
+    var qtyValue = 0;
+    if (raw) {
+        var parsed = parseQuantity(raw);
+        qtyValue = parsed.value > 0 ? parsed.value : 0;
+        if (qtyEl) qtyEl.value = qtyValue > 0 ? String(qtyValue) : '';
+        // 单位取数量串里去掉数字与连接符后的部分（"2-3个"→"个"，"500克"→"克"）
+        unit = String(raw).replace(/[\d.]/g, '').replace(/^[\s\-~—–至到约]+/, '').trim();
+    } else if (qtyEl) {
+        qtyEl.value = '';
+    }
+    if (unitSel) {
+        var hasUnit = false;
+        for (var j = 0; j < unitSel.options.length; j++) { if (unitSel.options[j].value === unit) { hasUnit = true; break; } }
+        if (unit && !hasUnit) {
+            if (qtyValue > 0) {
+                // 带数量的生僻单位（如「两」「瓣」）：补一个选项，避免信息丢失
+                var opt = document.createElement('option');
+                opt.value = unit; opt.textContent = unit;
+                unitSel.appendChild(opt);
+            } else {
+                unit = ''; // 纯文字数量（如「半颗」）无法拆：交给下面的按名称自动匹配
+            }
+        }
+        unitSel.value = unit;
+        _syncFridgeUnitBtn();
+    }
+    if (!unit) { try { autoGuessFridgeUnit(name); } catch (e) {} }
+
+    // 分类：本地规则引擎按名称判定，查不到保持当前值
+    var cat = '';
+    try { cat = classifyIngredient(name) || ''; } catch (e) { cat = ''; }
+    if (cat) {
+        for (var k = 0; k < catEl.options.length; k++) {
+            if (catEl.options[k].value === cat) { catEl.value = cat; break; }
+        }
+    }
+    try { toggleCondimentFields(); } catch (e) {}
+    stoEl.value = _defaultStorageByCategory(name, catEl.value);
+
+    // 保管期限：按「食材名称/分类 + 购买日期（默认当天）」重新推算
+    _fridgeExpiryAuto = true;
+    try { autoFillAddFridgeExpiry(); } catch (e) {}
+    return true;
+}
+
+// V830ks: 已通过表单保存的食材，从识别结果里移除，避免之后「批量录入」重复添加
+function _removeIngrRecByName(name) {
+    var key = String(name || '').trim();
+    if (!key || !_ingrRec.items || !_ingrRec.items.length) return;
+    var before = _ingrRec.items.length;
+    _ingrRec.items = _ingrRec.items.filter(function (it) { return String(it.name || '').trim() !== key; });
+    if (_ingrRec.items.length !== before) { try { renderIngrRecRows(); } catch (e) {} }
+}
+
 function autoGuessFridgeUnit(name) {
     var n = String(name || '').trim();
     if (!n) return;
@@ -31577,21 +31669,29 @@ function autoGuessFridgeUnit(name) {
 
 // 添加食材：自动填充保质期（购买日期为空→今天，保质期为空→按品类推算）
 var _fridgeExpiryAuto = true;
+// V830ks: 本地日期工具（避免 toISOString 在早上 8 点前把日期算成前一天）
+function _todayStr() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function _addDaysStr(dateStr, days) {
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(dateStr || '').trim());
+    var d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+    d.setDate(d.getDate() + (Number(days) || 0));
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 function autoFillAddFridgeExpiry() {
     var name = document.getElementById('fridgeName').value.trim();
     var category = document.getElementById('fridgeCategory').value;
     if (!category) return;
-    var today = new Date();
-    var todayStr = today.toISOString().slice(0, 10);
     var purchaseEl = document.getElementById('fridgePurchaseDate');
     var expiryEl = document.getElementById('fridgeExpiryDate');
-    if (!purchaseEl.value) purchaseEl.value = todayStr;
+    if (!purchaseEl.value) purchaseEl.value = _todayStr();
     // V830kq: 打开/重置后自动生成保管日期；用户手动改过日期后不再覆盖
+    // V830ks: 保管期限 = 购买日期（默认当天）+ 按「食材名称/分类」推算的存放天数
     if (_fridgeExpiryAuto || !expiryEl.value) {
         var days = _freshnessDaysByCategory(name, category);
-        var exp = new Date();
-        exp.setDate(exp.getDate() + days);
-        expiryEl.value = exp.toISOString().slice(0, 10);
+        expiryEl.value = _addDaysStr(purchaseEl.value, days);
     }
 }
 
@@ -31631,6 +31731,7 @@ function submitAddFridgeItem() {
     collectCondimentFields(item, '');
     fridgeItems.push(item);
     saveFridgeItems();
+    _removeIngrRecByName(name); // V830ks: 表单已保存的，从识别结果里去掉，避免批量录入时重复
     closeAddFridgeModal();
     refreshFridgeView();
     showToast('✅ 已添加：' + name);
@@ -31667,6 +31768,7 @@ function submitAndAddMoreFridgeItem() {
     collectCondimentFields(item, '');
     fridgeItems.push(item);
     saveFridgeItems();
+    _removeIngrRecByName(name); // V830ks: 表单已保存的，从识别结果里去掉，避免批量录入时重复
     refreshFridgeView();
     showToast('✅ 已添加：' + name);
 
@@ -31677,7 +31779,7 @@ function submitAndAddMoreFridgeItem() {
     document.getElementById('fridgeStorageLocation').value = '';
     document.getElementById('fridgeQuantity').value = '';
     document.getElementById('fridgeUnit').value = '';
-    document.getElementById('fridgePurchaseDate').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('fridgePurchaseDate').value = _todayStr();
     document.getElementById('fridgeExpiryDate').value = '';
     _fridgeExpiryAuto = true;
     const condRow = document.getElementById('condimentFieldsRow');
