@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kp-20261220-麦克风失败精确提示与语音兜底'
+        var APP_VER = 'V830kq-20261220-添加食材与拍照识别合并为同一页'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -6258,48 +6258,54 @@ async function _submitFeedback() {
     <div class="fridge-modal" id="addFridgeModal">
         <div class="fridge-modal-content">
             <div class="fi-modal-header">
-                <button class="fi-back-btn" onclick="closeAddFridgeModal()">&lt;</button>
-                <span class="fi-title" style="margin-right:auto;margin-left:2px;">添加食材</span>
-                <button class="fi-save-btn" onclick="openIngrRecognizeModal('fridge','addFridge')" style="background:#0EA5E9;">📷 拍照识别</button>
+                <button class="fi-back-btn" onclick="backFromIngrRecognize()">&lt;</button>
+                <span class="fi-title" id="fridgeModalTitle" style="margin-right:auto;margin-left:2px;">添加食材</span>
+                <!-- V830kq: 批量录入（拍照/相册识别结果）放页面右上角 -->
+                <button type="button" id="ingrRecConfirmBtn" onclick="confirmIngrRecBatch()" style="padding:6px 12px;background:#16A34A;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">✅ 批量录入</button>
                 <!-- V830kl: 语音添加（手动录入之外的快捷方式） -->
-                <button class="fi-save-btn" onclick="_fridgeModalVoice()" style="background:#10B981;margin-left:8px;">🎤 语音</button>
-                <button class="fi-save-btn" onclick="submitAddFridgeItem()" style="margin-left:8px;">保存</button>
             </div>
             <!-- 拍照识别批量录入结果条（录入后回到本页展示） -->
             <div id="addFridgePhotoBar" style="display:none;margin-bottom:12px;padding:10px 12px;background:#F0FDF4;border:1px solid #86EFAC;border-radius:10px;font-size:12.5px;color:#166534;line-height:1.7;">
             </div>
-            <!-- 第1行：食材名称（缩至1/3）+ 分类 + 存储方式 三列并排 -->
+            <!-- V830kq: 拍照 / 从相册（浏览器可用；桌面 APP 里由 __hidePhotoRec 隐藏） -->
+            <div style="display:flex;gap:10px;margin-bottom:12px;">
+                <button type="button" id="btnTakePhoto"
+                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照</button>
+                <button type="button" id="btnPickAlbum"
+                        style="flex:1;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">🖼️ 从相册</button>
+            </div>
+            <!-- 真实选图 input（拍照带 capture 直接调相机；相册不带 capture）——渲染在视口外，不拦截点击 -->
+            <input type="file" id="ingrRecCameraInput_v3" accept="image/*" capture="environment"
+                   style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;">
+            <input type="file" id="ingrRecGalleryInput_v3" accept="image/*"
+                   style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;">
+            <!-- MediaDevices 相机预览区 -->
+            <div id="mediaCameraWrap" style="display:none;margin-bottom:12px;position:relative;">
+                <video id="mediaCameraVideo" autoplay playsinline muted style="width:100%;max-height:260px;background:#000;border-radius:10px;"></video>
+                <div style="display:flex;gap:8px;margin-top:8px;">
+                    <button type="button" onclick="captureMediaFrame()" style="flex:2;padding:12px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;">📸 拍这一张</button>
+                    <button type="button" onclick="stopMediaCamera()" style="flex:1;padding:12px;background:#6B7280;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;">取消</button>
+                </div>
+            </div>
+            <!-- 缩略图 + 状态 -->
+            <div id="ingrRecPreviewWrap" style="display:none;margin-bottom:10px;">
+                <img id="ingrRecPreview" alt="待识别图片" style="width:100%;max-height:160px;object-fit:cover;border-radius:10px;border:1px solid #FED7AA;">
+            </div>
+            <div id="ingrRecStatus" style="display:none;text-align:center;font-size:14px;color:#9A3412;padding:8px 0 12px;"></div>
+            <!-- 识别结果 -->
+            <div style="display:flex;align-items:center;font-size:14px;font-weight:700;color:#374151;margin:2px 0 8px;">
+                <span>─── 识别结果 <span id="ingrRecCount" style="color:#9CA3AF;font-weight:400;"></span> ───</span>
+                <button type="button" id="ingrRecClearBtn" onclick="clearIngrRecItems()" style="display:none;margin-left:auto;background:none;border:none;color:#EF4444;font-size:13px;font-weight:500;cursor:pointer;padding:2px 6px;">🗑 清空重拍</button>
+            </div>
+            <div id="ingrRecList"></div>
+            <!-- V830kq: 手工添加表单（原「添加食材」页内容并入本页） -->
+            <div id="fridgeManualForm">
+            <!-- V830kq 第1行：食材名称 + 数量 + 单位 -->
             <div class="fi-row">
-                <div class="fi-col fi-w-1">
+                <div class="fi-col" style="flex:1.4;">
                     <label>食材名称 *</label>
                     <input type="text" id="fridgeName" placeholder="例如：番茄">
                 </div>
-                <div class="fi-col fi-w-1">
-                    <label>分类 *</label>
-                    <select id="fridgeCategory" onchange="toggleCondimentFields()">
-                        <option value="主粮">🌾 主粮</option>
-                        <option value="蔬菜">🥬 蔬菜</option>
-                        <option value="水果">🍎 水果</option>
-                        <option value="肉蛋奶">🥩 肉蛋奶</option>
-                        <option value="水产">🐟 水产</option>
-                        <option value="调味品">🧂 调味品</option>
-                        <option value="干货药材">🥜 干货药材</option>
-                        <option value="饮料零食">🧃 饮料零食</option>
-                        <option value="冷冻">🧊 冷冻</option>
-                        <option value="方便食品">🍜 方便食品</option>
-                    </select>
-                </div>
-                <div class="fi-col fi-w-1">
-                    <label>存储方式</label>
-                    <select id="fridgeStorage">
-                        <option value="冷藏">❄️ 冷藏</option>
-                        <option value="常温">🌡️ 常温</option>
-                        <option value="冷冻">🧊 冷冻</option>
-                    </select>
-                </div>
-            </div>
-            <!-- 第2行：数量 + 单位 + 存储位置 并排 -->
-            <div class="fi-row">
                 <div class="fi-col" style="flex:1;">
                     <label>数量</label>
                     <input type="number" id="fridgeQuantity" placeholder="如：3" style="min-width:0;">
@@ -6328,19 +6334,45 @@ async function _submitFeedback() {
                         <option value="适量">适量</option>
                     </select>
                 </div>
+            </div>
+            <!-- V830kq 第2行：分类 + 存储方式 + 存储位置 -->
+            <div class="fi-row">
+                <div class="fi-col fi-w-1">
+                    <label>分类 *</label>
+                    <select id="fridgeCategory" onchange="toggleCondimentFields()">
+                        <option value="主粮">🌾 主粮</option>
+                        <option value="蔬菜">🥬 蔬菜</option>
+                        <option value="水果">🍎 水果</option>
+                        <option value="肉蛋奶">🥩 肉蛋奶</option>
+                        <option value="水产">🐟 水产</option>
+                        <option value="调味品">🧂 调味品</option>
+                        <option value="干货药材">🥜 干货药材</option>
+                        <option value="饮料零食">🧃 饮料零食</option>
+                        <option value="冷冻">🧊 冷冻</option>
+                        <option value="方便食品">🍜 方便食品</option>
+                    </select>
+                </div>
+                <div class="fi-col fi-w-1">
+                    <label>存储方式</label>
+                    <select id="fridgeStorage">
+                        <option value="冷藏">❄️ 冷藏</option>
+                        <option value="常温">🌡️ 常温</option>
+                        <option value="冷冻">🧊 冷冻</option>
+                    </select>
+                </div>
                 <div class="fi-col" style="flex:1.2;">
                     <label>存储位置</label>
                     <input type="text" id="fridgeStorageLocation" placeholder="如：冰箱下层（可选）">
                 </div>
             </div>
-            <!-- 第3行：购买日期（左）+ 保质期至（右）并排 -->
+            <!-- V830kq 第3行：购买日期（自动=当天）+ 保管期限（自动推算保管日期） -->
             <div class="fi-row">
                 <div class="fi-col fi-w-1">
                     <label>购买日期</label>
                     <input type="date" id="fridgePurchaseDate">
                 </div>
                 <div class="fi-col fi-w-1">
-                    <label>保质期至</label>
+                    <label>保管期限</label>
                     <input type="date" id="fridgeExpiryDate">
                 </div>
             </div>
@@ -6363,64 +6395,16 @@ async function _submitFeedback() {
                     </div>
                 </div>
             </div>
-            <!-- 再添加按钮：保存 + 清空 + 继续添加 -->
-            <button class="fi-add-more-btn" onclick="submitAndAddMoreFridgeItem()">➕ 再添加</button>
-        </div>
-    </div>
-
-    <!-- 拍照识别食材模态框 -->
-    <div class="fridge-modal" id="ingrRecognizeModal" style="z-index:210;">
-        <div class="fridge-modal-content">
-            <div class="fi-modal-header">
-                <button class="fi-back-btn" onclick="backFromIngrRecognize()">&lt;</button>
-                <span class="fi-title" style="margin-right:auto;margin-left:2px;">📷 拍照识别食材</span>
-            </div>
-
-            <!-- V740d5oH 统一UI：浏览器和PWA都显示「📷拍照」+「🖼️从相册」
-                 内部按环境走不同技术实现（label[for=] vs MediaDevices）-->
-            <div style="display:flex;gap:10px;margin-bottom:12px;">
-                <!-- V830ko: 浏览器端点击即调起相机/相册并识别（桌面 APP 里这两个按钮由 __hidePhotoRec 隐藏） -->
-                <button type="button" id="btnTakePhoto"
-                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照</button>
-                <button type="button" id="btnPickAlbum"
-                        style="flex:1;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">🖼️ 从相册</button>
-            </div>
-            <!-- V830ko: 真实选图 input（拍照带 capture 直接调相机；相册不带 capture）——渲染在视口外，不拦截点击 -->
-            <input type="file" id="ingrRecCameraInput_v3" accept="image/*" capture="environment"
-                   style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;">
-            <input type="file" id="ingrRecGalleryInput_v3" accept="image/*"
-                   style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;">
-            <!-- MediaDevices 相机预览区 -->
-            <div id="mediaCameraWrap" style="display:none;margin-bottom:12px;position:relative;">
-                <video id="mediaCameraVideo" autoplay playsinline muted style="width:100%;max-height:260px;background:#000;border-radius:10px;"></video>
-                <div style="display:flex;gap:8px;margin-top:8px;">
-                    <button type="button" onclick="captureMediaFrame()" style="flex:2;padding:12px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;">📸 拍这一张</button>
-                    <button type="button" onclick="stopMediaCamera()" style="flex:1;padding:12px;background:#6B7280;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;">取消</button>
-                </div>
-            </div>
-
-            <!-- 缩略图 + 状态 -->
-            <div id="ingrRecPreviewWrap" style="display:none;margin-bottom:10px;">
-                <img id="ingrRecPreview" alt="待识别图片" style="width:100%;max-height:160px;object-fit:cover;border-radius:10px;border:1px solid #FED7AA;">
-            </div>
-            <div id="ingrRecStatus" style="display:none;text-align:center;font-size:14px;color:#9A3412;padding:8px 0 12px;"></div>
-
-            <!-- 识别结果 -->
-            <div style="display:flex;align-items:center;font-size:14px;font-weight:700;color:#374151;margin:2px 0 8px;">
-                <span>─── 识别结果 <span id="ingrRecCount" style="color:#9CA3AF;font-weight:400;"></span> ───</span>
-                <button type="button" id="ingrRecClearBtn" onclick="clearIngrRecItems()" style="display:none;margin-left:auto;background:none;border:none;color:#EF4444;font-size:13px;font-weight:500;cursor:pointer;padding:2px 6px;">🗑 清空重拍</button>
-            </div>
-            <div id="ingrRecList"></div>
-            <button type="button" onclick="addIngrRecRow()" style="width:100%;padding:9px;margin-top:8px;background:#FFF7ED;color:#F97316;border:1px dashed #FDBA74;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">➕ 手动添加</button>
-
-            <!-- 底部操作 -->
-            <div style="display:flex;gap:10px;margin-top:16px;">
-                <button type="button" onclick="closeIngrRecognizeModal()" style="flex:1;padding:12px;background:#F3F4F6;color:#374151;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">取消</button>
-                <button type="button" id="ingrRecConfirmBtn" onclick="confirmIngrRecBatch()" style="flex:2;padding:12px;background:#16A34A;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">✅ 批量录入</button>
+            </div><!-- /fridgeManualForm -->
+            <!-- V830kq: 手工添加三按钮：语音（左）· 再添加 · 保存（右） -->
+            <div id="fridgeManualBtns" style="display:flex;gap:10px;margin-top:14px;">
+                <button type="button" onclick="_fridgeModalVoice()" style="flex:1;padding:12px;background:#10B981;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">🎤 语音</button>
+                <button type="button" onclick="submitAndAddMoreFridgeItem()" style="flex:1;padding:12px;background:#EDE9FE;color:#6D28D9;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">➕ 再添加</button>
+                <button type="button" onclick="submitAddFridgeItem()" style="flex:1;padding:12px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">保存</button>
             </div>
         </div>
     </div>
-    <!-- V830ko: 选图 input 已放回弹窗内（ingrRecCameraInput_v3 / ingrRecGalleryInput_v3） -->
+
     
     // V740d5oK: 极简统一的「用浏览器打开」弹窗
     function showPermFixModal(isAndroid, isIOS, forAlbum) {
@@ -30838,8 +30822,17 @@ function openIngrRecognizeModal(target, source) {
     _ingrRec.target = (target === 'newbuy') ? 'newbuy' : 'fridge';
     _ingrRec.source = source || 'addFridge';
     _ingrRec.items = [];
-    var m = document.getElementById('ingrRecognizeModal');
+    // V830kq: 拍照识别与手工添加合并为同一页（容器沿用 addFridgeModal）
+    var m = document.getElementById('addFridgeModal');
     if (!m) return;
+    // V830kq: 现购入口只做拍照识别，不显示手工表单与底部三按钮
+    var isNewBuy = (_ingrRec.target === 'newbuy');
+    var titleEl = document.getElementById('fridgeModalTitle');
+    if (titleEl) titleEl.textContent = isNewBuy ? '📷 拍照识别食材' : '添加食材';
+    var formEl = document.getElementById('fridgeManualForm');
+    if (formEl) formEl.style.display = isNewBuy ? 'none' : '';
+    var btnsEl = document.getElementById('fridgeManualBtns');
+    if (btnsEl) btnsEl.style.display = isNewBuy ? 'none' : '';
     document.getElementById('ingrRecPreviewWrap').style.display = 'none';
     _setIngrRecStatus('', false);
     renderIngrRecRows();
@@ -30850,7 +30843,7 @@ function openIngrRecognizeModal(target, source) {
 }
 
 function closeIngrRecognizeModal() {
-    var m = document.getElementById('ingrRecognizeModal');
+    var m = document.getElementById('addFridgeModal');
     if (m) m.classList.remove('show');
     var ci = document.getElementById('ingrRecCameraInput_v3');
     var gi = document.getElementById('ingrRecGalleryInput_v3');
@@ -31149,13 +31142,6 @@ function renderIngrRecRows() {
 function _ingrRecToggle(idx) { if (_ingrRec.items[idx]) _ingrRec.items[idx].checked = !_ingrRec.items[idx].checked; }
 function _ingrRecUpdate(idx, key, val) { if (_ingrRec.items[idx]) _ingrRec.items[idx][key] = val; }
 function _ingrRecRemove(idx) { _ingrRec.items.splice(idx, 1); renderIngrRecRows(); }
-function addIngrRecRow() {
-    _ingrRec.items.push({ checked: true, name: '', quantity: '', confidence: 1 });
-    renderIngrRecRows();
-    // 聚焦新行名称输入框
-    var rows = document.querySelectorAll('#ingrRecList input[placeholder="食材名"]');
-    if (rows.length) rows[rows.length - 1].focus();
-}
 
 // 确认 → 按入口批量录入（fridge=家中冰箱；newbuy=现购食材购前记录）
 function confirmIngrRecBatch() {
@@ -31375,7 +31361,6 @@ function _applyFridgeBatch(newOnes, dupes, choices, today) {
         saveFridgeItems();
         try { refreshFridgeView(); } catch (e) {}
     }
-    closeIngrRecognizeModal();
 
     // 汇总提示
     var parts = [];
@@ -31388,10 +31373,12 @@ function _applyFridgeBatch(newOnes, dupes, choices, today) {
     // V740d5o: 首页入口（home / homeFridgeSimple）→ 留在首页，冰箱卡由 saveFridgeItems 自动刷新
     var _fromHome = (_ingrRec.source === 'home' || _ingrRec.source === 'homeFridgeSimple');
     if (_fromHome) {
+        closeIngrRecognizeModal();
         showToast(tip);
     } else {
         // 从"添加食材"页进入：保留在该页，顶部展示本次拍照录入结果条
-        try { document.getElementById('addFridgeModal').classList.add('show'); } catch (e) {}
+        _ingrRec.items = [];
+        renderIngrRecRows();
         var bar = document.getElementById('addFridgePhotoBar');
         if (bar) {
             var html = '';
@@ -31457,8 +31444,8 @@ function _batchEnterNewBuy(chosen) {
 // 打开添加食材模态框
 function openAddFridgeModal() {
     if (!requireLogin('添加食材')) return;
-    const modal = document.getElementById('addFridgeModal');
-    modal.classList.add('show');
+    // V830kq: 与拍照识别合并为同一页
+    openIngrRecognizeModal('fridge', 'addFridge');
     const photoBar = document.getElementById('addFridgePhotoBar');
     if (photoBar) { photoBar.style.display = 'none'; photoBar.innerHTML = ''; }
     document.getElementById('fridgeName').value = '';
@@ -31469,6 +31456,7 @@ function openAddFridgeModal() {
     document.getElementById('fridgeUnit').value = '';
     document.getElementById('fridgePurchaseDate').value = new Date().toISOString().slice(0, 10);
     document.getElementById('fridgeExpiryDate').value = '';
+    _fridgeExpiryAuto = true;
     // emoji自动补全 + 自动填充保质期 + 自动匹配单位 + 本地规则引擎自动分类（V115，无 AI 调用）
     const nameInput = document.getElementById('fridgeName');
     nameInput.oninput = function() {
@@ -31483,8 +31471,10 @@ function openAddFridgeModal() {
         autoFillAddFridgeExpiry();
         autoGuessFridgeUnit(val);
     };
-    document.getElementById('fridgeCategory').onchange = autoFillAddFridgeExpiry;
+    document.getElementById('fridgeCategory').onchange = function () { try { toggleCondimentFields(); } catch (e) {} autoFillAddFridgeExpiry(); };
     document.getElementById('fridgeStorage').onchange = autoFillAddFridgeExpiry;
+    document.getElementById('fridgeExpiryDate').onchange = function () { _fridgeExpiryAuto = false; };
+    autoFillAddFridgeExpiry();
 }
 
 // 根据食材名自动匹配常用单位
@@ -31525,16 +31515,18 @@ function autoGuessFridgeUnit(name) {
 }
 
 // 添加食材：自动填充保质期（购买日期为空→今天，保质期为空→按品类推算）
+var _fridgeExpiryAuto = true;
 function autoFillAddFridgeExpiry() {
     var name = document.getElementById('fridgeName').value.trim();
     var category = document.getElementById('fridgeCategory').value;
-    if (!name || !category) return;
+    if (!category) return;
     var today = new Date();
     var todayStr = today.toISOString().slice(0, 10);
     var purchaseEl = document.getElementById('fridgePurchaseDate');
     var expiryEl = document.getElementById('fridgeExpiryDate');
     if (!purchaseEl.value) purchaseEl.value = todayStr;
-    if (!expiryEl.value) {
+    // V830kq: 打开/重置后自动生成保管日期；用户手动改过日期后不再覆盖
+    if (_fridgeExpiryAuto || !expiryEl.value) {
         var days = _freshnessDaysByCategory(name, category);
         var exp = new Date();
         exp.setDate(exp.getDate() + days);
@@ -31626,8 +31618,10 @@ function submitAndAddMoreFridgeItem() {
     document.getElementById('fridgeUnit').value = '';
     document.getElementById('fridgePurchaseDate').value = new Date().toISOString().slice(0, 10);
     document.getElementById('fridgeExpiryDate').value = '';
+    _fridgeExpiryAuto = true;
     const condRow = document.getElementById('condimentFieldsRow');
     if (condRow) condRow.style.display = 'none';
+    autoFillAddFridgeExpiry();
     document.getElementById('fridgeName').focus();
 }
 
