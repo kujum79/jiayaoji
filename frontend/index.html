@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830ks-20261220-识别结果直接填入表单并按购买日期推算保管期限'
+        var APP_VER = 'V830kt-20261220-保存与批量录入合并为一个按钮'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -30834,6 +30834,9 @@ function openIngrRecognizeModal(target, source) {
     if (formEl) formEl.style.display = isNewBuy ? 'none' : '';
     var btnsEl = document.getElementById('fridgeManualBtns');
     if (btnsEl) btnsEl.style.display = isNewBuy ? 'none' : '';
+    // V830kt: 「添加食材」页已把「批量录入」并入右下角「保存」，右上角按钮只留给现购入口
+    var cfBtn = document.getElementById('ingrRecConfirmBtn');
+    if (cfBtn) cfBtn.style.display = isNewBuy ? '' : 'none';
     document.getElementById('ingrRecPreviewWrap').style.display = 'none';
     _setIngrRecStatus('', false);
     renderIngrRecRows();
@@ -31283,6 +31286,8 @@ function _showIngrDupDialog(dupes, onConfirm) {
 
     overlay.querySelector('#ingrDupCancel').onclick = function () {
         overlay.remove(); // 取消：什么都不保存，回到识别结果弹窗继续编辑
+        // V830kt: 合并保存流程里表单那一条已存好，取消同名处理后直接关闭页面
+        if (_mergedSaveClose) { _closeAfterMergedSave(); }
     };
     overlay.querySelector('#ingrDupOk').onclick = function () {
         overlay.remove();
@@ -31372,6 +31377,13 @@ function _applyFridgeBatch(newOnes, dupes, choices, today) {
     if (replaced.length) parts.push('改成 ' + replaced.join('、'));
     if (skipped.length) parts.push('跳过 ' + skipped.join('、'));
     var tip = parts.length ? ('✅ ' + parts.join('；')) : '未保存任何改动';
+
+    // V830kt: 合并保存流程（表单那一条已存好）→ 其余识别结果处理完直接关闭页面
+    if (_mergedSaveClose) {
+        // 本次批量没有任何改动时，提示仍要体现表单那一条已保存
+        _closeAfterMergedSave((!parts.length && _mergedSaveName) ? ('✅ 已添加：' + _mergedSaveName) : tip);
+        return;
+    }
 
     // V740d5o: 首页入口（home / homeFridgeSimple）→ 留在首页，冰箱卡由 saveFridgeItems 自动刷新
     var _fromHome = (_ingrRec.source === 'home' || _ingrRec.source === 'homeFridgeSimple');
@@ -31699,7 +31711,23 @@ function closeAddFridgeModal() {
     document.getElementById('addFridgeModal').classList.remove('show');
 }
 
-// 提交添加食材
+// V830kt: 「保存」与「批量录入」合并为一个按钮——表单这一条存完后，识别结果里其余勾选项一并录入，然后关闭页面
+var _mergedSaveClose = false;
+var _mergedSaveName = '';
+function _closeAfterMergedSave(tip) {
+    _mergedSaveClose = false;
+    var nm = _mergedSaveName;
+    _mergedSaveName = '';
+    closeIngrRecognizeModal();
+    try { refreshFridgeView(); } catch (e) {}
+    if (tip) { showToast(tip); return; }
+    showToast(nm ? ('✅ 已添加：' + nm + '（其余识别结果未录入）') : '已取消，识别结果未录入');
+}
+function _checkedIngrRecItems() {
+    return (_ingrRec.items || []).filter(function (it) { return it.checked && String(it.name || '').trim(); });
+}
+
+// 提交添加食材（表单这一条 + 其余识别结果）
 function submitAddFridgeItem() {
     const name = document.getElementById('fridgeName').value.trim();
     const category = document.getElementById('fridgeCategory').value;
@@ -31713,7 +31741,13 @@ function submitAddFridgeItem() {
     const purchaseDate = document.getElementById('fridgePurchaseDate').value || new Date().toISOString().slice(0, 10);
     const expiryDate = document.getElementById('fridgeExpiryDate').value;
 
-    if (!name) { showToast('请输入食材名称'); return; }
+    // V830kt: 表单没填名称但有识别结果 → 等同于「批量录入」
+    if (!name) {
+        var onlyRec = _checkedIngrRecItems();
+        if (onlyRec.length) { _mergedSaveClose = true; _mergedSaveName = ''; _batchEnterFridge(onlyRec); return; }
+        showToast('请输入食材名称，或先拍照识别食材');
+        return;
+    }
     if (!expiryDate) { showToast('请选择保质期日期'); return; }
 
     const parsed = parseQuantity(quantity);
@@ -31732,6 +31766,14 @@ function submitAddFridgeItem() {
     fridgeItems.push(item);
     saveFridgeItems();
     _removeIngrRecByName(name); // V830ks: 表单已保存的，从识别结果里去掉，避免批量录入时重复
+    // V830kt: 识别结果里其余勾选项一并录入（同名冲突仍弹窗询问），完成后关闭页面
+    var rest = _checkedIngrRecItems();
+    if (rest.length) {
+        _mergedSaveClose = true;
+        _mergedSaveName = name;
+        _batchEnterFridge(rest);
+        return;
+    }
     closeAddFridgeModal();
     refreshFridgeView();
     showToast('✅ 已添加：' + name);
