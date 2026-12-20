@@ -68,11 +68,27 @@
     var lsSet = window.lsSet;
     </script>
     <script>
+    /* V830kn: 标记「安装到手机桌面」的 APP（standalone / iOS 添加到主屏幕）
+       只用于 CSS 隐藏与入口分流：APP 里隐藏拍照识别相关图标与按钮，手机浏览器保持完整 */
+    (function () {
+        try {
+            var isApp = false;
+            try {
+                isApp = (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches
+                        || window.matchMedia('(display-mode: fullscreen)').matches))
+                    || window.navigator.standalone === true;
+            } catch (e) {}
+            if (isApp) document.documentElement.classList.add('__pwa');
+            window.__isPwaApp = isApp;
+        } catch (e) {}
+    })();
+    </script>
+    <script>
     /* V137: 版本自检——localStorage 版本号与代码内 APP_VER 不一致时自动强刷一次
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830km-20261220-暂时隐藏拍照识别入口与按钮'
+        var APP_VER = 'V830kn-20261220-仅APP隐藏拍照识别图标与按钮'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -5129,10 +5145,11 @@ async function _submitFeedback() {
              style="margin-top:6px;padding:14px 16px;background:linear-gradient(135deg,#F0FDF4,#ECFDF5);border:1px solid #BBF7D0;border-radius:14px;cursor:pointer;">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
                 <span style="font-size:16px;font-weight:700;color:#065F46;">🧊 冰箱里有什么？</span>
-                <!-- V740d5o: 新增主入口按钮"📷 识别入库"——调起现成的识别弹窗，stopPropagation 防止冒泡跳食材页 -->
+                <!-- V740d5o: 新增主入口按钮"📷 识别入库"——调起现成的识别弹窗，stopPropagation 防止冒泡跳食材页
+                     V830kn: 浏览器=📷+ 打开拍照识别；APP（standalone）里相机图标隐去，只留「+」打开「添加食材」 -->
                 <button type="button" title="添加食材" aria-label="添加食材"
-                        onclick="event.stopPropagation();openIngrRecognizeModal('home','homeFridgeSimple');"
-                        style="padding:0;background:none;border:none;cursor:pointer;font-size:18px;line-height:1;margin-left:auto;">📷<span style="font-weight:900;color:#EA580C;margin-left:2px;">+</span></button>
+                        onclick="event.stopPropagation();_homeFridgeAddEntry();"
+                        style="padding:0;background:none;border:none;cursor:pointer;font-size:18px;line-height:1;margin-left:auto;"><span class="__camIcon">📷</span><span style="font-weight:900;color:#EA580C;margin-left:2px;">+</span></button>
                 <!-- V740e: Phase 4 — 采购清单角标 -->
                 <button id="fridgeCartBtn" type="button" title="采购清单" onclick="event.stopPropagation();openQuickCart();"
                         style="padding:0;background:none;border:none;cursor:pointer;font-size:14px;color:#6B7280;font-weight:600;line-height:1;">
@@ -6217,15 +6234,25 @@ async function _submitFeedback() {
     </div>
 
     <!-- 冰箱：添加食材模态框 -->
-    <!-- V830km: 拍照识别相关入口暂时隐藏（等原生 APP 上线后一次性实现）
+    <!-- V830kn: 拍照识别相关图标与按钮，仅在「安装到手机桌面」的 APP（standalone）里隐藏；手机浏览器保持完整
          恢复方法：删除下面这段 <style> 即可（入口与按钮都还在，未删除） -->
     <style id="__hidePhotoRec">
-        [onclick*="openIngrRecognizeModal"],
-        [onclick*="triggerIngrCapture"],
-        #btnTakePhoto,
-        #btnPickAlbum,
-        #homeAttachBar .attach-item[data-type="camera"],
-        #homeAttachBar .attach-item[data-type="gallery"] { display: none !important; }
+        @media (display-mode: standalone), (display-mode: fullscreen) {
+            [onclick*="openIngrRecognizeModal"],
+            [onclick*="triggerIngrCapture"],
+            #btnTakePhoto,
+            #btnPickAlbum,
+            #homeAttachBar .attach-item[data-type="camera"],
+            #homeAttachBar .attach-item[data-type="gallery"],
+            .__camIcon { display: none !important; }
+        }
+        html.__pwa [onclick*="openIngrRecognizeModal"],
+        html.__pwa [onclick*="triggerIngrCapture"],
+        html.__pwa #btnTakePhoto,
+        html.__pwa #btnPickAlbum,
+        html.__pwa #homeAttachBar .attach-item[data-type="camera"],
+        html.__pwa #homeAttachBar .attach-item[data-type="gallery"],
+        html.__pwa .__camIcon { display: none !important; }
     </style>
 
     <div class="fridge-modal" id="addFridgeModal">
@@ -30790,6 +30817,17 @@ function renderFridge() {
 // target: fridge=录入家中冰箱 / newbuy=录入现购购前记录； source: addFridge=从"添加食材"页打开 / newbuy=现购页 / home=首页＋
 var _ingrRec = { target: 'fridge', source: 'addFridge', items: [], loading: false };
 var INGR_REC_LOW_CONFIDENCE = 0.6; // 低于此置信度标记"待确认"
+
+// V830kn: 首页冰箱卡「📷+」入口——浏览器打开拍照识别；APP（standalone）里相机图标已隐去，只留「+」打开「添加食材」
+function _homeFridgeAddEntry() {
+    try {
+        if (window.__isPwaApp || document.documentElement.classList.contains('__pwa')) {
+            openAddFridgeModal();
+            return;
+        }
+    } catch (e) {}
+    openIngrRecognizeModal('home', 'homeFridgeSimple');
+}
 
 function openIngrRecognizeModal(target, source) {
     _ingrRec.target = (target === 'newbuy') ? 'newbuy' : 'fridge';
