@@ -72,7 +72,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kk-20261220-拍照/相册input直接覆盖按钮，最稳妥方案'
+        var APP_VER = 'V830kl-20261220-拍照识别暂不可用改提示+新增语音添加'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -6223,6 +6223,8 @@ async function _submitFeedback() {
                 <button class="fi-back-btn" onclick="closeAddFridgeModal()">&lt;</button>
                 <span class="fi-title" style="margin-right:auto;margin-left:2px;">添加食材</span>
                 <button class="fi-save-btn" onclick="openIngrRecognizeModal('fridge','addFridge')" style="background:#0EA5E9;">📷 拍照识别</button>
+                <!-- V830kl: 语音添加（拍照识别暂不可用时的替代录入方式） -->
+                <button class="fi-save-btn" onclick="_fridgeModalVoice()" style="background:#10B981;margin-left:8px;">🎤 语音</button>
                 <button class="fi-save-btn" onclick="submitAddFridgeItem()" style="margin-left:8px;">保存</button>
             </div>
             <!-- 拍照识别批量录入结果条（录入后回到本页展示） -->
@@ -6338,23 +6340,13 @@ async function _submitFeedback() {
 
             <!-- V740d5oH 统一UI：浏览器和PWA都显示「📷拍照」+「🖼️从相册」
                  内部按环境走不同技术实现（label[for=] vs MediaDevices）-->
-            <div style="display:flex;gap:10px;margin-bottom:6px;">
-                <!-- V830kk: 最稳妥方案——真正的 file input 直接盖在按钮上（用户点到的就是 input 本身），
-                     不依赖脚本 click、不依赖 label[for]，任何 WebView / PWA 都拦不住 -->
-                <div style="position:relative;flex:1;">
-                    <div id="btnTakePhoto"
-                         style="padding:11px;background:#F97316;color:#fff;border-radius:10px;font-size:14px;font-weight:600;text-align:center;box-sizing:border-box;">📷 拍照</div>
-                    <input type="file" id="ingrRecCameraInput_v3" accept="image/*" capture="environment"
-                           style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;opacity:0;z-index:2;cursor:pointer;margin:0;padding:0;border:0;">
-                </div>
-                <div style="position:relative;flex:1;">
-                    <div id="btnPickAlbum"
-                         style="padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;text-align:center;box-sizing:border-box;">🖼️ 从相册</div>
-                    <input type="file" id="ingrRecGalleryInput_v3" accept="image/*"
-                           style="position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;opacity:0;z-index:2;cursor:pointer;margin:0;padding:0;border:0;">
-                </div>
+            <div style="display:flex;gap:10px;margin-bottom:12px;">
+                <!-- V830kl: 拍照识别暂不可用（等原生 APP 上线后一次性实现），点击给出引导提示 -->
+                <button type="button" id="btnTakePhoto"
+                        style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照</button>
+                <button type="button" id="btnPickAlbum"
+                        style="flex:1;padding:11px;background:#fff;color:#F97316;border:1px solid #F97316;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">🖼️ 从相册</button>
             </div>
-            <div style="font-size:11px;color:#9CA3AF;text-align:center;margin-bottom:8px;">拍照/相册 v830kk</div>
             <!-- MediaDevices 相机预览区 -->
             <div id="mediaCameraWrap" style="display:none;margin-bottom:12px;position:relative;">
                 <video id="mediaCameraVideo" autoplay playsinline muted style="width:100%;max-height:260px;background:#000;border-radius:10px;"></video>
@@ -6385,22 +6377,7 @@ async function _submitFeedback() {
             </div>
         </div>
     </div>
-    <!-- V830kk: v3 file input 已移入上方按钮区（直接盖在按钮上），此处不再重复定义 -->
-    <script>
-    // V830ki: 按钮绑定统一交给主脚本 _bindIngrRecButtons()（弹窗每次打开都会重绑；PWA 与浏览器都直接调起相机/相册）；
-    //         这里只负责隐藏 input 的选图事件
-    (function(){
-        ['ingrRecCameraInput_v3','ingrRecGalleryInput_v3'].forEach(function(id){
-            var el = document.getElementById(id);
-            if (!el) return;
-            el.addEventListener('change', function(){
-                if (this.files && this.files[0]) {
-                    handleIngrRecFile(this.files[0]);
-                    this.value = '';
-                }
-            });
-        });
-    })();
+    <!-- V830kl: 拍照识别暂不可用（等原生 APP 上线后一次性实现），已移除 file input 与选图绑定 -->
     
     // V740d5oK: 极简统一的「用浏览器打开」弹窗
     function showPermFixModal(isAndroid, isIOS, forAlbum) {
@@ -30837,41 +30814,35 @@ function backFromIngrRecognize() {
     }
 }
 
-// V830ki: 统一调起相机/相册（隐藏 input 缺失时动态创建临时 input 兜底；PWA 与浏览器都可用）
-function _openIngrPicker(kind) {
-    var isCam = (kind === 'camera');
-    var el = document.getElementById(isCam ? 'ingrRecCameraInput_v3' : 'ingrRecGalleryInput_v3');
-    if (!el) {
-        el = document.createElement('input');
-        el.type = 'file';
-        el.accept = 'image/*';
-        if (isCam) el.setAttribute('capture', 'environment');
-        el.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
-        el.addEventListener('change', function () {
-            if (this.files && this.files[0]) handleIngrRecFile(this.files[0]);
-            this.value = '';
-            try { document.body.removeChild(this); } catch (e) {}
-        });
-        document.body.appendChild(el);
-    }
+// V830kl: 拍照识别暂不可用（等原生 APP 上线后一次性实现）——点击「拍照 / 从相册」给出引导提示
+function _showIngrPhotoTip() {
     try {
-        el.click();
+        var old = document.getElementById('__ingrPhotoTip');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        var ov = document.createElement('div');
+        ov.id = '__ingrPhotoTip';
+        ov.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;';
+        ov.innerHTML = '<div style="width:100%;max-width:340px;background:#fff;border-radius:16px;padding:20px 18px;box-shadow:0 12px 40px rgba(0,0,0,.28);text-align:center;">'
+            + '<div style="font-size:34px;line-height:1.2;margin-bottom:8px;">📷</div>'
+            + '<div style="font-size:16px;font-weight:700;color:#1F2937;margin-bottom:10px;">拍照识别暂不可用</div>'
+            + '<div style="font-size:14px;color:#4B5563;line-height:1.7;margin-bottom:16px;">请在<strong>浏览器</strong>中打开家肴记 APP，完成“拍照识别”功能；<br>这里请改用<strong>“手动添加”</strong>或<strong>“语音添加”</strong>。</div>'
+            + '<button type="button" id="__ingrPhotoTipOk" style="width:100%;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;">知道了</button>'
+            + '</div>';
+        document.body.appendChild(ov);
+        var ok = document.getElementById('__ingrPhotoTipOk');
+        if (ok) ok.onclick = function () { try { document.body.removeChild(ov); } catch (e) {} };
+        ov.addEventListener('click', function (ev) { if (ev.target === ov) { try { document.body.removeChild(ov); } catch (e) {} } });
     } catch (e) {
-        showToast('无法打开' + (isCam ? '相机' : '相册') + '，请换用浏览器打开家肴记');
+        try { showToast('请在浏览器中打开家肴记完成拍照识别，这里请用手动添加或语音添加'); } catch (e2) {}
     }
 }
-// V830ki/V830kj: 绑定「📷 拍照 / 🖼️ 从相册」按钮（幂等；弹窗每次打开都重绑）
-// V830kj: 按钮已是 label[for] → 走浏览器原生激活，不再叠加脚本 click（避免弹两次）；同时强制解除禁用/还原文案
+// V830kl: 绑定「📷 拍照 / 🖼️ 从相册」按钮（幂等；弹窗每次打开都重绑）
 function _bindIngrRecButtons() {
     try {
         var btnPhoto = document.getElementById('btnTakePhoto');
         var btnAlbum = document.getElementById('btnPickAlbum');
-        var inCam = document.getElementById('ingrRecCameraInput_v3');
-        var inGal = document.getElementById('ingrRecGalleryInput_v3');
-        var isBtn = function (el) { return !!el && String(el.tagName).toUpperCase() === 'BUTTON'; };
-        // V830kk: 现为「input 直接盖在按钮上」，只有遗留 <button> 且没有 input 覆盖时才需要脚本 click
-        if (btnPhoto && isBtn(btnPhoto) && !inCam) btnPhoto.onclick = function () { _openIngrPicker('camera'); };
-        if (btnAlbum && isBtn(btnAlbum) && !inGal) btnAlbum.onclick = function () { _openIngrPicker('gallery'); };
+        if (btnPhoto) btnPhoto.onclick = function () { _showIngrPhotoTip(); };
+        if (btnAlbum) btnAlbum.onclick = function () { _showIngrPhotoTip(); };
         [btnPhoto, btnAlbum].forEach(function (b, i) {
             if (!b) return;
             try { b.disabled = false; } catch (e) {}
@@ -30879,15 +30850,47 @@ function _bindIngrRecButtons() {
             b.style.opacity = '';
             b.textContent = (i === 0) ? '📷 拍照' : '🖼️ 从相册';
         });
-        [inCam, inGal].forEach(function (inp) { if (inp) { try { inp.disabled = false; } catch (e) {} } });
     } catch (e) {}
 }
-// 调起相机或相册（V830kk：脚本触发的 input.click() 在部分 WebView/PWA 下会被静默拦截，
-// 改为提示用户直接点弹窗里「盖着 input 的按钮」，由浏览器原生弹选择器）
-function triggerIngrCapture(kind) {
-    try { showToast('请在弹窗中点「' + (kind === 'camera' ? '📷 拍照' : '🖼️ 从相册') + '」'); } catch (e) {}
-}
+// 调起相机或相册（V830kl：暂不可用，改为引导提示）
+function triggerIngrCapture(kind) { _showIngrPhotoTip(); }
 _bindIngrRecButtons();
+
+// V830kl: 「添加食材」弹窗里的语音添加——识别后填入食材名称
+function _fridgeModalVoice() {
+    try {
+        var nameEl = document.getElementById('fridgeName');
+        if (!nameEl) { showToast('未找到食材名称输入框'); return; }
+        var secure = (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
+        var iatReady = secure && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext);
+        if (iatReady && typeof startIatRecorder === 'function') {
+            startIatRecorder({
+                tipMsg: '🎤 说食材名…',
+                _quickInput: true,
+                onResult: function (text) {
+                    if (text) { nameEl.value = String(text).trim(); showToast('已听到：' + nameEl.value); }
+                    else { showToast('语音识别失败，请手动输入'); }
+                },
+                onMicFail: function () { showToast('当前环境不支持语音，请手动输入'); }
+            });
+            return;
+        }
+        var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) { showToast('当前环境不支持语音，请手动输入'); return; }
+        var rec = new SR();
+        rec.lang = 'zh-CN';
+        rec.onresult = function (e) {
+            var t = '';
+            try { t = e.results[0][0].transcript; } catch (err) {}
+            if (t) { nameEl.value = String(t).trim(); showToast('已听到：' + nameEl.value); }
+        };
+        rec.onerror = function () { showToast('语音识别失败，请手动输入'); };
+        rec.start();
+        showToast('🎤 请说话…');
+    } catch (e) {
+        try { showToast('语音识别不可用，请手动输入'); } catch (e2) {}
+    }
+}
 
 // 绑定隐藏 input 的选图事件（只绑一次）
 (function () {
