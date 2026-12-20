@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830ko-20261220-浏览器拍照识别恢复可用'
+        var APP_VER = 'V830kp-20261220-麦克风失败精确提示与语音兜底'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -88426,6 +88426,34 @@ function _iatResample16k(float32, srcRate) {
     }
     return out;
 }
+// V830kp: 麦克风失败提示——区分「网站级权限被禁止 / 浏览器没弹授权框 / 设备不可用」，给出可照做的步骤
+function _showMicFailTip(err) {
+    var name = err && err.name;
+    var render = function (state) {
+        var why, how;
+        if (state === 'denied') {
+            why = '网站麦克风权限被禁止';
+            how = '点地址栏左侧的 🔒 图标 →「权限」→ 把「麦克风」改成「允许」，然后刷新页面';
+        } else if (state === 'prompt') {
+            why = '浏览器没有弹出授权框';
+            how = '请刷新页面后再点一次 🎤，在弹出的框里选「允许」';
+        } else if (name === 'NotAllowedError') {
+            why = '未授权';
+            how = '请在浏览器里允许本站使用麦克风后刷新页面';
+        } else {
+            why = '设备不可用';
+            how = '请检查手机麦克风是否被其他应用占用';
+        }
+        showVoiceTip('❌ 麦克风用不了（' + why + '）。' + how + '；也可以直接在输入框打字');
+    };
+    try {
+        if (navigator.permissions && navigator.permissions.query) {
+            navigator.permissions.query({ name: 'microphone' }).then(function (p) { render(p && p.state); }, function () { render(null); });
+            return;
+        }
+    } catch (e) {}
+    render(null);
+}
 function startIatVoice(scope) {
     var AC = window.AudioContext || window.webkitAudioContext;
     navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }).then(function (stream) {
@@ -88440,7 +88468,10 @@ function startIatVoice(scope) {
         var btn = _iatVoiceBtn(scope); if (btn) btn.textContent = '⏹️';
         showVoiceTip('🎙️ 正在录音…说完再点一下 ⏹️ 发送');
     }).catch(function (err) {
-        showVoiceTip('❌ 麦克风用不了（' + (err && err.name === 'NotAllowedError' ? '未授权，请在浏览器设置里允许麦克风' : '设备不可用') + '），请直接在输入框打字');
+        // V830kp: getUserMedia 被拒（多为「网站级」麦克风权限未开或被记住拒绝）→ 先试浏览器自带语音识别，再给精确指引
+        var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SR) { try { startVoiceRecognition(scope, true); return; } catch (e2) {} }
+        _showMicFailTip(err);
         var c = getInputControls(scope);
         try { if (c && c.input) c.input.focus(); } catch (e) {}
     });
@@ -88484,13 +88515,13 @@ function stopIatVoice() {
         });
 }
 
-async function startVoiceRecognition(scope) {
+async function startVoiceRecognition(scope, _skipIat) {
     const { input, state, voicePanel } = getInputControls(scope);
     /* V695: 优先走讯飞录音通道（HTTPS 下麦克风可用即走它，微信内同样有效）；再点一次 = 停止并发送 */
     if (_iatRec) { stopIatVoice(); return; }
     const _iatEnvReady = (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')
         && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext);
-    if (_iatEnvReady) { startIatVoice(scope); return; }
+    if (_iatEnvReady && !_skipIat) { startIatVoice(scope); return; }
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const isSecureSpeechEnv = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
     /* V694: 本会话已发生过 network 失败（微信内置浏览器常见——浏览器语音服务连不上）则不再反复重试，直接引导键盘输入 */
@@ -88580,8 +88611,9 @@ async function startVoiceRecognition(scope) {
         const error = event?.error || 'unknown';
         console.error('语音识别错误:', error);
         if (error === 'not-allowed' || error === 'service-not-allowed') {
-            showVoiceTip('请允许浏览器访问麦克风权限');
-            alert('请允许浏览器访问麦克风权限');
+            /* V830kp: 明确指向「网站级」权限——浏览器 App 的系统权限已开，站点仍可能被禁止 */
+            showVoiceTip('❌ 网站未获麦克风权限：点地址栏左侧 🔒 →「权限」→「麦克风」改为「允许」，再刷新页面');
+            alert('请允许本站使用麦克风：点地址栏左侧的 🔒 图标 →「权限」→ 把「麦克风」改成「允许」，然后刷新页面');
         } else if (error === 'no-speech') {
             showVoiceTip('🔇 没有检测到语音，请重试');
         } else if (error === 'network') {
