@@ -68,11 +68,27 @@
     var lsSet = window.lsSet;
     </script>
     <script>
+    /* V830kw: 标记「安装到手机桌面」的 APP（standalone / iOS 添加到主屏幕）
+       只用于 CSS 隐藏：APP 里隐藏相机图标、拍照/相册选图、识别结果区；手机浏览器保持完整 */
+    (function () {
+        try {
+            var isApp = false;
+            try {
+                isApp = (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches
+                        || window.matchMedia('(display-mode: fullscreen)').matches))
+                    || window.navigator.standalone === true;
+            } catch (e) {}
+            if (isApp) document.documentElement.classList.add('__pwa');
+            window.__isPwaApp = isApp;
+        } catch (e) {}
+    })();
+    </script>
+    <script>
     /* V137: 版本自检——localStorage 版本号与代码内 APP_VER 不一致时自动强刷一次
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kv-20261221-APP内恢复相机图标与拍照相册选图按钮'
+        var APP_VER = 'V830kw-20261221-APP内隐藏相机拍照相册选图与识别结果'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -5130,10 +5146,10 @@ async function _submitFeedback() {
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
                 <span style="font-size:16px;font-weight:700;color:#065F46;">🧊 冰箱里有什么？</span>
                 <!-- V740d5o: 新增主入口按钮"📷 识别入库"——调起现成的识别弹窗，stopPropagation 防止冒泡跳食材页
-                     V830kv: 浏览器与桌面 APP 一致，📷+ 打开「添加食材」（含拍照 / 相册选图） -->
+                     V830kw: 浏览器=📷+ 打开「添加食材」（含拍照/相册选图）；APP 里相机图标隐去，只留「+」打开手工添加 -->
                 <button type="button" title="添加食材" aria-label="添加食材"
                         onclick="event.stopPropagation();_homeFridgeAddEntry();"
-                        style="padding:0;background:none;border:none;cursor:pointer;font-size:18px;line-height:1;margin-left:auto;">📷<span style="font-weight:900;color:#EA580C;margin-left:2px;">+</span></button>
+                        style="padding:0;background:none;border:none;cursor:pointer;font-size:18px;line-height:1;margin-left:auto;"><span class="__camIcon">📷</span><span style="font-weight:900;color:#EA580C;margin-left:2px;">+</span></button>
                 <!-- V740e: Phase 4 — 采购清单角标 -->
                 <button id="fridgeCartBtn" type="button" title="采购清单" onclick="event.stopPropagation();openQuickCart();"
                         style="padding:0;background:none;border:none;cursor:pointer;font-size:14px;color:#6B7280;font-weight:600;line-height:1;">
@@ -6218,6 +6234,23 @@ async function _submitFeedback() {
     </div>
 
     <!-- 冰箱：添加食材模态框 -->
+    <!-- V830kw: 相机图标、拍照/相册选图、识别结果区、批量录入，仅在「安装到手机桌面」的 APP 里隐藏；手机浏览器保持完整
+         「语音」「+手动再添加」「保存」与手工表单在 APP 里照常显示 -->
+    <style id="__hidePhotoRec">
+        @media (display-mode: standalone), (display-mode: fullscreen) {
+            .__camIcon,
+            #ingrRecPhotoBtns,
+            #ingrRecHeader,
+            #ingrRecList,
+            #ingrRecConfirmBtn { display: none !important; }
+        }
+        html.__pwa .__camIcon,
+        html.__pwa #ingrRecPhotoBtns,
+        html.__pwa #ingrRecHeader,
+        html.__pwa #ingrRecList,
+        html.__pwa #ingrRecConfirmBtn { display: none !important; }
+    </style>
+
     <div class="fridge-modal" id="addFridgeModal">
         <div class="fridge-modal-content">
             <div class="fi-modal-header">
@@ -6230,8 +6263,8 @@ async function _submitFeedback() {
             <!-- 拍照识别批量录入结果条（录入后回到本页展示） -->
             <div id="addFridgePhotoBar" style="display:none;margin-bottom:12px;padding:10px 12px;background:#F0FDF4;border:1px solid #86EFAC;border-radius:10px;font-size:12.5px;color:#166534;line-height:1.7;">
             </div>
-            <!-- V830kq: 拍照 / 相册选图（浏览器与桌面 APP 都可用） -->
-            <div style="display:flex;gap:10px;margin-bottom:12px;">
+            <!-- V830kq: 拍照 / 相册选图（浏览器可用；桌面 APP 里由 __hidePhotoRec 隐藏） -->
+            <div id="ingrRecPhotoBtns" style="display:flex;gap:10px;margin-bottom:12px;">
                 <button type="button" id="btnTakePhoto"
                         style="flex:1;padding:11px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">📷 拍照</button>
                 <button type="button" id="btnPickAlbum"
@@ -6255,8 +6288,8 @@ async function _submitFeedback() {
                 <img id="ingrRecPreview" alt="待识别图片" style="width:100%;max-height:160px;object-fit:cover;border-radius:10px;border:1px solid #FED7AA;">
             </div>
             <div id="ingrRecStatus" style="display:none;text-align:center;font-size:14px;color:#9A3412;padding:8px 0 12px;"></div>
-            <!-- 识别结果 -->
-            <div style="display:flex;align-items:center;font-size:14px;font-weight:700;color:#374151;margin:2px 0 8px;">
+            <!-- 识别结果（桌面 APP 里由 __hidePhotoRec 隐藏） -->
+            <div id="ingrRecHeader" style="display:flex;align-items:center;font-size:14px;font-weight:700;color:#374151;margin:2px 0 8px;">
                 <span>─── 识别结果 <span id="ingrRecCount" style="color:#9CA3AF;font-weight:400;"></span> ───</span>
                 <button type="button" id="ingrRecClearBtn" onclick="clearIngrRecItems()" style="display:none;margin-left:auto;background:none;border:none;color:#EF4444;font-size:13px;font-weight:500;cursor:pointer;padding:2px 6px;">🗑 清空重拍</button>
             </div>
@@ -30771,7 +30804,7 @@ function renderFridge() {
 var _ingrRec = { target: 'fridge', source: 'addFridge', items: [], loading: false };
 var INGR_REC_LOW_CONFIDENCE = 0.6; // 低于此置信度标记"待确认"
 
-// V830kv: 首页冰箱卡「📷+」入口——浏览器与桌面 APP 统一打开「添加食材」（含拍照 / 相册选图）
+// V830kw: 首页冰箱卡「📷+」入口——打开「添加食材」；APP 里相机图标由 CSS 隐藏，只剩「+」，页面内拍照/相册选图与识别结果区同样隐藏
 function _homeFridgeAddEntry() {
     openIngrRecognizeModal('home', 'homeFridgeSimple');
 }
