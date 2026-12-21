@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kw-20261221-APP内隐藏相机拍照相册选图与识别结果'
+        var APP_VER = 'V830kx-20261221-配餐卡Tab改为日期并跨零点自动更新'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -5176,13 +5176,13 @@ async function _submitFeedback() {
         </div>
         <!-- V740e: AI配餐卡重构——双Tab(今天/明日)+三餐折叠+AI轻规划3方案卡片 -->
         <div class="home-card" id="homeDiarySimpleCard" data-flag="ENABLE_SIMPLIFIED_HOME" style="margin-top:6px;">
-            <!-- 标题行：🤔今天吃啥/明日做啿 TabBar + 右上角[+][记录] -->
+            <!-- 标题行：日期 Tab（今天→"12.21"、明日→"12.22"，由 _qpUpdateTabDateLabels 跨零点自动更新）+ 右上角[+][记录] -->
             <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
                 <div style="display:flex;gap:0;white-space:nowrap;flex-shrink:0;">
                     <button id="quickPlanTabToday" type="button" onclick="_qpSwitchTab('today')"
-                            style="padding:4px 10px;border:none;background:transparent;font-size:15px;font-weight:800;cursor:pointer;color:#EA580C;border-bottom:2px solid #F97316;flex-shrink:0;">今天吃啥？</button>
+                            style="padding:4px 8px;border:none;background:transparent;font-size:14px;font-weight:800;cursor:pointer;color:#EA580C;border-bottom:2px solid #F97316;flex-shrink:0;">今天吃啥？</button>
                     <button id="quickPlanTabTomorrow" type="button" onclick="_qpSwitchTab('tomorrow')"
-                            style="padding:4px 10px;border:none;background:transparent;font-size:15px;font-weight:600;cursor:pointer;color:#C2410C;border-bottom:2px solid transparent;flex-shrink:0;">明日做甚？</button>
+                            style="padding:4px 8px;border:none;background:transparent;font-size:14px;font-weight:600;cursor:pointer;color:#C2410C;border-bottom:2px solid transparent;flex-shrink:0;">明日做甚？</button>
                 </div>
                 <span style="flex:1;"></span>
                 <button onclick="_qpApplySelected()" title="加入此餐"
@@ -38384,8 +38384,31 @@ function _qpGetFridgeForAPI() {
 }
 
 // Tab 切换
+// V830kx: 首页 AI 配餐卡双 Tab 改为日期（今天→"12.21"、明日→"12.22"），页面常开跨零点也会自动变日期
+function _qpUpdateTabDateLabels() {
+    try {
+        var now = new Date();
+        var todayLabel = (now.getMonth() + 1) + '.' + now.getDate() + '吃啥？';
+        var tmr = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1); // 跨月/跨年由 Date 自动进位
+        var tmrLabel = (tmr.getMonth() + 1) + '.' + tmr.getDate() + '做甚？';
+        var a = document.getElementById('quickPlanTabToday');
+        var b = document.getElementById('quickPlanTabTomorrow');
+        if (a && a.textContent !== todayLabel) a.textContent = todayLabel;
+        if (b && b.textContent !== tmrLabel) b.textContent = tmrLabel;
+    } catch (e) {}
+}
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', _qpUpdateTabDateLabels);
+    } else {
+        _qpUpdateTabDateLabels();
+    }
+    setInterval(_qpUpdateTabDateLabels, 30000); // 每 30 秒检查一次，跨零点自动更新
+}
+
 function _qpSwitchTab(tab) {
     _qpState.tab = tab;
+    _qpUpdateTabDateLabels(); // V830kx: 切 Tab 时顺带刷新日期文案
     // V733: 切 tab 时自动选默认餐次（tomorrow 永远 breakfast，today 按时间）
     var defaultMeal = _qpGetDefaultMeal(tab);
     if (defaultMeal !== _qpState.meal) {
