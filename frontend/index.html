@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830ky-20261221-首页恢复食养堂并保留集食录与食养家'
+        var APP_VER = 'V830kz-20261221-首页食养堂改节气食方'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -10003,6 +10003,12 @@ function doSuperAdminLogin() {
             emitPermissionChanged();
             scheduleSuperAdminAutoLogout();
             if (window.__skAdminPending) { window.__skAdminPending = false; try { _skAdminOpen(); } catch (e) {} }
+            // V830kz: 输完口令后自动续做「设为首页食方」
+            if (window.__sfPendingFeature) {
+                var _sfPending = window.__sfPendingFeature;
+                window.__sfPendingFeature = null;
+                try { _sfPostFeature(_sfPending); } catch (e) {}
+            }
         } else {
             _fail(res.j && res.j.detail);
         }
@@ -39892,15 +39898,20 @@ function _fhOpenHall() {
         + '<div style="flex:1;overflow-y:auto;padding:14px 14px 28px;">'
         // V650: 区块1 会员提示横幅（保留现有那条，非会员才显示）
         + (isMember ? '' : '<div style="font-size:12px;color:#B45309;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;margin-bottom:12px;line-height:1.6;">🎓 食养会员可解锁全部食养教育课程（图文阅读已免费开放）</div>')
-        // V650: 区块2-5 默认折叠，区块6 默认展开
+        // V650: 区块2-5 默认折叠，区块6 默认展开；V830kz: 区块0「节气食方」默认展开（往期精选只读）
+        + _kbSecHtml('fhHallSecShifang', '🍵 节气食方', '<div id="fhHallSfBox"></div>', true)
         + _kbSecHtml('fhHallSecClass', '🎓 我家专属微课', myClassHtml, false)
         + _kbSecHtml('fhHallSecCourses', '📚 推荐食养课 · 全部', '<div id="fhHallEduBody"></div>', false)
-        + _kbSecHtml('fhHallSecLesson', '📖 今日一课', '<div id="fhHallLessonBox"></div>', false)
-        + _kbSecHtml('fhHallSecXunwei', '🌍 寻味天下', recHtml, false)
+        + _kbSecHtml('fhHallSecLesson', '📖 今日一课', '<div id="fhHallLessonBox"></div>'
+            + '<div onclick="_openDailyTipArchive()" style="margin-top:8px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">食养文章往期回顾 ›</div>', false)
+        + _kbSecHtml('fhHallSecXunwei', '🌍 寻味天下', recHtml
+            + '<div onclick="_fhOpenRecipeArchive()" style="margin-top:4px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">往期寻味 ›</div>', false)
         + _kbSecHtml('fhHallSecGuide', '🍂 ' + (termName || '今日') + '节气食养指南', guideHtml, true)
         + '</div>';
     document.body.appendChild(ov);
     document.body.style.overflow = 'hidden';
+    // V830kz: 拉取服务端往期节气食方（当前精选 + 历期），只读
+    try { _sfRenderHallList(); } catch (e) {}
     // V650: 区块3 课程列表初始渲染；区块4 今日一课卡片（无今日微课则自动拉取后刷新）
     _fhHallRenderEduBlock();
     _renderDailyLessonCard('fhHallLessonBox');
@@ -40760,6 +40771,405 @@ function _getMinimalSolarTip() {
     } catch (e) { return '今日小贴士：三餐按时吃，多喝水，适量运动～'; }
 }
 
+// ==================== V830kz: 首页「节气食方」一行 + 食养堂「节气食方」栏目 ====================
+// 精选食方完整内容存服务端（/api/shifang/*），首页只渲染一行：节气标签（跟随条目自身节气）+ 食方名 + 「+」加入明日食谱
+var _sfFeatured = null;      // 首页当前精选食方（服务端下发）
+var _sfCurItem = null;       // 详情页正在看的食方
+var _sfLastBtnKey = '';      // 首页按钮状态快照（跨零点/外部改动后自动刷新）
+var _sfHallItems = [];       // 食养堂往期列表缓存
+var _SF_MEALS = [['breakfast', '早餐', '🌅'], ['lunch', '午餐', '☀️'], ['dinner', '晚餐', '🌙']];
+var _SF_TERMS = ['立春', '雨水', '惊蛰', '春分', '清明', '谷雨', '立夏', '小满', '芒种', '夏至', '小暑', '大暑',
+    '立秋', '处暑', '白露', '秋分', '寒露', '霜降', '立冬', '小雪', '大雪', '冬至', '小寒', '大寒'];
+
+function _sfNormDish(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+function _sfTomorrowKey() {
+    var d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function _sfMealOf(dateKey, dish) {
+    try {
+        var mp = JSON.parse(lsGet('mealPlans') || '{}');
+        var day = mp[dateKey] || {};
+        for (var i = 0; i < _SF_MEALS.length; i++) {
+            var k = _SF_MEALS[i][0];
+            var list = day[k];
+            if (Array.isArray(list) && list.some(function (x) { return x && _sfNormDish(x.name) === dish; })) return k;
+        }
+    } catch (e) {}
+    return '';
+}
+function _sfMealLabel(k) {
+    for (var i = 0; i < _SF_MEALS.length; i++) { if (_SF_MEALS[i][0] === k) return _SF_MEALS[i][1]; }
+    return '';
+}
+function _sfTermLabel(item) { return ((item && item.term) || '节气') + '食方'; }
+function _sfSeasonLeaf(term) {
+    var i = _SF_TERMS.indexOf(String(term || '').trim());
+    if (i < 0) {
+        var m = new Date().getMonth() + 1;
+        return (m >= 3 && m <= 5) ? '春养阳' : (m >= 6 && m <= 8) ? '夏养心' : (m >= 9 && m <= 11) ? '秋润肺' : '冬进补';
+    }
+    return i < 6 ? '春养阳' : (i < 12 ? '夏养心' : (i < 18 ? '秋润肺' : '冬进补'));
+}
+function _sfBtnKey(item) {
+    if (!item || !item.title) return 'none';
+    var dk = _sfTomorrowKey();
+    return dk + '|' + _sfMealOf(dk, _sfNormDish(item.title));
+}
+function _sfIsSuper() {
+    try { if (typeof isSuperAdmin === 'function' && isSuperAdmin()) return true; } catch (e) {}
+    try { if (typeof getSuperAdminSession === 'function' && getSuperAdminSession().isLoggedIn) return true; } catch (e) {}
+    return false;
+}
+function _sfHeadHtml() {
+    var _memOn = !!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_MEMBERSHIP);
+    var _subState = (typeof _subTierState === 'function') ? _subTierState() : 'none';
+    var _subMeta = (typeof _subBtnMeta === 'function') ? _subBtnMeta(_subState) : { text: '订阅', style: '' };
+    var subBtnHtml = _memOn ? ('<button class="dt-btn" data-substate="' + _subState + '" style="white-space:nowrap;line-height:1.3;font-size:11px;padding:3px 9px;border-radius:9px;margin-left:4px;' + _subMeta.style + '"'
+        + ' onclick="openSubscriptionModal(\'' + _subState + '\')">' + _subMeta.text + '</button>') : '';
+    var _quizBtnHtml = _memOn ? '<button class="dt-quiz-btn" onclick="openFoodGodQuiz()" title="每日食神问答">🎮 食神盲盒</button>' : '';
+    return '<div class="dt-head"><span onclick="_fhOpenHall()" style="cursor:pointer;">📚 食养堂<span style="color:#9CA3AF;font-weight:600;margin-left:3px;">›</span></span>'
+        + '<span class="dt-head-btns" onclick="event.stopPropagation()">'
+        + '<button class="hd-pill-btn" onclick="_jrOpen()" title="✨ 集食录 — 视频/图片/文字一键转食谱">集食录</button>'
+        + '<button class="home-accent-btn orange-soft" onclick="openSpecialPlanBoard()" title="食养家·智能规划">食养家</button>'
+        + _quizBtnHtml
+        + subBtnHtml
+        + '</span></div>';
+}
+// 首页卡片：只渲染一行（节气标签 + 食方名 + 「+」/「✓ 已加入明日X餐」）
+function _sfRenderHomeCard(item) {
+    var el = document.getElementById('homeDailyTipCard');
+    if (!el) return;
+    var row;
+    if (item && item.title) {
+        var applied = _sfMealOf(_sfTomorrowKey(), _sfNormDish(item.title));
+        var btn = applied
+            ? '<button type="button" id="sfHomeAddBtn" title="已加入明日' + _sfMealLabel(applied) + '，点击可改餐或撤销" onclick="event.stopPropagation();_sfOpenMealPicker()" style="flex:0 0 auto;padding:5px 10px;border:1px solid #A7F3D0;background:#ECFDF5;color:#047857;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">✓ 已加入明日' + _sfMealLabel(applied) + '</button>'
+            : '<button type="button" id="sfHomeAddBtn" title="加入明日食谱" onclick="event.stopPropagation();_sfOpenMealPicker()" style="flex:0 0 auto;width:30px;height:30px;border:1px solid #FDBA74;background:#FFF7ED;color:#EA580C;border-radius:999px;font-size:18px;font-weight:700;line-height:1;cursor:pointer;">+</button>';
+        row = '<div style="display:flex;align-items:center;gap:8px;border-radius:14px;padding:11px 12px;background:linear-gradient(135deg,#FFFBF3,#FFF2DF);border:1px solid #FDE7C8;">'
+            + '<span style="flex:0 0 auto;font-size:11px;font-weight:700;color:#EA580C;background:#FEF3C7;padding:2px 6px;border-radius:4px;white-space:nowrap;">' + escapeHtml(_sfTermLabel(item)) + '</span>'
+            + '<div onclick="_sfOpenFeaturedDetail()" title="' + escapeAttr(item.title) + '" style="flex:1;min-width:0;font-size:15px;font-weight:800;color:#1F2937;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;">' + escapeHtml(item.title) + '</div>'
+            + btn
+            + '</div>';
+    } else {
+        row = '<div style="border-radius:14px;padding:11px 12px;background:#FFFBF3;border:1px dashed #FDE7C8;font-size:12px;color:#9CA3AF;">本期食方筹备中，稍后奉上</div>';
+    }
+    el.innerHTML = _sfHeadHtml() + row;
+    _sfLastBtnKey = _sfBtnKey(item);
+}
+// 跨零点 / 其它入口改动 mealPlans 后，按绝对日期刷新按钮状态
+setInterval(function () {
+    try {
+        if (!_sfFeatured) return;
+        if (_sfBtnKey(_sfFeatured) !== _sfLastBtnKey) _sfRenderHomeCard(_sfFeatured);
+    } catch (e) {}
+}, 30000);
+
+// ---------- 食方详情 ----------
+function _sfOpenFeaturedDetail() { _sfOpenDetail(_sfFeatured); }
+function _sfOpenHallItem(i) { var it = _sfHallItems[i]; if (it) _sfOpenDetail(it); }
+function _sfOpenDetail(item) {
+    if (!item || !item.title) { showToast('暂无食方'); return; }
+    _sfCurItem = item;
+    var old = document.getElementById('sfDetailOv');
+    if (old) old.remove();
+    function sec(title, inner) {
+        return '<div style="background:#fff;border:1px solid #F3E9DC;border-radius:14px;padding:12px 14px;margin-bottom:10px;">'
+            + '<div style="font-size:13px;font-weight:800;color:#EA580C;margin-bottom:6px;">' + title + '</div>'
+            + '<div style="font-size:14px;color:#374151;line-height:1.75;word-break:break-word;">' + inner + '</div></div>';
+    }
+    var nl = function (s) { return escapeHtml(s).replace(/\n/g, '<br>'); };
+    var body = '<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">'
+        + '<span style="font-size:11px;font-weight:700;color:#EA580C;background:#FEF3C7;padding:2px 8px;border-radius:4px;">' + escapeHtml(_sfTermLabel(item)) + '</span>'
+        + (item.isFeatured ? '<span style="font-size:11px;font-weight:600;color:#047857;background:#ECFDF5;padding:2px 8px;border-radius:4px;">当前首页精选</span>' : '')
+        + '</div>'
+        + '<div style="font-size:19px;font-weight:800;color:#1F2937;line-height:1.5;margin-bottom:12px;">' + escapeHtml(item.title) + '</div>';
+    var ings = item.ingredients || [];
+    if (ings.length) body += sec('🥕 食材用量', ings.map(function (x) { return '· ' + escapeHtml(x); }).join('<br>'));
+    var steps = item.steps || [];
+    if (steps.length) body += sec('🍲 做法', steps.map(function (x, i) { return (i + 1) + '. ' + escapeHtml(x); }).join('<br>'));
+    if (item.efficacy) body += sec('🌿 功效', nl(item.efficacy));
+    if (item.suitable) body += sec('✅ 适宜', nl(item.suitable));
+    if (item.contraindication) body += sec('⚠️ 禁忌', nl(item.contraindication));
+    if (item.content) body += sec('📖 详细内容', nl(item.content));
+    if (item.source) body += '<div style="font-size:11px;color:#9CA3AF;margin:2px 2px 10px;">来源：' + escapeHtml(item.source) + '</div>';
+    try { body += dietDisclaimerFooterHtml('general'); } catch (e) {}
+    var ov = document.createElement('div');
+    ov.id = 'sfDetailOv';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:100008;background:#FDF8F2;display:flex;flex-direction:column;max-width:430px;margin:0 auto;';
+    ov.innerHTML = '<div style="flex:0 0 auto;background:#fff;border-bottom:1px solid #FED7AA;padding:12px 14px;display:flex;align-items:center;gap:8px;">'
+        + '<button type="button" onclick="_sfCloseDetail()" style="border:none;background:none;font-size:17px;color:#6B7280;cursor:pointer;padding:2px 4px;line-height:1;">←</button>'
+        + '<div style="font-size:16px;font-weight:800;color:#EA580C;">节气食方</div></div>'
+        + '<div style="flex:1;overflow-y:auto;padding:14px 14px 20px;">' + body + '</div>'
+        + '<div style="flex:0 0 auto;background:#fff;border-top:1px solid #F3E9DC;padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;">'
+        + '<button type="button" onclick="_sfCollect()" style="flex:1;padding:10px;background:#FFF7ED;color:#EA580C;border:1px solid #FDBA74;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">⭐ 收藏到家庭文库</button>'
+        + '<button type="button" id="sfDetailAddBtn" onclick="_sfOpenMealPicker()" style="flex:1;padding:10px;background:#F97316;color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;">+ 加入明日食谱</button>'
+        + '</div>';
+    document.body.appendChild(ov);
+    document.body.style.overflow = 'hidden';
+    _sfSyncDetailBtn();
+}
+function _sfCloseDetail() {
+    var ov = document.getElementById('sfDetailOv');
+    if (ov) ov.remove();
+    _sfCurItem = null;
+    document.body.style.overflow = '';
+}
+function _sfSyncDetailBtn() {
+    var b = document.getElementById('sfDetailAddBtn');
+    if (!b || !_sfCurItem) return;
+    var applied = _sfMealOf(_sfTomorrowKey(), _sfNormDish(_sfCurItem.title));
+    b.textContent = applied ? ('✓ 明日' + _sfMealLabel(applied) + ' · 改餐/撤销') : '+ 加入明日食谱';
+}
+
+// ---------- 「+」加入明日食谱（早/午/晚三选；同菜同餐去重；可改餐/撤销） ----------
+function _sfOpenMealPicker(item) {
+    item = item || _sfCurItem || _sfFeatured;
+    if (!item || !item.title) { showToast('暂无食方'); return; }
+    if (typeof requireLogin === 'function' && !requireLogin('加入明日食谱')) return;
+    var dish = _sfNormDish(item.title);
+    var dk = _sfTomorrowKey();
+    var applied = _sfMealOf(dk, dish);
+    var tmr = new Date();
+    tmr.setDate(tmr.getDate() + 1);
+    var weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    var btns = _SF_MEALS.map(function (m) {
+        var on = applied === m[0];
+        return '<button type="button" onclick="_sfPickMeal(\'' + m[0] + '\')" style="padding:10px 4px;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;border:1px solid ' + (on ? '#6EE7B7' : '#FDE68A') + ';background:' + (on ? '#ECFDF5' : '#FFFBEB') + ';color:' + (on ? '#047857' : '#B45309') + ';">'
+            + m[2] + ' ' + m[1] + (on ? '<br><span style="font-size:10px;font-weight:600;">已加入·点此撤销</span>' : '') + '</button>';
+    }).join('');
+    var old = document.getElementById('sfMealOv');
+    if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.id = 'sfMealOv';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:100012;background:rgba(31,41,55,.5);display:flex;align-items:center;justify-content:center;padding:20px;';
+    ov.onclick = function (e) { if (e.target === ov) ov.remove(); };
+    ov.innerHTML = '<div style="background:#fff;border-radius:16px;width:320px;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,.2);overflow:hidden;">'
+        + '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #F3F4F6;">'
+        + '<div style="font-size:16px;font-weight:700;color:#374151;">🍽️ 加入明日食谱</div>'
+        + '<button type="button" onclick="document.getElementById(\'sfMealOv\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#9CA3AF;padding:0 4px;">✕</button></div>'
+        + '<div style="padding:14px 16px;">'
+        + '<div style="font-size:13px;color:#6B7280;margin-bottom:10px;">「' + escapeHtml(dish) + '」加入明天哪一餐？</div>'
+        + '<div style="font-size:12px;font-weight:700;color:#9CA3AF;margin-bottom:6px;">📅 明天（' + (tmr.getMonth() + 1) + '月' + tmr.getDate() + '日 ' + weekNames[tmr.getDay()] + '）</div>'
+        + '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">' + btns + '</div>'
+        + '</div></div>';
+    document.body.appendChild(ov);
+    window.__sfPickItem = item;
+}
+function _sfPickMeal(mealKey) {
+    var item = window.__sfPickItem || _sfCurItem || _sfFeatured;
+    if (!item || !item.title) return;
+    var dish = _sfNormDish(item.title);
+    var dk = _sfTomorrowKey();
+    var label = _sfMealLabel(mealKey);
+    var mp;
+    try { mp = JSON.parse(lsGet('mealPlans') || '{}') || {}; } catch (e) { mp = {}; }
+    var day = mp[dk] || {};
+    var drop = function (arr) {
+        return (Array.isArray(arr) ? arr : []).filter(function (x) { return !(x && _sfNormDish(x.name) === dish); });
+    };
+    var applied = _sfMealOf(dk, dish);
+    if (applied === mealKey) {
+        day[mealKey] = drop(day[mealKey]);
+        showToast('已从明日' + label + '移除');
+    } else {
+        if (applied) day[applied] = drop(day[applied]);
+        var list = drop(day[mealKey]);
+        list.push({ name: dish, source: 'knowledge', sourceId: '', createdAt: new Date().toISOString() });
+        day[mealKey] = list;
+        showToast(applied ? ('已改到明日' + label) : ('✅ 已加入明日' + label));
+    }
+    mp[dk] = day;
+    try { lsSet('mealPlans', JSON.stringify(mp)); } catch (e) {}
+    var ov = document.getElementById('sfMealOv');
+    if (ov) ov.remove();
+    try { if (_sfFeatured) _sfRenderHomeCard(_sfFeatured); } catch (e) {}
+    try { _sfSyncDetailBtn(); } catch (e) {}
+    try { if (typeof _qpLoadPlans === 'function') _qpLoadPlans(true); } catch (e) {}
+}
+
+// ---------- 收藏到家庭文库（私密副本，带 basedOn 溯源） ----------
+function _sfComposeContent(item) {
+    var parts = [];
+    if (item.ingredients && item.ingredients.length) parts.push('【食材用量】\n' + item.ingredients.join('\n'));
+    if (item.steps && item.steps.length) parts.push('【做法】\n' + item.steps.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n'));
+    if (item.efficacy) parts.push('【功效】' + item.efficacy);
+    if (item.suitable) parts.push('【适宜】' + item.suitable);
+    if (item.contraindication) parts.push('【禁忌】' + item.contraindication);
+    if (item.content) parts.push(item.content);
+    return parts.join('\n\n');
+}
+function _sfCollect(item) {
+    item = item || _sfCurItem || _sfFeatured;
+    if (!item || !item.title) return;
+    var user = (typeof getCurrentUserContext === 'function') ? getCurrentUserContext() : null;
+    if (!user || !user.id) { showToast('请先登录后再收藏'); return; }
+    if (typeof dietKnowledge === 'undefined' || !dietKnowledge) { showToast('家庭文库不可用'); return; }
+    var srcKey = 'sf:' + item.id;
+    var dup = dietKnowledge.find(function (k) {
+        return k && k.basedOn && String(k.basedOn.itemId) === srcKey && k.ownerId === user.id;
+    });
+    if (dup) { showToast('已收藏过，可在「家庭文库 · 食谱 · 季节食」查看'); return; }
+    var maxId = dietKnowledge.reduce(function (m, k) { return Math.max(m, Number(k.id) || 0); }, 100);
+    var copy = {
+        id: maxId + 1,
+        type: 'recipe',
+        title: item.title,
+        source: '节气食方 · ' + (item.term || ''),
+        content: _sfComposeContent(item),
+        image: '', images: [],
+        tags: ['节气食方'].concat(item.term ? [item.term] : []),
+        sceneTags: [],
+        createdAt: Date.now(),
+        sourceType: 'import', sourceUrl: '',
+        mainCategory: 'recipe', category: '食谱', subCategory: '季节食', leafCategory: _sfSeasonLeaf(item.term),
+        layer: 'family', visibility: 'private', shareScope: 'none', isPublic: false,
+        ownerId: user.id, ownerName: user.name || '我', createdBy: user.id, familyId: user.familyId || null,
+        stats: { ref: 0, replication: 0, download: 0 },
+        basedOn: { itemId: srcKey, title: item.title, fromFeatured: true }
+    };
+    try { if (typeof stampKnowledgePermissions === 'function') stampKnowledgePermissions(copy); } catch (e) {}
+    dietKnowledge.unshift(copy);
+    try { if (typeof saveDietKnowledge === 'function') saveDietKnowledge(); } catch (e) {}
+    try { if (typeof updateVisibilityCounts === 'function') updateVisibilityCounts(); } catch (e) {}
+    try { if (typeof renderDietKnowledge === 'function') renderDietKnowledge(); } catch (e) {}
+    showToast('⭐ 已收藏到家庭文库（食谱 · 季节食）');
+}
+function _sfCollectHallItem(i) { var it = _sfHallItems[i]; if (it) _sfCollect(it); }
+
+// ---------- 食养堂「节气食方」只读栏目 ----------
+function _sfRenderHallList() {
+    var box = document.getElementById('fhHallSfBox');
+    if (!box) return;
+    box.innerHTML = '<div style="font-size:12px;color:#9CA3AF;padding:6px 2px;">加载中…</div>';
+    fetch('/api/shifang/list?limit=60', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (out) {
+            var box2 = document.getElementById('fhHallSfBox');
+            if (!box2) return;
+            var items = (out && out.ok && Array.isArray(out.items)) ? out.items : [];
+            _sfHallItems = items;
+            if (!items.length) {
+                box2.innerHTML = '<div style="font-size:12px;color:#9CA3AF;padding:6px 2px;line-height:1.7;">超管精选后，这里会显示历期节气食方</div>';
+                return;
+            }
+            box2.innerHTML = items.map(function (it, i) {
+                return '<div style="display:flex;align-items:center;gap:8px;background:#FFFBF3;border:1px solid #FDE7C8;border-radius:12px;padding:9px 10px;margin-bottom:8px;">'
+                    + '<span style="flex:0 0 auto;font-size:11px;font-weight:700;color:#EA580C;background:#FEF3C7;padding:2px 6px;border-radius:4px;white-space:nowrap;">' + escapeHtml(_sfTermLabel(it)) + '</span>'
+                    + '<div onclick="_sfOpenHallItem(' + i + ')" style="flex:1;min-width:0;font-size:14px;font-weight:700;color:#374151;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;">' + escapeHtml(it.title) + (it.isFeatured ? ' <span style="font-size:10px;font-weight:600;color:#047857;">· 当前</span>' : '') + '</div>'
+                    + '<button type="button" title="收藏到家庭文库" onclick="_sfCollectHallItem(' + i + ')" style="flex:0 0 auto;border:1px solid #FED7AA;background:#fff;border-radius:999px;padding:3px 8px;font-size:12px;cursor:pointer;">⭐</button>'
+                    + '</div>';
+            }).join('');
+        })
+        .catch(function () {
+            var box3 = document.getElementById('fhHallSfBox');
+            if (box3) box3.innerHTML = '<div style="font-size:12px;color:#9CA3AF;padding:6px 2px;">加载失败，请稍后重试</div>';
+        });
+}
+
+// ---------- 超管【设为首页食方】 ----------
+function _sfOpenFeatureDialog() {
+    var id = (typeof currentKnowledgeDetailId !== 'undefined') ? currentKnowledgeDetailId : 0;
+    var item = (typeof dietKnowledge !== 'undefined' && dietKnowledge) ? dietKnowledge.find(function (k) { return String(k.id) === String(id); }) : null;
+    if (!item) { showToast('未找到该食方'); return; }
+    if (!_sfIsSuper()) { showToast('仅超级管理员可设置首页食方'); return; }
+    var curTerm = '';
+    try { var t = getSolarTermForDate(new Date()); curTerm = (t && t.name) || ''; } catch (e) {}
+    var opts = _SF_TERMS.map(function (t) {
+        return '<option value="' + escapeAttr(t) + '"' + (t === curTerm ? ' selected' : '') + '>' + t + '</option>';
+    }).join('');
+    var old = document.getElementById('sfFeatureOv');
+    if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.id = 'sfFeatureOv';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:100014;background:rgba(31,41,55,.55);display:flex;align-items:center;justify-content:center;padding:20px;';
+    ov.onclick = function (e) { if (e.target === ov) ov.remove(); };
+    ov.innerHTML = '<div style="background:#fff;border-radius:16px;width:320px;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,.2);overflow:hidden;">'
+        + '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #F3F4F6;">'
+        + '<div style="font-size:16px;font-weight:700;color:#374151;">⭐ 设为首页食方</div>'
+        + '<button type="button" onclick="document.getElementById(\'sfFeatureOv\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#9CA3AF;padding:0 4px;">✕</button></div>'
+        + '<div style="padding:14px 16px;">'
+        + '<div style="font-size:12px;color:#6B7280;margin-bottom:6px;">节气标签（跟随这条食方，不随当天节气变化）</div>'
+        + '<select id="sfFeatureTerm" style="width:100%;padding:9px 10px;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;background:#fff;margin-bottom:12px;">' + opts + '</select>'
+        + '<div style="font-size:12px;color:#6B7280;margin-bottom:6px;">食方名称（首页显示，可微调）</div>'
+        + '<input id="sfFeatureTitle" type="text" maxlength="40" value="' + escapeAttr(item.title || '') + '" style="width:100%;padding:9px 10px;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;box-sizing:border-box;margin-bottom:14px;" />'
+        + '<div style="display:flex;gap:8px;">'
+        + '<button type="button" onclick="document.getElementById(\'sfFeatureOv\').remove()" style="flex:1;padding:10px;border:1px solid #E5E7EB;background:#fff;border-radius:10px;font-size:14px;font-weight:600;color:#6B7280;cursor:pointer;">取消</button>'
+        + '<button type="button" onclick="_sfDoFeature()" style="flex:1;padding:10px;border:none;background:#F97316;border-radius:10px;font-size:14px;font-weight:700;color:#fff;cursor:pointer;">设为精选</button>'
+        + '</div></div></div>';
+    document.body.appendChild(ov);
+    window.__sfFeatureItem = item;
+}
+function _sfDoFeature() {
+    var item = window.__sfFeatureItem;
+    if (!item) return;
+    var sel = document.getElementById('sfFeatureTerm');
+    var inp = document.getElementById('sfFeatureTitle');
+    var term = sel ? String(sel.value || '').trim() : '';
+    var title = inp ? String(inp.value || '').trim() : '';
+    if (!term) { showToast('请选择节气'); return; }
+    if (!title) { showToast('食方名称不能为空'); return; }
+    var ings = [], steps = [];
+    var pushIng = function (x) {
+        if (!x) return;
+        if (typeof x === 'string') { ings.push(x); return; }
+        if (x.name) ings.push(x.name + (x.amount || x.quantity ? (' ' + (x.amount || x.quantity)) : ''));
+    };
+    var pushStep = function (x) {
+        if (!x) return;
+        var s = (typeof x === 'string') ? x : (x.text || x.step || '');
+        if (s) steps.push(s);
+    };
+    try {
+        var rr = item.rawRecipe ? (typeof item.rawRecipe === 'string' ? JSON.parse(item.rawRecipe) : item.rawRecipe) : null;
+        if (rr) {
+            (rr.ingredients || []).forEach(pushIng);
+            (rr.steps || []).forEach(pushStep);
+        }
+    } catch (e) {}
+    if (!ings.length && Array.isArray(item.ingredients)) item.ingredients.forEach(pushIng);
+    if (!steps.length && Array.isArray(item.steps)) item.steps.forEach(pushStep);
+    _sfPostFeature({
+        term: term,
+        title: title,
+        ingredients: ings.filter(Boolean),
+        steps: steps.filter(Boolean),
+        efficacy: '', suitable: '', contraindication: '',
+        content: String(item.content || ''),
+        source: String(item.source || '食方库'),
+        sourceItemId: String(item.id)
+    });
+}
+function _sfPostFeature(payload) {
+    var tok = (typeof _skAdminToken === 'function') ? _skAdminToken() : '';
+    if (!tok) {
+        window.__sfPendingFeature = payload;
+        showToast('请先输入超级管理员口令');
+        try { openSuperAdminLoginModal(); } catch (e) {}
+        return;
+    }
+    fetch('/api/shifang/feature', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Share-Admin-Token': tok },
+        body: JSON.stringify(payload)
+    }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j || {} }; });
+    }).then(function (res) {
+        if (res.ok && res.j && res.j.ok) {
+            var ov = document.getElementById('sfFeatureOv');
+            if (ov) ov.remove();
+            _sfFeatured = res.j.item || null;
+            showToast('✅ 已设为首页食方');
+            try { renderHomeDailyTipCard(true); } catch (e) {}
+            try { _sfRenderHallList(); } catch (e) {}
+        } else {
+            showToast((res.j && (res.j.error || res.j.detail)) || '设置失败，请稍后重试');
+        }
+    }).catch(function () { showToast('网络异常，设置未完成'); });
+}
+
+// ---------- 首页卡片入口：只拉精选食方（服务端一条），不再做 16:30 文章/寻味切换 ----------
 async function renderHomeDailyTipCard(force) {
     // V740c: ENABLE_FOOD_EDUCATION=false → 极简节气小贴士替代食养堂文章卡片（含日期+天气同排）
     if (!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_FOOD_EDUCATION)) {
@@ -40773,137 +41183,35 @@ async function renderHomeDailyTipCard(force) {
         var _dateOnlyRow = document.getElementById('homeSolarDateOnlyRow');
         var _dateStr = _formatTodayDate();
         if (_isLoggedIn) {
-            // 登录：显示天气行 + 隐藏只有日期的行
             if (_weatherRow) _weatherRow.style.display = 'flex';
             if (_dateOnlyRow) _dateOnlyRow.style.display = 'none';
         } else {
-            // 未登录：隐藏天气行 + 显示只有日期的行（auto fallback 城市对访客无意义）
             if (_weatherRow) _weatherRow.style.display = 'none';
             if (_dateOnlyRow) _dateOnlyRow.style.display = 'flex';
         }
-        
-        // 1. 填充日期（两个 span 都填，哪个显示用哪个）
         var dateEl = document.getElementById('homeSolarDateText');
         var dateEl2 = document.getElementById('homeSolarDateText2');
         if (dateEl) dateEl.textContent = _dateStr;
         if (dateEl2) dateEl2.textContent = _dateStr;
-        // 2. 填充节气饮食提示（纯提示，不含日期）
         var tipEl = document.getElementById('homeSolarTipContent');
         if (tipEl) tipEl.textContent = _getMinimalSolarTip();
-        // 3. 异步 fetch 天气（仅登录时才请求）
         if (_isLoggedIn) _fetchWeatherForSimpleCard();
-        return;  // 跳过所有复杂的食养堂接口请求
+        return;
     }
     var el = document.getElementById('homeDailyTipCard');
     if (!el) return;
-    var ck = (getFamilyId() || 'default') + '|' + _dtTodayKey() + '|' + _dtSubPlan();
-    if (!force && _dtLoadedKey === ck) return; // 已加载过当天内容，不重复请求
+    var ck = 'sf|' + _dtTodayKey();
+    if (!force && _dtLoadedKey === ck) return; // 当天已加载过，不重复请求
     _dtLoadedKey = ck;
-    _dtSwapCount = 0;
-    _dtServerTip = null;
-    // V402: 拉取今日双轨（饮食文章 + 新奇特食谱），分时段卡片各取其一
-    // V404: _fhTracksOk 标记接口是否可用——失败时回退本地内容，不显示"16:30 待上架"占位
-    _fhTracksOk = false;
+    _sfRenderHomeCard(_sfFeatured); // 先用缓存渲染，避免闪空
     try {
-        var respT = await fetch('/api/food-hall/published?date=' + encodeURIComponent(_dtTodayKey()), { cache: 'no-store' });
-        var outT = await respT.json();
-        if (outT && outT.ok) {
-            _fhTracksOk = true;
-            _fhTracks = {
-                date: outT.date || _dtTodayKey(),
-                diet_article: outT.diet_article || null,
-                recipe_article: outT.recipe_article || null,
-                ready: !!outT.published
-            };
+        var resp = await fetch('/api/shifang/featured', { cache: 'no-store' });
+        var out = await resp.json();
+        if (out && out.ok) {
+            _sfFeatured = out.item || null;
+            _sfRenderHomeCard(_sfFeatured);
         }
-    } catch (e) { _fhTracksOk = false; }
-    var subPlan = _dtSubPlan();
-    // V285: 订阅用户的 AI 专属生成改为「并行后台」——先立即渲染已有内容，
-    // AI 结果晚到再替换，避免首屏被 60s 级 AI 请求卡住只显示骨架屏。
-    var aiPromise = null;
-    if (subPlan) {
-        aiPromise = _fetchDailyTip(undefined, 45000).catch(function (e) {
-            console.warn('[订阅专享] 生成超时或失败，保留已渲染内容', e);
-            return null;
-        });
-    }
-    // V299: 首页「食养堂」卡片只展示「今日精选」——在食养分类下全部已发布文章里取 isTodayPick === true 的那篇，
-    // 没有精选时回落第一篇（allArticles[0]，按日期倒序）；不做任何底层数据改动
-    var fast = null;
-    var _isTodayPick = false;
-    try { fast = _fhTodayPickArticle(); } catch (e) {}
-    if (fast) _isTodayPick = true;
-    if (fast && (!_dtIsNational(fast) || !_dtTermFresh(fast))) { fast = null; _isTodayPick = false; }   // V296: 含城市/局部天气的旧内容不对外展示（V421: 过季节气内容同样不展示）
-    // V402: 双轨接口已拿到今日饮食精选时直接用，免重复请求
-    var _trackDiet = _fhTrackOf('diet_article');
-    if (!fast && _trackDiet && _trackDiet.title && _dtIsNational(_trackDiet) && _dtTermFresh(_trackDiet)) fast = _trackDiet;
-    if (!fast) {
-        // V145: 服务端 confirmed 文章优先（pending 不展示）
-        try {
-            var resp = await fetch('/api/food-hall/published?date=' + encodeURIComponent(_dtTodayKey()), { cache: 'no-store' });
-            var out = await resp.json();
-            if (out && out.published && out.article && out.article.title && _dtIsNational(out.article) && _dtTermFresh(out.article)) fast = out.article;
-        } catch (e) {}
-    }
-    if (fast) {
-        _dtServerTip = fast;
-        _dtRecordHistory(fast);
-        _dtRenderCard(fast);
-    } else {
-        // V145: 今日无 confirmed → 降级显示昨日文章（凌晨 0:00-6:00 待审期间）
-        try {
-            var yd = new Date(); yd.setDate(yd.getDate() - 1);
-            var ydKey = yd.getFullYear() + '-' + String(yd.getMonth() + 1).padStart(2, '0') + '-' + String(yd.getDate()).padStart(2, '0');
-            var resp2 = await fetch('/api/food-hall/published?date=' + encodeURIComponent(ydKey), { cache: 'no-store' });
-            var out2 = await resp2.json();
-            if (out2 && out2.published && out2.article && out2.article.title && _dtIsNational(out2.article) && _dtTermFresh(out2.article)) {
-                _dtServerTip = out2.article;
-                _dtRenderCard(_dtServerTip);
-            }
-        } catch (e) {}
-    }
-    if (!fast && _dtServerTip) fast = true; // 昨日文章已展示，避免下面重复渲染降级态
-    if (!fast) {
-        // V296: 今日/昨日都没有 confirmed 文章时，回落展示「最近一篇已发布文章」，
-        // 保证未登录游客也能看到食养堂内容（不再只显示"暂未更新"）。
-        var _latest = null;
-        try {
-            var resp3 = await fetch('/api/food-hall/published-list?days=120', { cache: 'no-store' });
-            var out3 = await resp3.json();
-            if (out3 && Array.isArray(out3.articles)) {
-                for (var li = 0; li < out3.articles.length; li++) {
-                    if (out3.articles[li] && out3.articles[li].title && _dtIsNational(out3.articles[li]) && _dtTermFresh(out3.articles[li])) { _latest = out3.articles[li]; break; }
-                }
-            }
-        } catch (e) {}
-        if (_latest && _latest.title) {
-            _dtServerTip = _latest;
-            _dtRecordHistory(_latest);
-            _dtRenderCard(_latest);
-        } else {
-            // V296: 已发布文章都不满足全国通用要求时，兜底用 AI 生成一条全国通用内容（限时 12s）
-            var _natTip = null;
-            try { _natTip = await _fetchDailyTip(undefined, 12000); } catch (e) {}
-            if (_natTip && _natTip.title && !_natTip.error && _dtIsNational(_natTip) && _dtTermFresh(_natTip)) {
-                _dtServerTip = _natTip;
-                _dtRecordHistory(_natTip);
-                _dtRenderCard(_natTip);
-            } else {
-                // V393: 即使远端无内容，也展示本地兜底内容（早文章 / 晚食谱），不再降级为空卡
-                _dtRenderCard(null);
-            }
-        }
-    }
-    // V285: 等待并应用 AI 专属结果（成功则替换当前卡片）
-    // V299: 有「今日精选」时，卡片固定展示精选文章，AI 专属结果不再覆盖
-    if (aiPromise && !_isTodayPick) {
-        var subTip = await aiPromise;
-        if (subTip && subTip.title && !subTip.error && _dtTermFresh(subTip)) {
-            _dtServerTip = subTip;
-            _dtRecordHistory(subTip);
-            _dtRenderCard(subTip);
-        }
-    }
+    } catch (e) { /* 网络异常时保留上一条 */ }
 }
 // V143: 超管复核 AI 预选篇（confirm 保留 / withdraw 撤回换篇）
 async function _fhReviewAuto(date, action) {
@@ -61625,7 +61933,7 @@ function showSharedPoolDetail(p) {
         </div>`;
     // 禁用详情页底部的 fav/edit/share/delete 等按钮（他人共享不可改）
     bodyEl.innerHTML = bodyHtml;
-    ['knowledgeDetailFavBtn', 'knowledgeDetailDeleteBtn', 'knowledgeDetailShareBtn', 'knowledgeDetailEditBtn', 'knowledgeDetailHideBtn'].forEach(function(id) {
+    ['knowledgeDetailFavBtn', 'knowledgeDetailDeleteBtn', 'knowledgeDetailShareBtn', 'knowledgeDetailEditBtn', 'knowledgeDetailHideBtn', 'knowledgeFeatureBtn'].forEach(function(id) {
         var el = document.getElementById(id); if (el) el.style.display = 'none';
     });
     // 显示遮罩
@@ -66322,6 +66630,13 @@ function showKnowledgeDetail(id) {
         } else {
             hideBtnEl.style.display = 'none';
         }
+    }
+    // V830kz: 【设为首页食方】仅超管可见，且只对「食方」主分类条目开放
+    const featureBtnEl = document.getElementById('knowledgeFeatureBtn');
+    if (featureBtnEl) {
+        let _canFeature = false;
+        try { _canFeature = (item.mainCategory === 'shiyang') && (typeof _sfIsSuper === 'function' && _sfIsSuper()); } catch (e) { _canFeature = false; }
+        featureBtnEl.style.display = _canFeature ? '' : 'none';
     }
 
     titleEl.textContent = item.title;
@@ -97128,6 +97443,7 @@ setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 80
     <!-- 底部按钮区 -->
     <div style="padding:10px 16px;border-top:1px solid #F3F4F6;flex-shrink:0;display:flex;gap:8px;justify-content:center;">
         <button id="knowledgePlanBtn" onclick="addToPlanFromKnowledge(typeof currentKnowledgeDetailId!=='undefined'?currentKnowledgeDetailId:0)" style="padding:8px 24px;background:#F97316;color:white;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;">🍳 加入今明三餐</button>
+        <button id="knowledgeFeatureBtn" onclick="_sfOpenFeatureDialog()" style="display:none;padding:8px 16px;background:#FFF7ED;color:#EA580C;border:1px solid #FDBA74;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">⭐ 设为首页食方</button>
         <button id="knowledgeEditBtn" style="display:none;padding:8px 24px;background:white;color:#F97316;border:1px solid #F97316;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;" onclick="editRestaurantFromDetail(currentKnowledgeDetailId)">✏️ 编辑</button>
     </div>
     <!-- TTS 朗读控制条（仅播放时显示） -->

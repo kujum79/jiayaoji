@@ -2618,6 +2618,201 @@ async def food_hall_published_list(days: int = 120) -> Dict[str, Any]:
     return {"ok": True, "articles": [_fh_row_to_article(r) for r in rows]}
 
 
+# ========== V830kz: 节气食方精选（首页一行 + 食养堂往期只读） ==========
+# 精选食方的完整内容存服务端，所有用户首页看到同一条；标签跟随条目自己的节气。
+_SF_SQL = """
+    CREATE TABLE IF NOT EXISTS featured_shifang (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        term           TEXT DEFAULT '',
+        title          TEXT DEFAULT '',
+        ingredients    TEXT DEFAULT '[]',
+        steps          TEXT DEFAULT '[]',
+        efficacy       TEXT DEFAULT '',
+        suitable       TEXT DEFAULT '',
+        contra         TEXT DEFAULT '',
+        content        TEXT DEFAULT '',
+        source         TEXT DEFAULT '',
+        source_item_id TEXT DEFAULT '',
+        is_featured    INTEGER DEFAULT 0,
+        is_cancelled   INTEGER DEFAULT 0,
+        featured_at    TEXT DEFAULT '',
+        created_at     TEXT DEFAULT '',
+        updated_at     TEXT DEFAULT ''
+    )
+"""
+
+
+class ShifangFeatureRequest(BaseModel):
+    term: str = Field(default="", max_length=20)
+    title: str = Field(default="", max_length=80)
+    ingredients: List[str] = Field(default_factory=list, max_length=40)
+    steps: List[str] = Field(default_factory=list, max_length=40)
+    efficacy: str = Field(default="", max_length=2000)
+    suitable: str = Field(default="", max_length=2000)
+    contraindication: str = Field(default="", max_length=2000)
+    content: str = Field(default="", max_length=20000)
+    source: str = Field(default="", max_length=60)
+    sourceItemId: str = Field(default="", max_length=80)
+
+
+def _sf_row_to_item(row) -> Dict[str, Any]:
+    def _arr(v: Any) -> List[str]:
+        try:
+            a = json.loads(v or "[]")
+            return [str(x) for x in a] if isinstance(a, list) else []
+        except Exception:
+            return []
+
+    return {
+        "id": row["id"],
+        "term": row["term"] or "",
+        "title": row["title"] or "",
+        "ingredients": _arr(row["ingredients"]),
+        "steps": _arr(row["steps"]),
+        "efficacy": row["efficacy"] or "",
+        "suitable": row["suitable"] or "",
+        "contraindication": row["contra"] or "",
+        "content": row["content"] or "",
+        "source": row["source"] or "",
+        "sourceItemId": row["source_item_id"] or "",
+        "isFeatured": bool(row["is_featured"]),
+        "featuredAt": row["featured_at"] or "",
+    }
+
+
+@app.get("/api/shifang/featured", include_in_schema=False)
+async def shifang_featured() -> Dict[str, Any]:
+    """首页「节气食方」当前精选；无新精选时回落到最近一条曾精选的（首页不清空）。"""
+    try:
+        with _fh_db() as conn:
+            conn.execute(_SF_SQL)
+            row = conn.execute(
+                "SELECT * FROM featured_shifang WHERE is_featured=1 "
+                "ORDER BY featured_at DESC, id DESC LIMIT 1"
+            ).fetchone()
+            if not row:
+                row = conn.execute(
+                    "SELECT * FROM featured_shifang WHERE featured_at<>'' AND is_cancelled=0 "
+                    "ORDER BY featured_at DESC, id DESC LIMIT 1"
+                ).fetchone()
+    except Exception as exc:
+        print(f"[shifang] 精选读取失败: {exc}")
+        return {"ok": False, "error": "精选读取失败"}
+    return {"ok": True, "item": _sf_row_to_item(row) if row else None}
+
+
+@app.get("/api/shifang/list", include_in_schema=False)
+async def shifang_list(limit: int = 60) -> Dict[str, Any]:
+    """食养堂「节气食方」往期（只读）：全部曾精选的食方，按精选时间倒序。"""
+    limit = max(1, min(int(limit or 60), 200))
+    try:
+        with _fh_db() as conn:
+            conn.execute(_SF_SQL)
+            rows = conn.execute(
+                "SELECT * FROM featured_shifang WHERE featured_at<>'' AND is_cancelled=0 "
+                "ORDER BY featured_at DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+    except Exception as exc:
+        print(f"[shifang] 往期读取失败: {exc}")
+        return {"ok": False, "error": "往期读取失败"}
+    return {"ok": True, "items": [_sf_row_to_item(r) for r in rows]}
+
+
+@app.post("/api/shifang/feature", include_in_schema=False)
+async def shifang_feature(
+    req: ShifangFeatureRequest,
+    x_share_admin_token: str = Header(default=""),
+) -> Dict[str, Any]:
+    """超管【设为首页食方】——同一时间只保留 1 条精选，旧精选自动转为往期。"""
+    _share_require_admin(x_share_admin_token)
+    title = _sanitize_medical((req.title or "").strip())[:80]
+    term = _sanitize_medical((req.term or "").strip())[:20]
+    if not title:
+        return {"ok": False, "error": "食方名称不能为空"}
+    if not term:
+        return {"ok": False, "error": "请选择节气"}
+
+    def _lines(vals: List[str], cap: int) -> List[str]:
+        out: List[str] = []
+        for v in (vals or [])[:40]:
+            s = _sanitize_medical(str(v or "").strip())[:cap]
+            if s:
+                out.append(s)
+        return out
+
+    ingredients = _lines(req.ingredients, 200)
+    steps = _lines(req.steps, 400)
+    efficacy = _sanitize_medical((req.efficacy or "").strip())[:2000]
+    suitable = _sanitize_medical((req.suitable or "").strip())[:2000]
+    contra = _sanitize_medical((req.contraindication or "").strip())[:2000]
+    content = _sanitize_medical((req.content or "").strip())[:20000]
+    source = _sanitize_medical((req.source or "").strip())[:60]
+    sid = (req.sourceItemId or "").strip()[:80]
+    now = _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        with _fh_db() as conn:
+            conn.execute(_SF_SQL)
+            conn.execute(
+                "UPDATE featured_shifang SET is_featured=0, updated_at=? WHERE is_featured=1", (now,)
+            )
+            old = None
+            if sid:
+                old = conn.execute(
+                    "SELECT id FROM featured_shifang WHERE source_item_id=? ORDER BY id DESC LIMIT 1",
+                    (sid,),
+                ).fetchone()
+            if old:
+                rid = old["id"]
+                conn.execute(
+                    "UPDATE featured_shifang SET term=?, title=?, ingredients=?, steps=?, efficacy=?, "
+                    "suitable=?, contra=?, content=?, source=?, is_featured=1, is_cancelled=0, "
+                    "featured_at=?, updated_at=? WHERE id=?",
+                    (
+                        term, title, json.dumps(ingredients, ensure_ascii=False),
+                        json.dumps(steps, ensure_ascii=False), efficacy, suitable, contra, content,
+                        source, now, now, rid,
+                    ),
+                )
+            else:
+                cur = conn.execute(
+                    "INSERT INTO featured_shifang (term, title, ingredients, steps, efficacy, suitable, "
+                    "contra, content, source, source_item_id, is_featured, is_cancelled, featured_at, "
+                    "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,1,0,?,?,?)",
+                    (
+                        term, title, json.dumps(ingredients, ensure_ascii=False),
+                        json.dumps(steps, ensure_ascii=False), efficacy, suitable, contra, content,
+                        source, sid, now, now, now,
+                    ),
+                )
+                rid = cur.lastrowid
+            conn.commit()
+            row = conn.execute("SELECT * FROM featured_shifang WHERE id=?", (rid,)).fetchone()
+    except Exception as exc:
+        print(f"[shifang] 设为精选失败: {exc}")
+        return {"ok": False, "error": "设为精选失败"}
+    return {"ok": True, "item": _sf_row_to_item(row) if row else None}
+
+
+@app.post("/api/shifang/unfeature", include_in_schema=False)
+async def shifang_unfeature(x_share_admin_token: str = Header(default="")) -> Dict[str, Any]:
+    """超管手动取消首页精选——首页回落到上一条曾精选的食方，不清空。"""
+    _share_require_admin(x_share_admin_token)
+    now = _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        with _fh_db() as conn:
+            conn.execute(_SF_SQL)
+            conn.execute(
+                "UPDATE featured_shifang SET is_featured=0, is_cancelled=1, updated_at=? WHERE is_featured=1",
+                (now,),
+            )
+            conn.commit()
+    except Exception as exc:
+        print(f"[shifang] 取消精选失败: {exc}")
+        return {"ok": False, "error": "取消精选失败"}
+    return {"ok": True}
+
+
 @app.post("/api/food-hall/scan-stale", include_in_schema=False)
 async def food_hall_scan_stale() -> Dict[str, Any]:
     """V426: 超管「一键扫描过期内容」——遍历全部已发布文章，标出仍停留在旧节气的篇目。"""
