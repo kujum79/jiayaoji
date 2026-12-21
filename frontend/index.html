@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V830kz-20261221-首页食养堂改节气食方'
+        var APP_VER = 'V831-20261221-节气食方AI候选与精选后台'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -10008,6 +10008,11 @@ function doSuperAdminLogin() {
                 var _sfPending = window.__sfPendingFeature;
                 window.__sfPendingFeature = null;
                 try { _sfPostFeature(_sfPending); } catch (e) {}
+            }
+            // V831: 输完口令后自动续做「AI 生成候选食方」
+            if (window.__sfPendingGen) {
+                window.__sfPendingGen = null;
+                try { _sfDoGenerate(); } catch (e) {}
             }
         } else {
             _fail(res.j && res.j.detail);
@@ -39899,7 +39904,7 @@ function _fhOpenHall() {
         // V650: 区块1 会员提示横幅（保留现有那条，非会员才显示）
         + (isMember ? '' : '<div style="font-size:12px;color:#B45309;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;margin-bottom:12px;line-height:1.6;">🎓 食养会员可解锁全部食养教育课程（图文阅读已免费开放）</div>')
         // V650: 区块2-5 默认折叠，区块6 默认展开；V830kz: 区块0「节气食方」默认展开（往期精选只读）
-        + _kbSecHtml('fhHallSecShifang', '🍵 节气食方', '<div id="fhHallSfBox"></div>', true)
+        + _kbSecHtml('fhHallSecShifang', '🍵 节气食方', '<div id="fhHallSfAdmin"></div><div id="fhHallSfBox"></div>', true)
         + _kbSecHtml('fhHallSecClass', '🎓 我家专属微课', myClassHtml, false)
         + _kbSecHtml('fhHallSecCourses', '📚 推荐食养课 · 全部', '<div id="fhHallEduBody"></div>', false)
         + _kbSecHtml('fhHallSecLesson', '📖 今日一课', '<div id="fhHallLessonBox"></div>'
@@ -41042,6 +41047,8 @@ function _sfCollectHallItem(i) { var it = _sfHallItems[i]; if (it) _sfCollect(it
 function _sfRenderHallList() {
     var box = document.getElementById('fhHallSfBox');
     if (!box) return;
+    var adm = document.getElementById('fhHallSfAdmin');
+    if (adm) adm.innerHTML = _sfIsSuper() ? _sfAdminBarHtml() : '';
     box.innerHTML = '<div style="font-size:12px;color:#9CA3AF;padding:6px 2px;">加载中…</div>';
     fetch('/api/shifang/list?limit=60', { cache: 'no-store' })
         .then(function (r) { return r.json(); })
@@ -41163,10 +41170,261 @@ function _sfPostFeature(payload) {
             showToast('✅ 已设为首页食方');
             try { renderHomeDailyTipCard(true); } catch (e) {}
             try { _sfRenderHallList(); } catch (e) {}
+            try { if (document.getElementById('sfAdminOv')) _sfLoadAdminList(); } catch (e) {}
         } else {
             showToast((res.j && (res.j.error || res.j.detail)) || '设置失败，请稍后重试');
         }
     }).catch(function () { showToast('网络异常，设置未完成'); });
+}
+
+// ---------- V831: 超管「AI 生成候选食方」+「精选管理」 ----------
+// AI 只进候选池（超管「食方」库），不自动上首页；超管挑选后点【设为精选】才生效。
+var _sfCandItems = [];   // 本次 AI 生成的候选食方
+var _sfAdminItems = [];  // 精选后台列表（往期精选）
+
+function _sfAdminBarHtml() {
+    return '<div style="display:flex;gap:8px;margin:2px 0 10px;">'
+        + '<button type="button" onclick="_sfOpenGenDialog()" style="flex:1;padding:8px 6px;border:1px solid #FDBA74;background:#FFF7ED;color:#EA580C;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">🤖 AI 生成候选</button>'
+        + '<button type="button" onclick="_sfOpenAdminPanel()" style="flex:1;padding:8px 6px;border:1px solid #E5E7EB;background:#fff;color:#374151;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">🛠 精选管理</button>'
+        + '</div>';
+}
+function _sfOvShell(id, title, bodyHtml) {
+    var old = document.getElementById(id);
+    if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.id = id;
+    ov.style.cssText = 'position:fixed;inset:0;z-index:100016;background:rgba(31,41,55,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+    ov.onclick = function (e) { if (e.target === ov) ov.remove(); };
+    ov.innerHTML = '<div style="background:#fff;border-radius:16px;width:380px;max-width:100%;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.2);overflow:hidden;">'
+        + '<div style="flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #F3F4F6;">'
+        + '<div style="font-size:16px;font-weight:700;color:#374151;">' + title + '</div>'
+        + '<button type="button" onclick="document.getElementById(\'' + id + '\').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#9CA3AF;padding:0 4px;">✕</button></div>'
+        + '<div style="flex:1;overflow-y:auto;padding:14px 16px;">' + bodyHtml + '</div></div>';
+    document.body.appendChild(ov);
+    return ov;
+}
+
+// —— AI 生成候选 ——
+function _sfOpenGenDialog() {
+    if (!_sfIsSuper()) { showToast('仅超级管理员可用'); return; }
+    var curTerm = '';
+    try { var t = getSolarTermForDate(new Date()); curTerm = (t && t.name) || ''; } catch (e) {}
+    var opts = _SF_TERMS.map(function (x) {
+        return '<option value="' + escapeAttr(x) + '"' + (x === curTerm ? ' selected' : '') + '>' + x + '</option>';
+    }).join('');
+    _sfCandItems = [];
+    _sfOvShell('sfGenOv', '🤖 AI 生成候选食方',
+        '<div style="font-size:12px;color:#6B7280;margin-bottom:6px;">节气</div>'
+        + '<select id="sfGenTerm" style="width:100%;padding:9px 10px;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;background:#fff;margin-bottom:12px;">' + opts + '</select>'
+        + '<div style="font-size:12px;color:#6B7280;margin-bottom:6px;">生成数量</div>'
+        + '<select id="sfGenCount" style="width:100%;padding:9px 10px;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;background:#fff;margin-bottom:12px;">'
+        + '<option value="1">1 道</option><option value="3" selected>3 道</option><option value="5">5 道</option></select>'
+        + '<div style="font-size:12px;color:#6B7280;margin-bottom:6px;">补充要求（可选）</div>'
+        + '<input id="sfGenHint" type="text" maxlength="60" placeholder="如：适合老人、只用常见食材" style="width:100%;padding:9px 10px;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;box-sizing:border-box;margin-bottom:12px;" />'
+        + '<div style="font-size:11px;color:#9CA3AF;line-height:1.6;margin-bottom:12px;">AI 只进候选池，不会自动上首页；生成后可存入「食方」库，再由超管挑选设为精选。</div>'
+        + '<button type="button" id="sfGenBtn" onclick="_sfDoGenerate()" style="width:100%;padding:10px;border:none;background:#F97316;border-radius:10px;font-size:14px;font-weight:700;color:#fff;cursor:pointer;">生成候选</button>'
+        + '<div id="sfGenResult" style="margin-top:12px;"></div>');
+}
+function _sfDoGenerate() {
+    if (!_sfIsSuper()) { showToast('仅超级管理员可用'); return; }
+    var sel = document.getElementById('sfGenTerm');
+    var cnt = document.getElementById('sfGenCount');
+    var hint = document.getElementById('sfGenHint');
+    var term = sel ? String(sel.value || '').trim() : '';
+    var count = cnt ? (parseInt(cnt.value, 10) || 3) : 3;
+    var h = hint ? String(hint.value || '').trim() : '';
+    if (!term) { showToast('请选择节气'); return; }
+    var tok = (typeof _skAdminToken === 'function') ? _skAdminToken() : '';
+    if (!tok) {
+        window.__sfPendingGen = true;
+        showToast('请先输入超级管理员口令');
+        try { openSuperAdminLoginModal(); } catch (e) {}
+        return;
+    }
+    var btn = document.getElementById('sfGenBtn');
+    var box = document.getElementById('sfGenResult');
+    if (btn) { btn.disabled = true; btn.textContent = '生成中…'; }
+    if (box) box.innerHTML = '<div style="font-size:12px;color:#9CA3AF;">AI 正在生成，请稍候…</div>';
+    fetch('/api/shifang/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Share-Admin-Token': tok },
+        body: JSON.stringify({ term: term, count: count, hint: h })
+    }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j || {} }; });
+    }).then(function (res) {
+        if (btn) { btn.disabled = false; btn.textContent = '生成候选'; }
+        var box2 = document.getElementById('sfGenResult');
+        if (!box2) return;
+        var items = (res.ok && res.j && res.j.ok && Array.isArray(res.j.items)) ? res.j.items : [];
+        if (!items.length) {
+            box2.innerHTML = '<div style="font-size:12px;color:#DC2626;">' + escapeHtml((res.j && (res.j.error || res.j.detail)) || '生成失败，请稍后重试') + '</div>';
+            return;
+        }
+        _sfCandItems = items;
+        _sfRenderGenResult();
+    }).catch(function () {
+        if (btn) { btn.disabled = false; btn.textContent = '生成候选'; }
+        var box3 = document.getElementById('sfGenResult');
+        if (box3) box3.innerHTML = '<div style="font-size:12px;color:#DC2626;">网络异常，生成未完成</div>';
+    });
+}
+function _sfRenderGenResult() {
+    var box = document.getElementById('sfGenResult');
+    if (!box) return;
+    if (!_sfCandItems.length) { box.innerHTML = ''; return; }
+    var html = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">'
+        + '<div style="font-size:13px;font-weight:700;color:#374151;">候选 ' + _sfCandItems.length + ' 道</div>'
+        + '<button type="button" onclick="_sfSaveCand(-1)" style="border:1px solid #FDBA74;background:#FFF7ED;color:#EA580C;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer;">全部存入食方库</button></div>';
+    _sfCandItems.forEach(function (c, i) {
+        html += '<div style="border:1px solid #F3E9DC;border-radius:12px;padding:10px 12px;margin-bottom:8px;">'
+            + '<div style="font-size:14px;font-weight:800;color:#1F2937;margin-bottom:4px;">' + escapeHtml(c.title) + '</div>'
+            + (c.efficacy ? '<div style="font-size:12px;color:#6B7280;line-height:1.6;margin-bottom:4px;">' + escapeHtml(c.efficacy) + '</div>' : '')
+            + '<div style="font-size:11px;color:#9CA3AF;">食材 ' + ((c.ingredients || []).length) + ' 项 · 做法 ' + ((c.steps || []).length) + ' 步</div>'
+            + '<div style="display:flex;gap:6px;margin-top:8px;">'
+            + '<button type="button" onclick="_sfSaveCand(' + i + ')" style="flex:1;padding:7px 4px;border:1px solid #E5E7EB;background:#fff;color:#374151;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">存入食方库</button>'
+            + '<button type="button" onclick="_sfFeatureCand(' + i + ')" style="flex:1;padding:7px 4px;border:1px solid #FDBA74;background:#FFF7ED;color:#EA580C;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">⭐ 存库并精选</button>'
+            + '</div></div>';
+    });
+    box.innerHTML = html;
+}
+// 候选 → 超管「食方」库条目（公共层；食方主分类仅超管可见）
+function _sfCandToKnowledge(c) {
+    var maxId = dietKnowledge.reduce(function (m, k) { return Math.max(m, Number(k.id) || 0); }, 100);
+    var item = {
+        id: maxId + 1,
+        type: 'shiyang',
+        title: c.title,
+        source: 'AI 生成候选 · ' + (c.term || ''),
+        content: _sfComposeContent(c),
+        image: '', images: [],
+        tags: ['节气食方'].concat(c.term ? [c.term] : []),
+        sceneTags: [],
+        createdAt: Date.now(),
+        sourceType: 'ai', sourceUrl: '',
+        mainCategory: 'shiyang', category: '食方', subCategory: '养生膳食', leafCategory: c.leaf || '',
+        layer: 'public', visibility: 'public', auditStatus: 'ok', shareScope: 'none', isPublic: false,
+        stats: { ref: 0, replication: 0, download: 0 }
+    };
+    try { if (typeof stampKnowledgePermissions === 'function') stampKnowledgePermissions(item); } catch (e) {}
+    return item;
+}
+function _sfSaveCand(i, silent) {
+    if (typeof dietKnowledge === 'undefined' || !dietKnowledge) { showToast('食方库不可用'); return null; }
+    var list = (i === -1) ? _sfCandItems : [_sfCandItems[i]];
+    var saved = 0, last = null;
+    list.forEach(function (c) {
+        if (!c || !c.title) return;
+        var dup = dietKnowledge.find(function (k) { return k && k.mainCategory === 'shiyang' && String(k.title || '') === String(c.title); });
+        if (dup) { last = dup; return; }
+        var item = _sfCandToKnowledge(c);
+        dietKnowledge.unshift(item);
+        last = item; saved++;
+    });
+    if (saved) {
+        try { if (typeof saveDietKnowledge === 'function') saveDietKnowledge(); } catch (e) {}
+        try { if (typeof updateVisibilityCounts === 'function') updateVisibilityCounts(); } catch (e) {}
+        try { if (typeof renderDietKnowledge === 'function') renderDietKnowledge(); } catch (e) {}
+    }
+    if (!silent) showToast(saved ? ('✅ 已存入食方库 ' + saved + ' 道') : '已在食方库中，无需重复存入');
+    return last;
+}
+function _sfFeatureCand(i) {
+    var c = _sfCandItems[i];
+    if (!c || !c.title) return;
+    var item = _sfSaveCand(i, true);
+    _sfPostFeature({
+        term: c.term || '',
+        title: c.title,
+        ingredients: c.ingredients || [],
+        steps: c.steps || [],
+        efficacy: c.efficacy || '',
+        suitable: c.suitable || '',
+        contraindication: c.contraindication || '',
+        content: '',
+        source: 'AI 生成候选',
+        sourceItemId: item ? String(item.id) : ''
+    });
+}
+
+// —— 精选管理（往期精选列表 + 设为精选 / 取消精选） ——
+function _sfOpenAdminPanel() {
+    if (!_sfIsSuper()) { showToast('仅超级管理员可用'); return; }
+    _sfAdminItems = [];
+    _sfOvShell('sfAdminOv', '🛠 精选管理',
+        '<div style="font-size:11px;color:#9CA3AF;line-height:1.6;margin-bottom:10px;">同一时间只保留 1 条首页精选；取消精选后首页回落到上一条曾精选的食方，不会清空。</div>'
+        + '<div id="sfAdminList"><div style="font-size:12px;color:#9CA3AF;">加载中…</div></div>');
+    _sfLoadAdminList();
+}
+function _sfLoadAdminList() {
+    var box = document.getElementById('sfAdminList');
+    if (!box) return;
+    fetch('/api/shifang/list?limit=100', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (out) {
+            var box2 = document.getElementById('sfAdminList');
+            if (!box2) return;
+            var items = (out && out.ok && Array.isArray(out.items)) ? out.items : [];
+            _sfAdminItems = items;
+            if (!items.length) {
+                box2.innerHTML = '<div style="font-size:12px;color:#9CA3AF;">还没有精选记录</div>';
+                return;
+            }
+            box2.innerHTML = items.map(function (it, i) {
+                var cur = !!it.isFeatured;
+                return '<div style="border:1px solid ' + (cur ? '#A7F3D0' : '#F3E9DC') + ';background:' + (cur ? '#ECFDF5' : '#fff') + ';border-radius:12px;padding:9px 10px;margin-bottom:8px;">'
+                    + '<div style="display:flex;align-items:center;gap:6px;">'
+                    + '<span style="flex:0 0 auto;font-size:11px;font-weight:700;color:#EA580C;background:#FEF3C7;padding:2px 6px;border-radius:4px;white-space:nowrap;">' + escapeHtml(_sfTermLabel(it)) + '</span>'
+                    + '<div style="flex:1;min-width:0;font-size:14px;font-weight:700;color:#374151;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(it.title) + '</div></div>'
+                    + '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">'
+                    + '<span style="font-size:11px;color:#9CA3AF;">' + escapeHtml(String(it.featuredAt || '').slice(0, 16)) + (cur ? ' · 当前精选' : '') + '</span>'
+                    + (cur
+                        ? '<button type="button" onclick="_sfAdminUnfeature()" style="border:1px solid #FCA5A5;background:#fff;color:#DC2626;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer;">取消精选</button>'
+                        : '<button type="button" onclick="_sfAdminRefeature(' + i + ')" style="border:1px solid #FDBA74;background:#FFF7ED;color:#EA580C;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer;">设为精选</button>')
+                    + '</div></div>';
+            }).join('');
+        })
+        .catch(function () {
+            var box3 = document.getElementById('sfAdminList');
+            if (box3) box3.innerHTML = '<div style="font-size:12px;color:#9CA3AF;">加载失败，请稍后重试</div>';
+        });
+}
+function _sfAdminRefeature(i) {
+    var it = _sfAdminItems[i];
+    if (!it || !it.title) return;
+    _sfPostFeature({
+        id: it.id,
+        term: it.term || '',
+        title: it.title,
+        ingredients: it.ingredients || [],
+        steps: it.steps || [],
+        efficacy: it.efficacy || '',
+        suitable: it.suitable || '',
+        contraindication: it.contraindication || '',
+        content: it.content || '',
+        source: it.source || '',
+        sourceItemId: it.sourceItemId || ''
+    });
+}
+function _sfAdminUnfeature() {
+    var tok = (typeof _skAdminToken === 'function') ? _skAdminToken() : '';
+    if (!tok) {
+        showToast('请先输入超级管理员口令');
+        try { openSuperAdminLoginModal(); } catch (e) {}
+        return;
+    }
+    fetch('/api/shifang/unfeature', { method: 'POST', headers: { 'X-Share-Admin-Token': tok } })
+        .then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j || {} }; });
+        }).then(function (res) {
+            if (res.ok && res.j && res.j.ok) {
+                showToast('已取消首页精选');
+                try { renderHomeDailyTipCard(true); } catch (e) {}
+                try { _sfRenderHallList(); } catch (e) {}
+                try { _sfLoadAdminList(); } catch (e) {}
+            } else {
+                showToast((res.j && (res.j.error || res.j.detail)) || '取消失败，请稍后重试');
+            }
+        }).catch(function () { showToast('网络异常，取消未完成'); });
 }
 
 // ---------- 首页卡片入口：只拉精选食方（服务端一条），不再做 16:30 文章/寻味切换 ----------

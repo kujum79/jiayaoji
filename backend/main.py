@@ -2643,6 +2643,7 @@ _SF_SQL = """
 
 
 class ShifangFeatureRequest(BaseModel):
+    id: Optional[int] = None  # V831: 精选后台「设为精选」——按已有记录 id 复用该行
     term: str = Field(default="", max_length=20)
     title: str = Field(default="", max_length=80)
     ingredients: List[str] = Field(default_factory=list, max_length=40)
@@ -2757,7 +2758,11 @@ async def shifang_feature(
                 "UPDATE featured_shifang SET is_featured=0, updated_at=? WHERE is_featured=1", (now,)
             )
             old = None
-            if sid:
+            if req.id:
+                old = conn.execute(
+                    "SELECT id FROM featured_shifang WHERE id=?", (int(req.id),)
+                ).fetchone()
+            if not old and sid:
                 old = conn.execute(
                     "SELECT id FROM featured_shifang WHERE source_item_id=? ORDER BY id DESC LIMIT 1",
                     (sid,),
@@ -2811,6 +2816,96 @@ async def shifang_unfeature(x_share_admin_token: str = Header(default="")) -> Di
         print(f"[shifang] 取消精选失败: {exc}")
         return {"ok": False, "error": "取消精选失败"}
     return {"ok": True}
+
+
+# ========== V831: AI 生成节气食方候选（只进候选池，不自动上首页） ==========
+# 超管在食养堂点「AI 生成候选」→ 这里按节气生成若干食方候选 → 前端存入超管「食方」库，
+# 由超管挑选后再走 /api/shifang/feature 设为精选。AI 永远不会自动上首页。
+_SF_LEAVES = ["补气", "养血", "滋阴", "温阳", "健脾", "润肺", "安神", "祛湿"]  # 食方 › 养生膳食 的细分类
+
+_SF_GEN_SYSTEM = (
+    "你是家肴记的节气食方研发顾问，擅长用家常食材设计顺应节气的家庭食方。只输出 JSON，不要任何解释或代码块。\n"
+    "红线：不得出现疾病名称；不得出现治疗、治愈、疗效、根治、处方、临床、诊断、疗法、疗程、药用、医用等医疗表述；"
+    "不得夸大或绝对化用语；不得推荐药物或暗示可以替代药物。"
+)
+
+
+class ShifangGenerateRequest(BaseModel):
+    term: str = Field(default="", max_length=20)
+    count: int = Field(default=3, ge=1, le=5)
+    hint: str = Field(default="", max_length=60)
+
+
+@app.post("/api/shifang/generate", include_in_schema=False, dependencies=[Depends(check_ai_quota)])
+async def shifang_generate(
+    req: ShifangGenerateRequest,
+    x_share_admin_token: str = Header(default=""),
+) -> Dict[str, Any]:
+    """超管【AI 生成候选食方】——按节气生成候选，仅返回给超管挑选，不写入精选位。"""
+    _share_require_admin(x_share_admin_token)
+    term = (req.term or "").strip()
+    if term not in _FH_SOLAR_TERMS:
+        return {"ok": False, "error": "请选择节气"}
+    count = max(1, min(int(req.count or 3), 5))
+    hint = _sanitize_medical((req.hint or "").strip())[:60]
+
+    user_prompt = (
+        f"节气：{term}。请生成 {count} 道适合{term}时节的家庭食方候选，每道都要：\n"
+        "1. title：食方名称，4-10 个汉字，家常好记（如「补肾养藏汤」）；\n"
+        "2. ingredients：食材用量数组，6-12 条，每条写「食材名 + 用量」（如「羊肉 300克」），"
+        "只用菜市场常见食材与药食同源食材；\n"
+        "3. steps：做法数组，4-6 步，每步一句话；\n"
+        "4. efficacy：一句话说明这道食方的饮食调养方向（40 字内，温和表述，不得提疾病名）；\n"
+        "5. suitable：适宜人群（40 字内）；\n"
+        "6. contraindication：不宜人群或注意事项（40 字内，没有则写「一般人群均可，特殊体质请咨询专业人士」）；\n"
+        "7. leaf：从 补气/养血/滋阴/温阳/健脾/润肺/安神/祛湿 中选一个最贴切的。\n"
+        + (f"补充要求：{hint}\n" if hint else "")
+        + '返回严格 JSON：{"items":[{"title":"","ingredients":[],"steps":[],"efficacy":"","suitable":"","contraindication":"","leaf":""}]}'
+    )
+    content = await call_qwen(
+        [
+            {"role": "system", "content": _SF_GEN_SYSTEM},
+            {"role": "user", "content": user_prompt},
+        ],
+        json_mode=True,
+        max_tokens=4096,
+        task_type="shifang_gen",
+        timeout=120.0,
+    )
+    parsed = extract_json_object(content)
+    raw_list = parsed.get("items") if isinstance(parsed, dict) else None
+    if not isinstance(raw_list, list) or not raw_list:
+        raise HTTPException(status_code=502, detail="AI 返回数据格式异常，缺少 items 字段")
+
+    def _lines(vals: Any, cap: int, n: int) -> List[str]:
+        out: List[str] = []
+        for v in (vals if isinstance(vals, list) else [])[:n]:
+            s = _sanitize_medical(str(v or "").strip())[:cap]
+            if s:
+                out.append(s)
+        return out
+
+    items: List[Dict[str, Any]] = []
+    for it in raw_list[:count]:
+        if not isinstance(it, dict):
+            continue
+        title = _sanitize_medical(str(it.get("title") or "").strip())[:40]
+        if not title:
+            continue
+        leaf = _sanitize_medical(str(it.get("leaf") or "").strip())[:10]
+        items.append({
+            "term": term,
+            "title": title,
+            "ingredients": _lines(it.get("ingredients"), 120, 20),
+            "steps": _lines(it.get("steps"), 300, 12),
+            "efficacy": _sanitize_medical(str(it.get("efficacy") or "").strip())[:200],
+            "suitable": _sanitize_medical(str(it.get("suitable") or "").strip())[:200],
+            "contraindication": _sanitize_medical(str(it.get("contraindication") or "").strip())[:200],
+            "leaf": leaf if leaf in _SF_LEAVES else "",
+        })
+    if not items:
+        raise HTTPException(status_code=502, detail="AI 未生成可用食方，请重试")
+    return {"ok": True, "term": term, "items": items}
 
 
 @app.post("/api/food-hall/scan-stale", include_in_schema=False)
