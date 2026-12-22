@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V833-20261222-食方详情渲染与返回修复'
+        var APP_VER = 'V834-20261222-精选提交参数修复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -41122,12 +41122,20 @@ function _sfDoFeature() {
     var pushIng = function (x) {
         if (!x) return;
         if (typeof x === 'string') { ings.push(x); return; }
-        if (x.name) ings.push(x.name + (x.amount || x.quantity ? (' ' + (x.amount || x.quantity)) : ''));
+        if (x.name) {
+            var _amt = x.amount || x.quantity || '';
+            ings.push(String(x.name) + (_amt ? (' ' + String(_amt)) : '') + (x.note ? ('（' + String(x.note) + '）') : ''));
+        }
     };
     var pushStep = function (x) {
         if (!x) return;
-        var s = (typeof x === 'string') ? x : (x.text || x.step || '');
-        if (s) steps.push(s);
+        if (typeof x === 'string') { steps.push(x); return; }
+        // V834: 集食录 rawRecipe.steps 形如 {step:1, action:'…', detail:'…'}——原实现只取 x.text||x.step，
+        //       会把数字序号当步骤文本提交，后端 List[str] 校验 422（前端提示变成 [object Object]）
+        var _act = x.action || x.text || (typeof x.step === 'string' ? x.step : '');
+        if (!_act) return;
+        var _no = (x.step !== undefined && x.step !== null && x.step !== '') ? ('Step' + String(x.step) + '：') : '';
+        steps.push(String(_no + _act + (x.detail ? ('（' + String(x.detail) + '）') : '')));
     };
     try {
         var rr = item.rawRecipe ? (typeof item.rawRecipe === 'string' ? JSON.parse(item.rawRecipe) : item.rawRecipe) : null;
@@ -41141,8 +41149,8 @@ function _sfDoFeature() {
     _sfPostFeature({
         term: term,
         title: title,
-        ingredients: ings.filter(Boolean),
-        steps: steps.filter(Boolean),
+        ingredients: ings.map(function (s) { return String(s); }).filter(Boolean),
+        steps: steps.map(function (s) { return String(s); }).filter(Boolean),
         efficacy: '', suitable: '', contraindication: '',
         content: String(item.content || ''),
         source: String(item.source || '食方库'),
@@ -41173,7 +41181,11 @@ function _sfPostFeature(payload) {
             try { _sfRenderHallList(); } catch (e) {}
             try { if (document.getElementById('sfAdminOv')) _sfLoadAdminList(); } catch (e) {}
         } else {
-            showToast((res.j && (res.j.error || res.j.detail)) || '设置失败，请稍后重试');
+            // V834: 后端 422 时 detail 是错误对象数组，直接 showToast 会变成「[object Object],[object Object]」
+            var _sfErr = (res.j && (res.j.error || res.j.detail)) || '';
+            if (Array.isArray(_sfErr)) _sfErr = (_sfErr[0] && (_sfErr[0].msg || _sfErr[0].message)) || '参数校验未通过，请重试';
+            else if (_sfErr && typeof _sfErr === 'object') _sfErr = _sfErr.msg || '参数校验未通过，请重试';
+            showToast(_sfErr || '设置失败，请稍后重试');
         }
     }).catch(function () { showToast('网络异常，设置未完成'); });
 }
