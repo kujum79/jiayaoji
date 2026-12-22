@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V831-20261221-节气食方AI候选与精选后台'
+        var APP_VER = 'V832-20261222-集食录主分类与食方季节食'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -41290,6 +41290,9 @@ function _sfRenderGenResult() {
 // 候选 → 超管「食方」库条目（公共层；食方主分类仅超管可见）
 function _sfCandToKnowledge(c) {
     var maxId = dietKnowledge.reduce(function (m, k) { return Math.max(m, Number(k.id) || 0); }, 100);
+    // V832: AI 候选统一落到 食方 › 季节食（与超管在集食录保存的位置一致），细分类按节气推断
+    var _leaf = '';
+    try { _leaf = _sfSeasonLeaf(c.term || ''); } catch (e) {}
     var item = {
         id: maxId + 1,
         type: 'shiyang',
@@ -41301,7 +41304,7 @@ function _sfCandToKnowledge(c) {
         sceneTags: [],
         createdAt: Date.now(),
         sourceType: 'ai', sourceUrl: '',
-        mainCategory: 'shiyang', category: '食方', subCategory: '养生膳食', leafCategory: c.leaf || '',
+        mainCategory: 'shiyang', category: 'shiyang/季节食' + (_leaf ? '/' + _leaf : ''), subCategory: '季节食', leafCategory: _leaf,
         layer: 'public', visibility: 'public', auditStatus: 'ok', shareScope: 'none', isPublic: false,
         stats: { ref: 0, replication: 0, download: 0 }
     };
@@ -60459,6 +60462,11 @@ var DEFAULT_CATEGORY_TREE = [
         { id: '食育', name: '食育', type: 'knowledge', order: 11, icon: '📚', children: [
             { id: '儿童食育', name: '儿童食育', order: 1 }, { id: '家庭餐桌礼仪', name: '家庭餐桌礼仪', order: 2 },
             { id: '节气食育', name: '节气食育', order: 3 }
+        ] },
+        // V832: 食方新增「季节食」（超管把节气食方存这里；细分类与食谱›季节食一致）
+        { id: '季节食', name: '季节食', type: 'knowledge', order: 12, icon: '🍂', children: [
+            { id: '春养阳', name: '春养阳', order: 1 }, { id: '夏养心', name: '夏养心', order: 2 },
+            { id: '秋润肺', name: '秋润肺', order: 3 }, { id: '冬进补', name: '冬进补', order: 4 }
         ] }
     ] },
     { id: 'cooking', name: '烹饪', icon: '🍳', order: 4, children: [
@@ -98869,19 +98877,60 @@ var _JR_RECIPE_SUBCATS = {
 };
 // V830q: 鱼虾菜是家宴新细分类（种子数据已有tags:鱼虾菜，补上结构）
 
+// V832: 分类树按主分类取（recipe=食谱固定 9 类；shiyang=食方，读 DEFAULT 分类树，含新增「季节食」）
+function _jrCatTree(main) {
+    if (main === 'shiyang') {
+        var subs = [], leaves = {};
+        try {
+            var m = (DEFAULT_CATEGORY_TREE || []).find(function(t) { return t.id === 'shiyang'; });
+            (m && m.children || []).forEach(function(s) {
+                var nm = s.name || s.id;
+                subs.push(nm);
+                leaves[nm] = (s.children || []).map(function(l) { return l.name || l.id; });
+            });
+        } catch (e) {}
+        if (!subs.length) { subs = ['季节食']; leaves = { '季节食': ['春养阳', '夏养心', '秋润肺', '冬进补'] }; }
+        return { subs: subs, leaves: leaves };
+    }
+    return { subs: Object.keys(_JR_RECIPE_SUBCATS), leaves: _JR_RECIPE_SUBCATS };
+}
+// V832: 食方 › 季节食 的细分类按节气推断（与 _sfSeasonLeaf 一致）
+function _jrShiyangLeaf(sub, term) {
+    if (sub !== '季节食') return '';
+    try { return _sfSeasonLeaf(term || ''); } catch (e) { return '冬进补'; }
+}
+function _jrMainBtn(id, label, cur) {
+    var on = (id === cur);
+    return '<button type="button" onclick="_jrOnMainCatChange(\'' + id + '\')" style="padding:5px 12px;border:none;background:' + (on ? '#F97316' : '#fff') + ';color:' + (on ? '#fff' : '#9A3412') + ';font-size:12px;font-weight:700;cursor:pointer;">' + label + '</button>';
+}
+
 function _jrRecipeCatOptions() {
-    var subCats = Object.keys(_JR_RECIPE_SUBCATS);
     var _r = _jrState.recipe || {};
-    // V830h: 子分类先归一化（AI 返回非法值时兜底），细分类非法/为空时按菜名关键词推断
-    var curSub = window._jrNormalizeSub(_r.sub_category);
-    var sub2List = _JR_RECIPE_SUBCATS[curSub] || [];
+    // V830n: 超管入公共文库，普通用户入家庭文库
+    var _jrIsAdmin = false;
+    try { _jrIsAdmin = (typeof isSuperAdmin === 'function') && isSuperAdmin(); } catch(e) {}
+    // V832: 主分类（仅超管可选 食谱/食方；普通用户固定食谱）
+    var main = (_jrIsAdmin && String(_r.main_category || '') === 'shiyang') ? 'shiyang' : 'recipe';
+    var tree = _jrCatTree(main);
+    var subCats = tree.subs;
+    var curSub = String(_r.sub_category || '').trim();
     var curSub2 = String(_r.sub2_category || '').trim();
+    if (main === 'shiyang') {
+        if (subCats.indexOf(curSub) < 0) curSub = subCats.indexOf('季节食') >= 0 ? '季节食' : (subCats[0] || '');
+    } else {
+        // V830h: 子分类先归一化（AI 返回非法值时兜底）
+        curSub = window._jrNormalizeSub(curSub);
+    }
+    var sub2List = tree.leaves[curSub] || [];
     if (curSub2 && sub2List.indexOf(curSub2) < 0) curSub2 = '';
     if (!curSub2) {
-        var _inf = window._jrInferLeaf(curSub, _r.dish_name, _r.style_tag || '');
+        var _inf = (main === 'shiyang')
+            ? _jrShiyangLeaf(curSub, _r.solar_term || '')
+            : window._jrInferLeaf(curSub, _r.dish_name, _r.style_tag || '');
         if (_inf) curSub2 = _inf;
     }
     // V830h: 回写 state —— 否则改食材用量触发 _jrRender() 整体重渲染会把下拉选择重置回 AI 原值
+    _r.main_category = main;
     _r.sub_category = curSub;
     _r.sub2_category = curSub2;
     // 子分类 options
@@ -98893,14 +98942,20 @@ function _jrRecipeCatOptions() {
         + sub2List.map(function(s) {
             return '<option value="' + s + '"' + (s === curSub2 ? ' selected' : '') + '>' + s + '</option>';
         }).join('');
-    // V830n: 超管入公共文库，普通用户入家庭文库
-    var _jrIsAdmin = false;
-    try { _jrIsAdmin = (typeof isSuperAdmin === 'function') && isSuperAdmin(); } catch(e) {}
-    var libLabel = _jrIsAdmin ? '🌍 公共文库食谱分类' : '👨‍👩‍👧 家庭文库食谱分类';
+    var libLabel = _jrIsAdmin
+        ? (main === 'shiyang' ? '🌍 公共文库食方分类' : '🌍 公共文库食谱分类')
+        : '👨‍👩‍👧 家庭文库食谱分类';
+    // V832: 主分类分段按钮（仅超管；放在标题行右侧，窄屏自动换行）
+    var mainBtns = '';
+    if (_jrIsAdmin) {
+        mainBtns = '<div style="display:inline-flex;border:1px solid #FDBA74;border-radius:8px;overflow:hidden;flex-shrink:0;margin-left:auto;">'
+                 + _jrMainBtn('recipe', '食谱', main) + _jrMainBtn('shiyang', '食方', main) + '</div>';
+    }
     return '<div style="margin-bottom:14px;padding:10px;background:#F9FAFB;border-radius:10px;">'
-         + '  <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">'
+         + '  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;">'
          + '    <span style="font-size:12px;font-weight:700;color:#374151;white-space:nowrap;">保存到' + libLabel + '</span>'
          + '    <span style="font-size:10px;color:#9CA3AF;white-space:nowrap;">（AI已自动选好，可修改）</span>'
+         + mainBtns
          + '  </div>'
          + '  <div style="display:flex;gap:6px;">'
          + '    <div style="flex:1;display:flex;align-items:center;gap:4px;">'
@@ -98915,17 +98970,42 @@ function _jrRecipeCatOptions() {
          + '    </div>'
          + '  </div></div>';
 }
+// V832: 切换主分类（食谱 ↔ 食方）——子分类/细分类整体重算，再整体重渲染
+function _jrOnMainCatChange(main) {
+    var _r = _jrState.recipe || {};
+    var m = (main === 'shiyang') ? 'shiyang' : 'recipe';
+    if (_r.main_category === m) return;
+    _r.main_category = m;
+    if (m === 'shiyang') {
+        var subs = _jrCatTree('shiyang').subs;
+        _r.sub_category = subs.indexOf('季节食') >= 0 ? '季节食' : (subs[0] || '');
+        _r.sub2_category = _jrShiyangLeaf(_r.sub_category, _r.solar_term || '');
+    } else {
+        _r.sub_category = window._jrNormalizeSub(_r.sub_category);
+        _r.sub2_category = window._jrInferLeaf(_r.sub_category, _r.dish_name, _r.style_tag || '') || '';
+    }
+    _jrRender();
+}
 
 function _jrOnSubCatChange(newSub) {
     var sel2 = document.getElementById('jrSub2Cat');
-    var sub = window._jrNormalizeSub(newSub);
     var _r = _jrState.recipe || {};
-    // V830h: 换子分类后细分类必须重选；先按菜名推断一个预选值，避免默认落回「（不选）」
-    var _inf = window._jrInferLeaf(sub, _r.dish_name, _r.style_tag || '');
+    var main = (_r.main_category === 'shiyang') ? 'shiyang' : 'recipe';
+    var tree = _jrCatTree(main);
+    var sub = String(newSub || '').trim();
+    if (tree.subs.indexOf(sub) < 0) {
+        sub = (main === 'shiyang')
+            ? (tree.subs.indexOf('季节食') >= 0 ? '季节食' : (tree.subs[0] || ''))
+            : window._jrNormalizeSub(sub);
+    }
+    // V830h: 换子分类后细分类必须重选；先按菜名/节气推断一个预选值，避免默认落回「（不选）」
+    var _inf = (main === 'shiyang')
+        ? _jrShiyangLeaf(sub, _r.solar_term || '')
+        : (window._jrInferLeaf(sub, _r.dish_name, _r.style_tag || '') || '');
     _r.sub_category = sub;
     _r.sub2_category = _inf;
     if (!sel2) return;
-    var list = _JR_RECIPE_SUBCATS[sub] || [];
+    var list = tree.leaves[sub] || [];
     var opts = '<option value="">（不选）</option>'
         + list.map(function(s) { return '<option value="' + s + '"' + (s === _inf ? ' selected' : '') + '>' + s + '</option>'; }).join('');
     sel2.innerHTML = opts;
@@ -98939,6 +99019,11 @@ function _jrSave() {
     try {
     if (!_jrState.recipe) return;
     var r = _jrState.recipe;
+    // V832: 主分类（仅超管可选「食方」；普通用户固定「食谱」）
+    var _mainId = 'recipe';
+    try {
+        if ((typeof isSuperAdmin === 'function') && isSuperAdmin() && String(r.main_category || '') === 'shiyang') _mainId = 'shiyang';
+    } catch(e) {}
     // 读取用户（或 AI）选择的分类 —— V829c: sub2Cat 为空时保留 AI 的值
     var subSel = document.getElementById('jrSubCat');
     var sub2Sel = document.getElementById('jrSub2Cat');
@@ -98948,31 +99033,41 @@ function _jrSave() {
     if (!sub2Cat) sub2Cat = (r.sub2_category || '').trim();
     // 子分类也兜底：空则用 AI 的 sub_category
     if (!subCat) subCat = (r.sub_category || '家宴').trim();
-    // V830h: 子分类归一化（AI 返回「家常菜」等非法值时兜底到合法分类）
-    subCat = window._jrNormalizeSub(subCat);
-    // V829c: sub2Category 必须合法才能入库，否则置空（文库按细分类分组时才正确展示）
-    var _JR_SUBCATS = {
-        '家宴': ['凉菜','快手炒','硬菜','鱼虾菜','蒸菜','火锅','宴客汤','甜品'],
-        '主面食': ['主食','包子','饺子','面条','饼','馒头'],
-        '中式菜': ['楚菜','湘菜','川菜','云贵菜','粤菜','闽菜','江浙菜','徽菜','鲁菜','京菜','东北菜'],
-        '小吃': ['华东','华南','华中','华北','西南','西北','东北'],
-        '一人食': ['中盖饭','减脂食','素食','日便当','三明治','卷饼'],
-        '西点': ['面包','蛋糕','饼干','中式糕','沙拉'],
-        '汤羹粥': ['炖汤','煲粥','羹汤','甜汤','清汤'],
-        '海外风': ['西餐','日料','韩餐','东南亚','意式','美式','墨西哥'],
-        '季节食': ['春养阳','夏养心','秋润肺','冬进补']
-    };
-    var validSub2s = _JR_SUBCATS[subCat] || [];
-    if (sub2Cat && validSub2s.indexOf(sub2Cat) < 0) {
-        sub2Cat = ''; // 非法细分类 → 清空
-    }
-    // V830h: 细分类为空 → 按「菜名 + 风格标签」推断；仍为空则必须让用户手动选，
-    //         否则条目会掉进「家宴」这类子分类直属层（细分类节点全部显示 0）
-    if (!sub2Cat) {
-        sub2Cat = window._jrInferLeaf(subCat, r.dish_name, r.style_tag || '') || '';
+    // V832: 按主分类校验/兜底（食谱沿用原逻辑；食方走 DEFAULT 分类树）
+    var validSub2s = [];
+    if (_mainId === 'shiyang') {
+        var _sfTree = _jrCatTree('shiyang');
+        if (_sfTree.subs.indexOf(subCat) < 0) subCat = _sfTree.subs.indexOf('季节食') >= 0 ? '季节食' : (_sfTree.subs[0] || '');
+        validSub2s = _sfTree.leaves[subCat] || [];
+        if (sub2Cat && validSub2s.indexOf(sub2Cat) < 0) sub2Cat = '';
+        if (!sub2Cat) sub2Cat = _jrShiyangLeaf(subCat, r.solar_term || '');
+    } else {
+        // V830h: 子分类归一化（AI 返回「家常菜」等非法值时兜底到合法分类）
+        subCat = window._jrNormalizeSub(subCat);
+        // V829c: sub2Category 必须合法才能入库，否则置空（文库按细分类分组时才正确展示）
+        var _JR_SUBCATS = {
+            '家宴': ['凉菜','快手炒','硬菜','鱼虾菜','蒸菜','火锅','宴客汤','甜品'],
+            '主面食': ['主食','包子','饺子','面条','饼','馒头'],
+            '中式菜': ['楚菜','湘菜','川菜','云贵菜','粤菜','闽菜','江浙菜','徽菜','鲁菜','京菜','东北菜'],
+            '小吃': ['华东','华南','华中','华北','西南','西北','东北'],
+            '一人食': ['中盖饭','减脂食','素食','日便当','三明治','卷饼'],
+            '西点': ['面包','蛋糕','饼干','中式糕','沙拉'],
+            '汤羹粥': ['炖汤','煲粥','羹汤','甜汤','清汤'],
+            '海外风': ['西餐','日料','韩餐','东南亚','意式','美式','墨西哥'],
+            '季节食': ['春养阳','夏养心','秋润肺','冬进补']
+        };
+        validSub2s = _JR_SUBCATS[subCat] || [];
+        if (sub2Cat && validSub2s.indexOf(sub2Cat) < 0) {
+            sub2Cat = ''; // 非法细分类 → 清空
+        }
+        // V830h: 细分类为空 → 按「菜名 + 风格标签」推断；仍为空则必须让用户手动选，
+        //         否则条目会掉进「家宴」这类子分类直属层（细分类节点全部显示 0）
+        if (!sub2Cat) {
+            sub2Cat = window._jrInferLeaf(subCat, r.dish_name, r.style_tag || '') || '';
+        }
     }
     if (!sub2Cat && sub2Sel) {
-        if (typeof showToast === 'function') showToast('请先选择「细分类」，否则食谱只会归到「' + subCat + '」下');
+        if (typeof showToast === 'function') showToast('请先选择「细分类」，否则条目只会归到「' + subCat + '」下');
         return;
     }
     var now = new Date().toISOString();
@@ -99013,14 +99108,14 @@ function _jrSave() {
         ownerName: _ownerName,
         familyId: _familyId,
         createdBy: _userId || _ownerId,  // V830q-fix: can('view') 需要 createdBy 或 ownerId
-        isPublic: _isAdmin,
+        isPublic: (_mainId === 'shiyang') ? false : _isAdmin,
         sourceType: 'collect',
         title: r.dish_name || '未命名菜谱',
-        mainCategory: 'recipe',
+        mainCategory: _mainId,
         subCategory: subCat,
         sub2Category: sub2Cat,
         leafCategory: sub2Cat || '',
-        category: 'recipe/' + subCat + (sub2Cat ? '/' + sub2Cat : ''),  // V830q-fix: category 路径（有些筛选用）
+        category: _mainId + '/' + subCat + (sub2Cat ? '/' + sub2Cat : ''),  // V830q-fix: category 路径（有些筛选用）
         content: content,
         rawRecipe: JSON.stringify(r),
         tags: [subCat, sub2Cat, r.style_tag].filter(Boolean),
@@ -99035,13 +99130,15 @@ function _jrSave() {
         updatedAt: now,
         auditStatus: 'approved',
     };
+    // V832: 食方条目不公开分享（不进分享文库），仅超管在公共文库「食方」下可见
+    if (_mainId === 'shiyang') { item.type = 'shiyang'; item.isPublic = false; item.shareScope = 'none'; }
     dietKnowledge.push(item);
     // V830h1: 必须绕过 lsSet 的「刚同步 10 秒内跳过写入」守卫，否则刚打开页面就保存会被静默丢弃
     if (typeof window._dkForceSave === 'function') { window._dkForceSave(dietKnowledge); }
     else { try { lsSet('dietKnowledge', JSON.stringify(dietKnowledge)); } catch(e) {} }
     // V829c: 先关 modal 再 toast —— 不用 alert，避免微信 WebView 定位错乱
     _jrClose();
-    var savedMsg = '✅ 已保存 → ' + (_isAdmin ? '🌍 公共文库' : '👨‍👩‍👧 家庭文库') + ' → 📖 ' + subCat + (sub2Cat ? ' · ' + sub2Cat : '');
+    var savedMsg = '✅ 已保存 → ' + (_isAdmin ? '🌍 公共文库' : '👨‍👩‍👧 家庭文库') + ' → ' + (_mainId === 'shiyang' ? '🥣 食方' : '📖 食谱') + ' → ' + subCat + (sub2Cat ? ' · ' + sub2Cat : '');
     showToast(savedMsg);
     } catch(e) {
         console.error('_jrSave error:', e);
