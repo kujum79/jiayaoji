@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V836-20261222-公共条目编辑对齐AI编辑'
+        var APP_VER = 'V837-20261222-公共条目编辑页对齐'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -66320,61 +66320,184 @@ function catMgrMove(id, dir) {
 // ==================== 条目编辑（仅超管）：标题/内容/标签/图片/分类 ====================
 var saEdImages = [];   // 编辑器暂存图片（dataURL 数组）
 
+// V837: 「编辑公共条目」弹窗 —— 版式与普通用户「编辑条目」页对齐：
+//       右上角 = 粘贴图片区 + AI编辑 + ×；底部一行 = [图片缩略图] [📷 上传图片] [保存]；
+//       已去掉分类（主›子›细）下拉与「取消」按钮（分类保持原样，不再在此弹窗修改）
 function openSuperAdminItemEditor(itemId) {
     if (!requireSuperAdmin()) return;
     var item = dietKnowledge.find(function(k) { return String(k.id) === String(itemId); });
     if (!item) return showToast('条目不存在');
-    var cat = getKnowledgeCatalog();
     saEdImages = (item.images || []).slice();
-
-    var mainOpts = cat.mains.map(function(c) {
-        return '<option value="' + escapeHtml(c.id) + '"' + (c.id === item.mainCategory ? ' selected' : '') + '>' + escapeHtml(c.label) + '</option>';
-    }).join('');
 
     // V836: 与普通用户「编辑条目」页对齐——内容框显示纯文本（<br>/</p> 转换行、去掉其余标签），不再显示 HTML 源码
     var saEdPlain = String(item.content || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '');
 
+    // V837: 弹窗宽度跟随 App 外框（#appRoot/.phone-frame，最大 430px），避免超出手机界面
+    var _saAppEl = document.getElementById('appRoot') || document.querySelector('.phone-frame');
+    var _saAppW = 0;
+    try { _saAppEl = _saAppEl || document.querySelector('.phone-frame'); _saAppW = _saAppEl ? Math.round(_saAppEl.getBoundingClientRect().width) : 0; } catch (e) {}
+    var _saCw = Math.min(window.innerWidth || 9999, document.documentElement.clientWidth || 9999);
+    var _saPanelW = _saAppW > 0 ? Math.min(_saAppW, _saCw - 24) : Math.min(430, _saCw - 24);
+    if (_saPanelW < 200) _saPanelW = 200;
+
+    var _saOld = document.getElementById('saItemEditorOverlay');
+    if (_saOld && _saOld.parentNode) _saOld.parentNode.removeChild(_saOld);
+
     var ov = document.createElement('div');
     ov.id = 'saItemEditorOverlay';
-    ov.style.cssText = 'position:fixed;inset:0;z-index:100001;background:rgba(31,41,55,0.55);display:flex;align-items:center;justify-content:center;padding:16px;';
-    ov.addEventListener('click', function(e) { if (e.target === this) this.remove(); });
-    ov.innerHTML = '<div style="background:#FDF8F3;border-radius:16px;width:480px;max-width:100%;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.25);">'
-        + '<div style="flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:14px 16px;background:white;border-bottom:1px solid #F3F4F6;">'
-        + '<div style="font-size:16px;font-weight:700;color:#1E293B;">✏️ 编辑公共条目</div>'
-        + '<div style="display:flex;align-items:center;gap:8px;">'
-        + '<button id="saEdAiEditBtn" type="button" style="flex-shrink:0;padding:5px 10px;border:1px solid #FED7AA;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:12px;cursor:pointer;white-space:nowrap;">AI编辑</button>'
-        + '<button onclick="document.getElementById(\'saItemEditorOverlay\').remove()" style="width:30px;height:30px;border:none;background:#F3F4F6;border-radius:8px;font-size:16px;color:#6B7280;cursor:pointer;">✕</button></div></div>'
-        + '<div style="flex:1;overflow-y:auto;padding:14px;">'
-        + '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;">标题 *</label>'
-        + '<input id="saEdTitle" value="' + escapeHtml(item.title || '') + '" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:14px;margin-bottom:10px;">'
-        + '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;">分类（主 › 子 › 细）</label>'
-        + '<div style="display:flex;gap:6px;margin-bottom:10px;">'
-        + '<select id="saEdMain" onchange="saEdRefreshSubs()" style="flex:1;min-width:0;padding:7px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;background:white;">' + mainOpts + '</select>'
-        + '<select id="saEdSub" onchange="saEdRefreshFines()" style="flex:1;min-width:0;padding:7px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;background:white;"></select>'
-        + '<select id="saEdFine" style="flex:1;min-width:0;padding:7px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;background:white;"></select>'
-        + '</div>'
-        + '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;">内容</label>'
-        + '<textarea id="saEdContent" style="width:100%;box-sizing:border-box;height:160px;padding:8px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:13.5px;line-height:1.7;resize:vertical;margin-bottom:10px;">' + escapeHtml(saEdPlain) + '</textarea>'
-        + '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;">标签（用逗号分隔）</label>'
-        + '<input id="saEdTags" value="' + escapeHtml((item.tags || []).join(',')) + '" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:13.5px;margin-bottom:10px;">'
-        + '<label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:4px;">图片（' + saEdImages.length + ' 张）</label>'
-        + '<div id="saEdImgList" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;"></div>'
-        + '<label style="display:inline-block;padding:7px 14px;background:#EFF6FF;border:1px dashed #93C5FD;border-radius:8px;font-size:12.5px;color:#1D4ED8;cursor:pointer;">＋ 添加图片<input type="file" accept="image/*" multiple style="display:none;" onchange="saEdAddImages(this)"></label>'
-        + '</div>'
-        + '<div style="flex-shrink:0;display:flex;gap:10px;padding:12px 14px;background:white;border-top:1px solid #F3F4F6;">'
-        + '<button onclick="saEdSaveItem(\'' + escapeHtml(String(item.id)) + '\')" style="flex:1;padding:10px;background:#F97316;border:none;border-radius:10px;font-size:14px;font-weight:700;color:white;cursor:pointer;">💾 保存</button>'
-        + '<button onclick="document.getElementById(\'saItemEditorOverlay\').remove()" style="flex:1;padding:10px;background:#F3F4F6;border:none;border-radius:10px;font-size:14px;color:#6B7280;cursor:pointer;">取消</button>'
-        + '</div></div>';
+    ov.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;width:100%;height:100%;z-index:100001;background:rgba(31,41,55,0.55);display:flex;align-items:center;justify-content:center;padding:12px;margin:0;box-sizing:border-box;overflow:hidden;';
+    ov.innerHTML = ''
+        + '<div style="width:' + _saPanelW + 'px;max-width:100%;min-width:0;max-height:88vh;overflow-y:auto;overflow-x:hidden;background:#fff;border-radius:14px;padding:14px;box-sizing:border-box;box-shadow:0 10px 30px rgba(0,0,0,0.2);">'
+        +   '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">'
+        +     '<div style="font-size:16px;font-weight:600;color:#1F2937;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">✏️ 编辑公共条目</div>'
+        // V837: 粘贴图片区（两行高）—— contenteditable 才能让长按/右键菜单出现「粘贴」
+        +     '<div id="saEdPasteArea" contenteditable="true" spellcheck="false" role="textbox" aria-label="在此粘贴图片" style="flex-shrink:0;width:116px;height:40px;box-sizing:border-box;border:1px dashed #FDBA74;border-radius:8px;background:#FFFBEB;color:#C2410C;font-size:11px;line-height:1.35;display:flex;align-items:center;justify-content:center;gap:3px;text-align:center;cursor:pointer;outline:none;padding:2px 4px;margin:0;overflow:hidden;caret-color:transparent;"></div>'
+        +     '<button type="button" id="saEdAiEditBtn" style="flex-shrink:0;padding:5px 10px;border:1px solid #FED7AA;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:12px;cursor:pointer;white-space:nowrap;">AI编辑</button>'
+        +     '<button type="button" id="saEdCloseBtn" aria-label="关闭" style="flex-shrink:0;width:32px;height:32px;padding:0;margin:0;border:none;border-radius:50%;background:#F3F4F6;color:#6B7280;font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">×</button>'
+        +   '</div>'
+        +   '<div style="font-size:12px;color:#6B7280;margin-bottom:4px;">标题</div>'
+        +   '<input id="saEdTitle" type="text" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;margin:0 0 12px 0;" />'
+        +   '<div style="font-size:12px;color:#6B7280;margin-bottom:4px;">内容</div>'
+        +   '<textarea id="saEdContent" rows="10" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;line-height:1.6;resize:vertical;margin:0;overflow-wrap:break-word;word-break:break-word;"></textarea>'
+        +   '<div style="font-size:12px;color:#6B7280;margin:12px 0 4px;">标签（用逗号分隔）</div>'
+        +   '<input id="saEdTags" type="text" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;margin:0;" />'
+        // V837: 底部一行 = [图片展示区] [上传图片] [保存]（与普通用户「编辑条目」页一致）
+        +   '<div style="display:flex;align-items:center;gap:8px;margin-top:14px;">'
+        +     '<div id="saEdImgArea" style="flex:1;min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto;overflow-y:hidden;padding:2px 0;"></div>'
+        +     '<button type="button" id="saEdUploadBtn" style="flex-shrink:0;padding:8px 12px;border:1px solid #FED7AA;border-radius:8px;background:#FFF7ED;color:#C2410C;font-size:13px;cursor:pointer;white-space:nowrap;">📷 上传图片</button>'
+        +     '<button type="button" id="saEdSaveBtn" style="flex-shrink:0;padding:8px 20px;border:none;border-radius:8px;background:#F97316;color:#fff;font-size:14px;cursor:pointer;white-space:nowrap;">保存</button>'
+        +   '</div>'
+        + '</div>';
     document.body.appendChild(ov);
-    saEdRefreshSubs();
-    renderSaEdImages();
+
+    var _saT = document.getElementById('saEdTitle');
+    var _saC = document.getElementById('saEdContent');
+    var _saTags = document.getElementById('saEdTags');
+    _saT.value = String(item.title || '');
+    _saC.value = saEdPlain;
+    _saTags.value = (item.tags || []).join(',');
+    try { _saT.focus(); } catch (e) {}
+
+    var _saImgArea = document.getElementById('saEdImgArea');
+    var _saPasteArea = document.getElementById('saEdPasteArea');
+    var _SA_PASTE_HINT = '<span style="pointer-events:none;line-height:1.35;">在此粘贴图片<br>长按或右键粘贴</span>';
+
+    function _saRenderPasteArea() {
+        if (!_saPasteArea) return;
+        if (!saEdImages.length) { _saPasteArea.innerHTML = _SA_PASTE_HINT; return; }
+        _saPasteArea.innerHTML = saEdImages.slice(0, 3).map(function(src) {
+            return '<img src="' + src + '" style="width:32px;height:32px;object-fit:cover;border-radius:4px;display:block;flex-shrink:0;pointer-events:none;" />';
+        }).join('') + (saEdImages.length > 3
+            ? '<span style="font-size:11px;color:#C2410C;pointer-events:none;">+' + (saEdImages.length - 3) + '</span>'
+            : '');
+    }
+
+    function _saRenderImgs() {
+        if (!_saImgArea) return;
+        if (!saEdImages.length) {
+            _saImgArea.innerHTML = '<span style="font-size:12px;color:#9CA3AF;">暂无图片</span>';
+            _saRenderPasteArea();
+            return;
+        }
+        _saImgArea.innerHTML = saEdImages.map(function(src, idx) {
+            return '<div style="position:relative;flex-shrink:0;width:40px;height:40px;">'
+                + '<img src="' + src + '" style="width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid #E5E7EB;display:block;" />'
+                + '<button type="button" data-sa-rm="' + idx + '" style="position:absolute;top:-5px;right:-5px;width:16px;height:16px;padding:0;border:none;border-radius:50%;background:#EF4444;color:#fff;font-size:11px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">×</button>'
+                + '</div>';
+        }).join('');
+        var _rms = _saImgArea.querySelectorAll('[data-sa-rm]');
+        for (var _i = 0; _i < _rms.length; _i++) {
+            _rms[_i].onclick = (function(_idx) {
+                return function(ev) {
+                    ev.stopPropagation();
+                    saEdImages.splice(_idx, 1);
+                    _saRenderImgs();
+                };
+            })(parseInt(_rms[_i].getAttribute('data-sa-rm'), 10));
+        }
+        _saRenderPasteArea();
+    }
+    _saRenderImgs();
+
+    // 上传图片（与普通用户页一致：动态 file input，可多选）
+    var _saUpBtn = document.getElementById('saEdUploadBtn');
+    if (_saUpBtn) {
+        _saUpBtn.onclick = function() {
+            var _inp = document.createElement('input');
+            _inp.type = 'file';
+            _inp.accept = 'image/*';
+            _inp.multiple = true;
+            _inp.onchange = function(e) {
+                var files = e.target.files;
+                if (!files || !files.length) return;
+                var pending = files.length;
+                var added = 0;
+                for (var i = 0; i < files.length; i++) {
+                    (function(f) {
+                        var r = new FileReader();
+                        r.onload = function() {
+                            saEdImages.push(r.result);
+                            added++;
+                            if (--pending === 0) {
+                                _saRenderImgs();
+                                showToast('已选 ' + added + ' 张图片，点"保存"生效');
+                            }
+                        };
+                        r.onerror = function() { if (--pending === 0) _saRenderImgs(); };
+                        r.readAsDataURL(f);
+                    })(files[i]);
+                }
+            };
+            _inp.click();
+        };
+    }
+
+    // 粘贴图片：粘贴区内长按/右键粘贴；弹窗内任意位置 Ctrl+V 也能贴图（文本框粘贴文字不受影响）
+    var _saHandlePaste = function(ev) {
+        try {
+            var cd = ev.clipboardData || window.clipboardData;
+            if (!cd || !cd.items) return;
+            var _files = [];
+            for (var _k = 0; _k < cd.items.length; _k++) {
+                if (cd.items[_k].type && cd.items[_k].type.indexOf('image') === 0) {
+                    var _f = cd.items[_k].getAsFile();
+                    if (_f) _files.push(_f);
+                }
+            }
+            if (!_files.length) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            var _pend = _files.length, _add = 0;
+            for (var _j = 0; _j < _files.length; _j++) {
+                (function(_file) {
+                    var _r = new FileReader();
+                    _r.onload = function() {
+                        saEdImages.push(_r.result);
+                        _add++;
+                        if (--_pend === 0) {
+                            _saRenderImgs();
+                            showToast('已粘贴 ' + _add + ' 张图片，点"保存"生效');
+                        }
+                    };
+                    _r.onerror = function() { if (--_pend === 0) _saRenderImgs(); };
+                    _r.readAsDataURL(_file);
+                })(_files[_j]);
+            }
+        } catch (e) {}
+    };
+    if (_saPasteArea) {
+        _saPasteArea.addEventListener('paste', _saHandlePaste);
+        _saPasteArea.onclick = function() { try { _saPasteArea.focus(); } catch (e) {} };
+        // 只允许贴图，禁止键入/拖入任何文字内容
+        _saPasteArea.addEventListener('beforeinput', function(ev) { ev.preventDefault(); });
+        _saPasteArea.addEventListener('drop', function(ev) { ev.preventDefault(); });
+    }
+    ov.addEventListener('paste', _saHandlePaste);
 
     // V836: AI编辑 —— 与普通用户「编辑条目」页一致：纠正文字/排版 + 补充【功效】【何时食最好】，结果回填文本框（点保存才落库）
     var _saAiBtn = document.getElementById('saEdAiEditBtn');
     if (_saAiBtn) {
         _saAiBtn.onclick = function() {
-            var _saT = document.getElementById('saEdTitle');
-            var _saC = document.getElementById('saEdContent');
             var _saText = String(_saC.value || '').trim();
             if (!_saText) { showToast('请先填写内容'); return; }
             var _saOrigLabel = _saAiBtn.innerHTML;
@@ -66407,56 +66530,13 @@ function openSuperAdminItemEditor(itemId) {
             });
         };
     }
-}
 
-function saEdRefreshSubs() {
-    var mainEl = document.getElementById('saEdMain');
-    var subEl = document.getElementById('saEdSub');
-    if (!mainEl || !subEl) return;
-    var subs = getKnowledgeCatalog().subsOf(mainEl.value) || [];
-    var cur = subEl.getAttribute('data-cur') || '';
-    subEl.innerHTML = '<option value="">（不选子分类）</option>' + subs.map(function(s) {
-        return '<option value="' + escapeHtml(s.id) + '"' + (s.id === cur ? ' selected' : '') + '>' + escapeHtml(s.name) + '</option>';
-    }).join('');
-    subEl.removeAttribute('data-cur');
-    saEdRefreshFines();
-}
-function saEdRefreshFines() {
-    var mainEl = document.getElementById('saEdMain');
-    var subEl = document.getElementById('saEdSub');
-    var fineEl = document.getElementById('saEdFine');
-    if (!fineEl) return;
-    var fines = getKnowledgeCatalog().finesOf(mainEl.value, subEl.value) || [];
-    var cur = fineEl.getAttribute('data-cur') || '';
-    fineEl.innerHTML = '<option value="">（不选细分类）</option>' + fines.map(function(f) {
-        return '<option value="' + escapeHtml(f.id) + '"' + (f.id === cur ? ' selected' : '') + '>' + escapeHtml(f.name) + '</option>';
-    }).join('');
-    fineEl.removeAttribute('data-cur');
-}
-function renderSaEdImages() {
-    var list = document.getElementById('saEdImgList');
-    if (!list) return;
-    list.innerHTML = saEdImages.map(function(src, i) {
-        return '<div style="position:relative;width:64px;height:64px;">'
-            + '<img src="' + src + '" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid #E5E7EB;">'
-            + '<button onclick="saEdRemoveImage(' + i + ')" style="position:absolute;top:-6px;right:-6px;width:20px;height:20px;border:none;border-radius:50%;background:#DC2626;color:white;font-size:11px;cursor:pointer;line-height:1;">✕</button></div>';
-    }).join('');
-}
-function saEdAddImages(input) {
-    if (!input.files || !input.files.length) return;
-    Array.prototype.forEach.call(input.files, function(f) {
-        var reader = new FileReader();
-        reader.onload = function(e) {
-            saEdImages.push(e.target.result);
-            renderSaEdImages();
-        };
-        reader.readAsDataURL(f);
-    });
-    input.value = '';
-}
-function saEdRemoveImage(i) {
-    saEdImages.splice(i, 1);
-    renderSaEdImages();
+    var _saSaveBtn = document.getElementById('saEdSaveBtn');
+    if (_saSaveBtn) _saSaveBtn.onclick = function() { saEdSaveItem(item.id); };
+    var _saCloseBtn = document.getElementById('saEdCloseBtn');
+    if (_saCloseBtn) _saCloseBtn.onclick = function() { ov.remove(); };
+    // 点遮罩空白处关闭（与原行为一致）
+    ov.addEventListener('click', function(e) { if (e.target === ov) ov.remove(); });
 }
 
 function saEdSaveItem(itemId) {
@@ -66467,14 +66547,9 @@ function saEdSaveItem(itemId) {
     var content = (document.getElementById('saEdContent').value || '').trim();
     if (!title) return showToast('标题不能为空');
     if (!content && !saEdImages.length) return showToast('内容和图片至少填写一项');
-    var main = document.getElementById('saEdMain').value;
-    var sub = document.getElementById('saEdSub').value;
-    var fine = document.getElementById('saEdFine').value;
     var tags = (document.getElementById('saEdTags').value || '').split(/[,，]/).map(function(t) { return t.trim(); }).filter(Boolean);
     item.title = title;
-    item.mainCategory = main || item.mainCategory;
-    item.subCategory = sub || '';
-    item.fineCategory = fine || '';
+    // V837: 弹窗不再提供分类下拉，分类（主›子›细）保持原样不变
     // V836: 与普通用户「编辑条目」页一致——纯文本换行转回 <br>
     item.content = content.replace(/\n/g, '<br>');
     item.tags = tags;
