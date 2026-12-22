@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V839-20261222-隐去季节食与收藏入口'
+        var APP_VER = 'V840-20261222-寻味天下归位'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -9278,6 +9278,46 @@ window._dkForceSave = function(arr) {
     try { lsSet('dietKnowledge', JSON.stringify(arr)); } catch(e) {}
     try { if (_flag) localStorage.setItem('__dietKnowledge_synced', _flag); } catch(e2) {}
 };
+
+// V840: 寻味天下（gdfc）归位 —— 地域 → [子分类, 细分类]
+//   华东/华南/华中/华北/西南/西北/东北 → 食谱/小吃/<地域>；日韩 → 海外风/日料；东南亚 → 海外风/东南亚；港澳台 → 海外风（直属）
+function _kbGdfcTarget840(region) {
+    var _MAP840 = {
+        '华东': ['小吃', '华东'], '华南': ['小吃', '华南'], '华中': ['小吃', '华中'], '华北': ['小吃', '华北'],
+        '西南': ['小吃', '西南'], '西北': ['小吃', '西北'], '东北': ['小吃', '东北'],
+        '日韩': ['海外风', '日料'], '东南亚': ['海外风', '东南亚'], '港澳台': ['海外风', '']
+    };
+    return _MAP840[String(region || '').trim()] || ['小吃', ''];
+}
+// 幂等：同步完成后执行并强制落盘（_dkForceSave 绕过「刚同步 10 秒内跳过写入」守卫）
+__runAfterSync(function() {
+    try {
+        var dk840 = (typeof dietKnowledge !== 'undefined' && Array.isArray(dietKnowledge)) ? dietKnowledge : JSON.parse(lsGet('dietKnowledge') || '[]');
+        if (!Array.isArray(dk840) || !dk840.length) return;
+        var fixed840 = 0;
+        dk840.forEach(function (k) {
+            if (!k || String(k.mainCategory || '') !== 'recipe') return;
+            var _sub = String(k.subCategory || k.subCategoryId || '');
+            var _leaf = String(k.leafCategory || '');
+            var _leafId = String(k.leafCategoryId || '');
+            var _isGdfc = (_sub === 'gdfc' || _sub === '寻味天下' || _sub === '各地美食');
+            // 旧规则曾把 gdfc 迁到「小吃/寻味」（该细分类不存在）→ 按 leafCategoryId 里残留的原地域重新归位
+            var _isXunwei = (_sub === '小吃' && (_leaf === '寻味' || _leafId === '寻味'));
+            if (!_isGdfc && !_isXunwei) return;
+            var _region = _isGdfc ? (_leaf || _leafId) : (_leafId && _leafId !== '寻味' ? _leafId : '');
+            var _tgt = _kbGdfcTarget840(_region);
+            k.subCategory = _tgt[0];
+            k.subCategoryId = _tgt[0];
+            if (_tgt[1]) { k.leafCategory = _tgt[1]; k.leafCategoryId = _tgt[1]; }
+            else { delete k.leafCategory; delete k.leafCategoryId; }
+            fixed840++;
+        });
+        if (fixed840 > 0) {
+            try { if (typeof window._dkForceSave === 'function') window._dkForceSave(dk840); else lsSet('dietKnowledge', JSON.stringify(dk840)); } catch (e) {}
+            console.log('[V840] 寻味天下归位：' + fixed840 + ' 篇');
+        }
+    } catch (e) { console.warn('[V840] 寻味天下归位失败', e); }
+});
 
 // V830q-fix: 集食录旧数据补 leafCategory（幂等，多次检查确保全覆盖）
 __runAfterSync(function() {
@@ -60891,12 +60931,8 @@ function _mergeDefaultSubCategories(kc) {
                     _newLeaf = '';
                     _changed = true;
                 }
-                // gdfc 17 篇（寻味天下）→ 食谱/小吃
-                else if (_oldSub === 'gdfc' || _oldSub === '寻味天下') {
-                    _newSub = '小吃';
-                    _newLeaf = '寻味';
-                    _changed = true;
-                }
+                // V840: gdfc/寻味天下（寻味天下归档）不再在此迁移——改由同步后的 V840 归位逻辑统一处理
+                //       （华东/华南/华中/华北/西南/西北/东北 → 食谱/小吃/<地域>；日韩/东南亚/港澳台 → 食谱/海外风）
                 // 家常 / 中式（空壳）→ 食谱/家宴
                 else if (_oldSub === '家常' || _oldSub === '中式') {
                     _newSub = '家宴';
