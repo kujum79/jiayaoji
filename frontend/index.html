@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V832-20261222-集食录主分类与食方季节食'
+        var APP_VER = 'V833-20261222-食方详情渲染与返回修复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -6403,6 +6403,7 @@ async function _submitFeedback() {
     </div>
 
     
+    <script>
     // V740d5oK: 极简统一的「用浏览器打开」弹窗
     function showPermFixModal(isAndroid, isIOS, forAlbum) {
         var dlg = document.createElement('div');
@@ -53799,8 +53800,11 @@ function renderKnowledgeContentWithImages(content, item) {
     // 检测 content 是否包含 HTML 标签（集食录存的是 <h3><ol><li> 等结构）
     var _hasHtml = /<(h[1-6]|ol|ul|li|div|p|br|b|strong|em|span|table)[\s>]/i.test(content);
     var _isRecipeCollect = item.mainCategory === 'recipe' && (item.sourceType === 'collect' || (item.source === '集食录'));
+    // V833: 集食录存进「食方」的条目 content 同样是预格式化 HTML（<h3>/<ol>/<li>），必须直接渲染，
+    //       否则详情页会把 HTML 源码当纯文本显示
+    var _isShiyangCollect = item.mainCategory === 'shiyang' && (item.sourceType === 'collect' || (item.source === '集食录'));
     var html;
-    if (_hasHtml && (_isRecipeCollect || item.mainCategory === 'recipe')) {
+    if (_hasHtml && (_isRecipeCollect || _isShiyangCollect || item.mainCategory === 'recipe')) {
         // 集食录/食谱类：content 已是 HTML，直接用（不 escape）
         html = content;
     } else {
@@ -66870,6 +66874,24 @@ function showKnowledgeDetail(id) {
         return;
     }
     currentKnowledgeDetailId = id;
+    // V833: 记录进入详情前的视图/文库层级，关闭时原样返回上一级（详情已打开时保留最初来源）
+    try {
+        var _kdOv = document.getElementById('knowledgeDetailOverlay');
+        if (!(_kdOv && _kdOv.classList.contains('show'))) {
+            var _kdMain = document.getElementById('kbBrMain');
+            var _kdTree = document.getElementById('kbBrTree');
+            window.__kdOrigin = {
+                tab: (typeof currentTab !== 'undefined') ? currentTab : '',
+                viewMode: (typeof currentKnowledgeViewMode !== 'undefined') ? currentKnowledgeViewMode : '',
+                kbSel: (typeof _kbBrSel !== 'undefined') ? _kbBrSel : '',
+                kbOpen: (typeof _kbBrOpen !== 'undefined' && _kbBrOpen) ? JSON.parse(JSON.stringify(_kbBrOpen)) : null,
+                kbTab: (typeof _kbBrTab !== 'undefined') ? _kbBrTab : '',
+                libTab: (typeof _libCurTab !== 'undefined') ? _libCurTab : '',
+                mainTop: _kdMain ? _kdMain.scrollTop : 0,
+                treeTop: _kdTree ? _kdTree.scrollTop : 0
+            };
+        }
+    } catch (e) {}
     recordUsage(id, 'view');
 
     // 记录浏览历史（供AI综合推荐使用）
@@ -67654,6 +67676,30 @@ function closeKnowledgeDetail() {
     currentKnowledgeDetailId = null;
     // 关闭面板时停止朗读
     try { ttsStop(); } catch(e) {}
+    // V833: 返回上一级——回到进入详情前的视图（文库层级选中项 + 列表滚动位置）
+    var _o = window.__kdOrigin;
+    window.__kdOrigin = null;
+    if (!_o) return;
+    try {
+        if (_o.tab && typeof currentTab !== 'undefined' && currentTab !== _o.tab && typeof switchTab === 'function') switchTab(_o.tab);
+        if (_o.viewMode === 'libtab') {
+            if (_o.kbOpen && typeof _kbBrOpen !== 'undefined') _kbBrOpen = _o.kbOpen;
+            if (typeof _libCurTab !== 'undefined') _libCurTab = _o.libTab;
+            if (typeof _kbBrTab !== 'undefined') _kbBrTab = _o.kbTab;
+            if (typeof _kbBrSel !== 'undefined') _kbBrSel = _o.kbSel;
+            if (typeof currentKnowledgeViewMode !== 'undefined' && currentKnowledgeViewMode !== 'libtab') {
+                if (typeof switchKnowledgeView === 'function') switchKnowledgeView('libtab');
+            } else if (typeof renderLibTabView === 'function') {
+                renderLibTabView();
+            }
+            var _m = document.getElementById('kbBrMain');
+            if (_m) _m.scrollTop = _o.mainTop || 0;
+            var _t = document.getElementById('kbBrTree');
+            if (_t) _t.scrollTop = _o.treeTop || 0;
+        } else if (_o.viewMode && typeof currentKnowledgeViewMode !== 'undefined' && currentKnowledgeViewMode !== _o.viewMode && typeof switchKnowledgeView === 'function') {
+            switchKnowledgeView(_o.viewMode);
+        }
+    } catch (e) {}
 }
 
 // ==================== TTS 朗读系统 ====================
