@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V847-20261223-专属微课按需生成与入口上提'
+        var APP_VER = 'V848-20261223-食养堂课堂合并与会员闸门移除'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -12513,16 +12513,9 @@ function _myClassroomCustomCard(c) {
     var tags = (Array.isArray(c.targetAudience) ? c.targetAudience : (Array.isArray(m.healthTags) ? m.healthTags : []))
         .filter(function (t) { return t && t !== 'all'; }).slice(0, 3);
     _CLASSROOM_CACHE[c.id] = { course: c, kind: 'custom' };
-    // V553: 会员专享内容在列表层就标注，未订阅不提供阅读入口
-    var _isPrem = !!c.isPremium;
-    var _isMember = false;
-    try { _isMember = (typeof isFoodMember === 'function') && isFoodMember(); } catch (e) {}
-    // V556: 已用积分/购买解锁的会员课仍显示「开始阅读」
-    var _unlocked = false;
-    try { _unlocked = _coursePurchased(c.id) || window.__clsUnlock === c.id; } catch (e) {}
-    var _btn = (_isPrem && !_isMember && !_unlocked)
-        ? '<button type="button" onclick="_openSubscribeGuide()" style="width:100%;padding:9px;border:1px solid #FDBA74;border-radius:10px;background:#FFF7ED;color:#C2410C;font-size:13px;font-weight:700;cursor:pointer;">👑 会员专享 · 去订阅</button>'
-        : '<button type="button" onclick="_openClassroomCourse(\'' + escapeAttr(c.id) + '\',\'custom\')" style="width:100%;padding:9px;border:none;border-radius:10px;background:#F97316;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">开始阅读</button>';
+    // V848: 会员闸门移除——定制课直接可读
+    var _isPrem = false;
+    var _btn = '<button type="button" onclick="_openClassroomCourse(\'' + escapeAttr(c.id) + '\',\'custom\')" style="width:100%;padding:9px;border:none;border-radius:10px;background:#F97316;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">开始阅读</button>';
     return '<div style="background:#fff;border:1px solid #EDE9E3;border-radius:14px;padding:14px;margin-bottom:12px;">' +
         '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
         '<div style="flex:1;font-size:15px;font-weight:700;color:#1F2937;line-height:1.4;">🎯 ' + escapeHtml(c.title || '专属定制课') + '</div>' +
@@ -12538,10 +12531,10 @@ function _myClassroomCustomCard(c) {
 
 // 文章行（系列内层）
 function _myClassroomArticleRow(folder, a, subscribed) {
-    var premium = !!a.isPremium;
-    var payTag = !premium ? '免费' : (subscribed ? '已订阅 · 可读' : '🔒 订阅解锁');
-    var btnLabel = (!premium || subscribed) ? '阅读' : '订阅解锁';
-    var btnStyle = (!premium || subscribed) ? 'background:#F97316;' : 'background:#F59E0B;';
+    // V848: 会员闸门移除——课程文章全部免费阅读
+    var payTag = '免费';
+    var btnLabel = '阅读';
+    var btnStyle = 'background:#F97316;';
     return '<div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #EDE9E3;border-radius:12px;padding:12px;margin-bottom:10px;">' +
         '<div style="flex:1;min-width:0;">' +
         '<div style="font-size:14px;font-weight:600;color:#374151;line-height:1.5;">' + escapeHtml(a.title || '未命名文章') + '</div>' +
@@ -12554,10 +12547,7 @@ function _myClassroomArticleRow(folder, a, subscribed) {
 function _renderMyClassroom() {
     var body = document.getElementById('classroomBody');
     if (!body) return;
-    var _clsSubscribed = (typeof isSubscribed === 'function') ? !!isSubscribed() : false;
-    // V560: 分层锁定——今日微课对所有用户免费露出（订阅钩子），
-    // 系列课程/定制课区域内部显示锁定提示，不再整页大锁遮罩
-    if (_MY_CLASSROOM_VIEW.folderId && !_clsSubscribed) _MY_CLASSROOM_VIEW.folderId = null;
+    // V848: 会员功能已关闭（ENABLE_MEMBERSHIP=false）——课堂不再设锁，课程与定制课全部免费阅读
     if (_MY_CLASSROOM_RECO === null) {
         _MY_CLASSROOM_RECO = getRecommendedCourses(getFamilyMembers()) || { list: [], folderCount: 0 };
     }
@@ -12585,7 +12575,7 @@ function _renderMyClassroom() {
             '<span style="font-size:15px;font-weight:700;color:#1F2937;">📁 ' + escapeHtml(cur.folder.folderName || '') + '</span>' +
             '<span style="font-size:12px;color:#9CA3AF;">' + cur.articles.length + ' 篇</span></div>';
         html += '<div style="font-size:12px;color:#EA580C;margin:0 2px 12px;">推荐理由：' + escapeHtml(_myClassroomReason(cur)) + '</div>';
-        var subscribed = (typeof isSubscribed === 'function') ? !!isSubscribed() : false;
+        var subscribed = true;   // V848: 会员闸门已移除
         var arts = cur.articles || [];
         if (!arts.length) {
             html += '<div style="background:#fff;border:1px dashed #D1D5DB;border-radius:14px;padding:16px;text-align:center;font-size:13px;color:#6B7280;">这个系列还没有文章</div>';
@@ -12596,18 +12586,7 @@ function _renderMyClassroom() {
             });
         }
     } else {
-        html += '<div id="dailyLessonBox"></div>';
-        if (!_clsSubscribed) {
-            // V560: 非订阅——锁定提示只挡住课程列表区，今日微课照常可看
-            html += '<div style="background:#fff;border:1px solid #FED7AA;border-radius:16px;padding:20px 16px;text-align:center;margin-bottom:14px;">' +
-                '<div style="font-size:14px;font-weight:700;color:#EA580C;line-height:1.6;margin-bottom:12px;">🔒 订阅食养会员，解锁全部系列课程与定制课</div>' +
-                '<button type="button" onclick="_openSubscribeGuide()" style="width:100%;height:44px;border:none;border-radius:12px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;font-size:14px;font-weight:700;cursor:pointer;">立即订阅</button>' +
-                '<div style="font-size:11px;color:#9CA3AF;margin-top:10px;line-height:1.7;">今日微课每日免费，更多系列课程请订阅食养会员。</div>' +
-                '</div>';
-            body.innerHTML = html;
-            try { _renderDailyLessonCard(); } catch (e) {}
-            return;
-        }
+        // V848: 微课已下线、会员锁已移除——直接渲染推荐课程与定制课
         html += '<div style="display:flex;align-items:baseline;gap:8px;margin:2px 2px 10px;">' +
             '<span style="font-size:15px;font-weight:700;color:#1F2937;">推荐课程</span>' +
             '<span style="font-size:12px;color:#9CA3AF;">按家庭标签匹配</span></div>';
@@ -12640,13 +12619,9 @@ function _renderMyClassroom() {
         html += '<div style="text-align:center;font-size:11px;color:#B0AAA2;line-height:1.7;padding:8px 12px;">课程内容为日常饮食参考，不替代医疗建议。如有持续不适请及时就医。</div>';
     }
     body.innerHTML = html;
-    if (!cur) {
-        // V847: 微课改为按需生成——进入专属课堂不再自动拉取，点卡片上的按钮才生成
-        _renderDailyLessonCard();
-    }
 }
 
-// 点击文章：未订阅 + 收费文章 → 订阅引导；否则进入阅读页（Markdown 渲染）
+// 点击文章：直接进入阅读页（Markdown 渲染）——V848: 会员闸门移除
 function _myClassroomOpenArticle(folderId, articleId) {
     var folder = _getCourseFolder(folderId) || {};
     var arts = getCourseArticles();
@@ -12655,22 +12630,6 @@ function _myClassroomOpenArticle(folderId, articleId) {
         if (arts[i] && arts[i].articleId === articleId) { a = arts[i]; break; }
     }
     if (!a) { showToast('文章不存在'); return; }
-    if (a.isPremium) {
-        var subscribed = (typeof isSubscribed === 'function') ? !!isSubscribed() : false;
-        if (!subscribed) {
-            // V258: 有积分商城兑换的课程额度时，消耗 1 次直接解锁本课
-            var credits = 0;
-            try { credits = Math.max(0, Math.floor(Number(lsGet('pointCourseCredits') || 0))); } catch (e) {}
-            if (credits > 0) {
-                lsSet('pointCourseCredits', String(credits - 1));
-                window.__clsUnlock = articleId;   // V553: 积分解锁本次阅读
-                showToast('已使用 1 次课程解锁额度，剩余 ' + (credits - 1) + ' 次');
-            } else {
-                _openSubscribeGuide();
-                return;
-            }
-        }
-    }
     _CLASSROOM_CACHE[articleId] = {
         course: {
             id: articleId,
@@ -12689,200 +12648,6 @@ function _myClassroomOpenArticle(folderId, articleId) {
         kind: 'library'
     };
     _openClassroomCourse(articleId, 'library');
-}
-
-// ====== V211: 全家桶 · 每日专属微课（每天只生成一次，365 天有效期） ======
-// 存储：dailyLessons = { version:1, items:[{id,date,title,content,weather,solarTerm,familyBrief,createdAt}] }
-var _DAILY_LESSON_TTL = 365 * 24 * 3600 * 1000;
-var _dailyLessonBusy = false;
-
-// V325: 今日微课全国通用——去除城市名，避免「武汉气温渐凉」这类地域绑定（D3-05）
-function _lessonStripCity(s) {
-    var t = String(s == null ? '' : s);
-    var words = (typeof _DT_CITY_WORDS !== 'undefined' && Array.isArray(_DT_CITY_WORDS)) ? _DT_CITY_WORDS : [];
-    for (var i = 0; i < words.length; i++) {
-        var w = words[i];
-        if (t.indexOf(w) < 0) continue;
-        t = t.split(w + '市').join('').split(w).join('');
-    }
-    return t.replace(/\s{2,}/g, ' ').trim();
-}
-
-// V553: 一次性清除历史全局 dailyLessons（跨家庭串号源头），此后只读当前家庭命名空间
-try {
-    if (localStorage.getItem('dailyLessons') !== null) {
-        localStorage.removeItem('dailyLessons');
-        console.warn('[数据修复] 已清除全局 dailyLessons（历史跨家庭串号数据）');
-    }
-} catch (e) {}
-
-function _getDailyLessons() {
-    try {
-        var raw = lsGet('dailyLessons');
-        var obj = raw ? JSON.parse(raw) : null;
-        var items = (obj && Array.isArray(obj.items)) ? obj.items : (Array.isArray(obj) ? obj : []);
-        var floor = Date.now() - _DAILY_LESSON_TTL;
-        var dropped = 0;
-        var kept = items
-            .filter(function (x) { return x && x.date && (Number(x.createdAt) || 0) >= floor; })
-            .filter(function (x) {
-                // V553: 画像与当前家庭不符的微课直接丢弃（下次进入会重新生成）
-                if (_lessonFamilyMatched(x)) return true;
-                dropped++;
-                return false;
-            })
-            .map(function (x) {
-                return Object.assign({}, x, {
-                    title: _lessonStripCity(x.title),
-                    content: _lessonStripCity(x.content),
-                    weather: _lessonStripCity(x.weather)
-                });
-            });
-        if (dropped) {
-            console.warn('[数据修复] 已剔除 ' + dropped + ' 条家庭画像不匹配的微课');
-            _saveDailyLessons(kept);
-        }
-        return kept;
-    } catch (e) { return []; }
-}
-
-// 微课的 familyBrief 必须覆盖当前家庭全部成员姓名；无画像的老数据放行
-function _lessonFamilyMatched(item) {
-    try {
-        var brief = String((item && item.familyBrief) || '').trim();
-        if (!brief) return true;
-        var fam = (typeof getFamilyMembers === 'function') ? (getFamilyMembers() || []) : [];
-        var names = fam.map(function (m) { return m && m.name ? String(m.name).trim() : ''; }).filter(Boolean);
-        if (!names.length) return true;
-        var matched = true;
-        for (var i = 0; i < names.length; i++) {
-            if (brief.indexOf(names[i]) < 0) { matched = false; break; }
-        }
-        // V556: 排查日志——姓名交集为空即判不符，该条微课直接丢弃
-        console.log('[微课校验] 当前成员=' + names.join('、') + ' 微课画像=' + brief + ' 结果=' + matched);
-        return matched;
-    } catch (e) { return true; }
-}
-
-function _saveDailyLessons(items) {
-    try { lsSet('dailyLessons', JSON.stringify({ version: 1, items: items || [] })); } catch (e) {}
-}
-
-function _todayLesson() {
-    var key = dateToKey(new Date());
-    var list = _getDailyLessons();
-    for (var i = 0; i < list.length; i++) { if (list[i].date === key) return list[i]; }
-    return null;
-}
-
-// 家庭画像摘要与天气注入已随 V444 迁移到服务端，本地不再生成微课
-
-// V444: 专属微课由服务端生成，前端只读取（不再本地调 AI）
-// V847: 改为按需生成——只有用户点开「今日微课」才请求服务端，当天生成一次后走缓存
-async function _generateDailyLesson(force) {
-    return await _syncDailyLessonFromServer(!!force);
-}
-
-async function _syncDailyLessonFromServer(force) {
-    if (_dailyLessonBusy) return null;
-    // V557: 今日微课对所有用户开放（订阅转化钩子），不再限 premium
-    var today = dateToKey(new Date());
-    var exist = _todayLesson();
-    if (exist && !force) return exist;
-    _dailyLessonBusy = true;
-    _renderDailyLessonCard();
-    try {
-        var fid = '';
-        try { fid = (typeof getFamilyId === 'function' ? getFamilyId() : '') || ''; } catch (e) {}
-        // V557: 画像必须来自当前家庭实时数据（含全部成员姓名），随请求传服务端；
-        // 服务端库内旧快照画像与传入不符时会用新画像重新生成
-        var _fam = (typeof getFamilyMembers === 'function') ? (getFamilyMembers() || []) : [];
-        var _names = _fam.map(function (m) { return m && m.name ? String(m.name).trim() : ''; }).filter(Boolean);
-        var _brief = _fam.map(function (m) {
-            if (!m || !m.name) return '';
-            var bits = [];
-            var _age = Number(m.age) || 0;
-            if (_age > 0) bits.push(_age + '岁');
-            if (m.constitution) bits.push(String(m.constitution));
-            if (Array.isArray(m.tags)) bits = bits.concat(m.tags.filter(Boolean).slice(0, 2).map(String));
-            return String(m.name).trim() + (bits.length ? '（' + bits.join('、') + '）' : '');
-        }).filter(Boolean).join('，').slice(0, 600);
-        var resp = await fetch(API_BASE + '/api/daily-lesson', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ familyId: fid, date: today, familyBrief: _brief, memberNames: _names })
-        });
-        var j = await resp.json().catch(function () { return null; });
-        if (!j || !j.ok || !j.lesson) throw new Error((j && j.error) || '服务端暂未生成今日微课');
-        var L = j.lesson;
-        var rec = {
-            id: L.id || ('dl_' + L.date),
-            date: L.date || today,
-            title: L.title || '',
-            content: L.content || '',
-            weather: L.weather || '',
-            solarTerm: L.solarTerm || '',
-            familyBrief: L.familyBrief || '',
-            createdAt: L.createdAt || Date.now()
-        };
-        if (!rec.title || !rec.content) throw new Error('服务端内容不完整');
-        // V556: 保险层——服务端返回的画像与当前家庭不符时直接丢弃，不入库不展示
-        if (!_lessonFamilyMatched(rec)) throw new Error('微课画像与当前家庭不符，已丢弃');
-        var list = _getDailyLessons().filter(function (x) { return x && x.date !== rec.date; });
-        list.unshift(rec);
-        _saveDailyLessons(list);
-        try { _kbArchiveDailyLesson(rec); } catch (e) {} // V654: 生成即入档饮食文库（食谱→食养→季节，幂等）
-        return rec;
-    } catch (e) {
-        if (force) showToast('获取今日微课失败：' + (e.message || e));
-        return null;
-    } finally {
-        _dailyLessonBusy = false;
-        _renderDailyLessonCard();
-    }
-}
-
-function _renderDailyLessonCard(boxId) {
-    // V650: 支持指定目标容器（食养堂「今日一课」区块传 fhHallLessonBox）；无参调用时同时刷新专属课堂与食养堂两个容器
-    var _dlIds = boxId ? [boxId] : ['dailyLessonBox', 'fhHallLessonBox'];
-    // V847: 微课不再承担订阅转化钩子，对所有用户开放，按需生成
-    var lesson = _todayLesson();
-    var _dlHtml = '';
-    if (lesson) {
-        _CLASSROOM_CACHE[lesson.id] = {
-            course: { id: lesson.id, title: lesson.title, content: lesson.content, category: 'daily', duration: 2 },
-            kind: 'daily'
-        };
-        var meta = [];
-        if (lesson.solarTerm) meta.push('🌿 ' + lesson.solarTerm);
-        if (lesson.weather) meta.push('🌤 ' + lesson.weather);
-        _dlHtml =
-            '<div style="background:linear-gradient(135deg,#FFF7ED,#FFEDD5);border:1px solid #FDBA74;border-radius:14px;padding:14px;margin-bottom:14px;">' +
-            '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
-            '<span style="font-size:11px;background:#F97316;color:#fff;border-radius:999px;padding:2px 9px;">今日微课</span>' +
-            '<span style="font-size:11px;color:#9A3412;">' + escapeHtml(lesson.date) + '</span>' +
-            '</div>' +
-            '<div style="font-size:15px;font-weight:700;color:#1F2937;line-height:1.5;margin-bottom:6px;">' + escapeHtml(lesson.title) + '</div>' +
-            (meta.length ? '<div style="font-size:11px;color:#B45309;margin-bottom:8px;">' + escapeHtml(meta.join('　')) + '</div>' : '') +
-            '<div style="font-size:12px;color:#9A3412;line-height:1.7;margin-bottom:10px;">' + escapeHtml(String(lesson.content || '').slice(0, 150)) + '…</div>' +
-            '<button type="button" onclick="_openClassroomCourse(\'' + escapeAttr(lesson.id) + '\',\'daily\')" style="width:100%;padding:9px;border:none;background:#F97316;border-radius:10px;font-size:13px;font-weight:700;color:#fff;cursor:pointer;">阅读全文</button>' +
-            '</div>';
-    } else if (_dailyLessonBusy) {
-        _dlHtml = '<div style="background:#fff;border:1px dashed #FDBA74;border-radius:14px;padding:16px;margin-bottom:14px;text-align:center;font-size:13px;color:#9A3412;">正在生成今日微课…</div>';
-    } else {
-        // V847: 按需生成——未生成时只给引导，不自动调 AI
-        _dlHtml = '<div style="background:#fff;border:1px dashed #FDBA74;border-radius:14px;padding:16px;margin-bottom:14px;text-align:center;">' +
-            '<div style="font-size:13px;color:#9A3412;line-height:1.7;margin-bottom:10px;">今日微课按需生成<br>结合今天的节气与家人情况撰写，当天只生成一次</div>' +
-            '<button type="button" onclick="_generateDailyLesson(true)" style="padding:9px 18px;border:none;background:#F97316;border-radius:10px;font-size:13px;font-weight:600;color:#fff;cursor:pointer;">生成今日微课</button>' +
-            '</div>';
-    }
-    // V650: 写入目标容器（可能同时存在专属课堂与食养堂两个卡片容器）
-    _dlIds.forEach(function (bid) {
-        var box = document.getElementById(bid);
-        if (box) box.innerHTML = _dlHtml;
-    });
-    // V847: 同步刷新食养堂页首的「今日微课」入口条
-    try { if (typeof _fhHallRenderLessonBar === 'function') _fhHallRenderLessonBar(); } catch (e) {}
 }
 
 // ====== V207.1: 获取专属课程建议（弹窗交互） ======
@@ -13122,27 +12887,7 @@ function _openClassroomCourse(id, kind) {
     var c = hit && hit.course;
     if (!c) c = (kind === 'classic') ? getEduCourse(id) : null;
     if (!c) { showToast('课程不存在'); return; }
-    // V553: 收费内容统一闸门——未订阅只能看标题/摘要，正文不渲染
-    // V560: 今日微课全文免费，不受会员闸门限制
-    if (kind !== 'daily' && c.isPremium) {
-        var _allowed = false;
-        try { _allowed = (typeof isFoodMember === 'function') && isFoodMember(); } catch (e) {}
-        if (!_allowed && window.__clsUnlock === id) { window.__clsUnlock = ''; _allowed = true; }
-        if (!_allowed) {
-            try {
-                var _purchases = JSON.parse(lsGet('courseLibraryPurchases') || '[]');
-                _allowed = Array.isArray(_purchases) && _purchases.some(function (x) {
-                    return x === id || (x && (x.articleId === id || x.courseId === id || x.id === id));
-                });
-            } catch (e) {}
-            try { if (!_allowed) _allowed = _coursePurchased(id); } catch (e) {}
-        }
-        if (!_allowed) {
-            showToast('会员专享内容，订阅后可阅读全文');
-            try { _openSubscribeGuide(); } catch (e) {}
-            return;
-        }
-    }
+    // V848: 会员闸门移除——课程/定制课正文全部免费阅读
     _closeClassroomCourse();
     setCourseProgress(id, 'learning', 20);
     var content = String(c.content || '');
@@ -40023,16 +39768,15 @@ function _fhOpenHomeArticle() {
 function _fhOpenHomeRecipe() {
     _fhOpenRecipeDetail(_fhRecipeOfDay());
 }
-// V650: 食养堂页改版——自上而下恰好 6 块：会员横幅 / 我家专属微课(折叠) / 推荐食养课·全部(折叠) /
+// V650: 食养堂页改版——自上而下：会员横幅 / 我家专属微课(折叠) / 推荐食养课·全部(折叠) /
 // 今日一课(折叠) / 寻味天下(折叠) / 〔当前节气〕节气食养指南(默认展开)；
-// 原「📖 今日饮食文章」区块与头部「🎓 食养教育」胶囊入口移除，食养教育浮层内容全部内联至本页
+// V848: 会员横幅与微课下线、节气食方暂时隐去，「我的专属课堂」与「推荐食养课」合并为页首第一块（默认展开）
 function _fhOpenHall() {
     var old = document.getElementById('fhHallOv');
     if (old) old.remove();
     var oldEdu = document.getElementById('fhEduOv');
     if (oldEdu) oldEdu.remove();
     _FH_HALL_ARTICLES = _fhArticleList(_fhCachedTip());
-    var isMember = isFoodMember();
     // V650: 区块5「寻味天下」每日文章卡片——原样复用，仅包上折叠
     var recHtml = '';
     _fhHallRecipes().slice(0, 6).forEach(function (r) {
@@ -40047,16 +39791,26 @@ function _fhOpenHall() {
             + '<span style="flex:0 0 auto;color:#D1D5DB;">›</span>'
             + '</div>';
     });
-    // V650: 区块2「我家专属微课」——食养教育浮层「我的专属课堂」入口内联（每日专属微课读取逻辑与入口，会员点击仍走原校验）
-    var myClassHtml = '<div onclick="_openMyClassroomFromEdu()" style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #EDE9E3;border-radius:14px;padding:12px 14px;cursor:pointer;">'
-        + '<span style="font-size:19px;flex:0 0 auto;line-height:1;">🎓</span>'
-        + '<div style="flex:1;min-width:0;">'
-        + '<div style="font-size:14px;font-weight:700;color:#374151;line-height:1.4;">我的专属课堂 '
-        + '<span style="font-size:10px;font-weight:600;color:#B45309;background:#FEF3C7;border-radius:6px;padding:1px 5px;">会员</span></div>'
-        + '<div style="font-size:11px;color:#9CA3AF;margin-top:3px;line-height:1.5;">每日专属微课 · 按家庭档案匹配课程系列</div>'
-        + '</div>'
-        + '<span style="color:#D1D5DB;flex:0 0 auto;font-size:16px;">›</span>'
-        + '</div>';
+    // V848: 区块「今日一课」——真正的今日饮食文章卡片（V650 此处曾错放微课卡片）
+    var _art0 = _FH_HALL_ARTICLES[0] || null;
+    var lessonHtml = _art0
+        ? '<div onclick="_fhHallOpenArticle(0)" style="background:#fff;border:1px solid #EDE9E3;border-radius:14px;padding:12px 14px;cursor:pointer;">'
+            + '<div style="font-size:11px;color:#9CA3AF;">' + escapeHtml(_art0.date || '') + '</div>'
+            + '<div style="font-size:15px;font-weight:700;color:#1F2937;line-height:1.5;margin-top:3px;">' + escapeHtml(_art0.title) + '</div>'
+            + (_art0.summary ? '<div style="font-size:12px;color:#6B7280;line-height:1.7;margin-top:6px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">' + escapeHtml(_art0.summary) + '</div>' : '')
+            + '<div style="margin-top:9px;font-size:12px;font-weight:600;color:#EA580C;">阅读全文 ›</div>'
+            + '</div>'
+        : '<div style="font-size:12px;color:#9CA3AF;padding:8px 2px;">今日文章尚未发布</div>';
+    var lessonRight = _art0 ? String(_art0.title || '') : '';
+    // V848: 区块「寻味天下」右侧显示当天寻味标题
+    var xunweiRight = '';
+    try { xunweiRight = String((_fhRecipeOfDay() || {}).title || ''); } catch (e) {}
+    // V848: 区块「我的专属课堂」内联——课程（推荐/全部 + 文件夹下钻）与我的定制课，不再跳独立页
+    var customHtml = '';
+    try {
+        (getCustomCourses() || []).filter(function (c) { return c && c.status === 'published' && c.title; })
+            .forEach(function (c) { try { customHtml += _myClassroomCustomCard(c); } catch (e) {} });
+    } catch (e) {}
     // V650: 区块6「节气食养指南」——复用节气整版指南渲染（宜食五分类+注意事项等），不含文章列表，标题随当前节气动态
     var curTerm = null;
     try { curTerm = getSolarTermForDate(new Date()); } catch (e) {}
@@ -40079,76 +39833,18 @@ function _fhOpenHall() {
         + '</div>'
         + '</div>'
         + '<div style="flex:1;overflow-y:auto;padding:14px 14px 28px;">'
-        // V650: 区块1 会员提示横幅（保留现有那条，非会员才显示）
-        + (isMember ? '' : '<div style="font-size:12px;color:#B45309;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;margin-bottom:12px;line-height:1.6;">🎓 食养会员可解锁全部食养教育课程（图文阅读已免费开放）</div>')
-        // V847: 「今日微课」入口上提到页首——按需生成（点开才生成，当天缓存），不再藏在折叠区
-        + '<div id="fhHallLessonBar"></div>'
-        // V650: 区块2-5 默认折叠，区块6 默认展开；V830kz: 区块0「节气食方」默认展开（往期精选只读）
-        + _kbSecHtml('fhHallSecShifang', '🍵 节气食方', '<div id="fhHallSfAdmin"></div><div id="fhHallSfBox"></div>', true)
-        + _kbSecHtml('fhHallSecClass', '🎓 我家专属微课', myClassHtml, false)
-        + _kbSecHtml('fhHallSecCourses', '📚 推荐食养课 · 全部', '<div id="fhHallEduBody"></div>', false)
-        + _kbSecHtml('fhHallSecLesson', '📖 今日一课', '<div id="fhHallLessonBox"></div>'
-            + '<div onclick="_openDailyTipArchive()" style="margin-top:8px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">食养文章往期回顾 ›</div>', false)
+        // V848: 会员横幅移除（ENABLE_MEMBERSHIP=false，留着是死路）；节气食方暂时隐去（服务端资产与管理后台保留）
+        + _kbSecHtml('fhHallSecClass', '🎓 我的专属课堂', '<div id="fhHallEduBody"></div>' + customHtml, true)
+        + _kbSecHtml('fhHallSecLesson', '📖 今日一课', lessonHtml
+            + '<div onclick="_openDailyTipArchive()" style="margin-top:8px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">食养文章往期回顾 ›</div>', false, lessonRight)
         + _kbSecHtml('fhHallSecXunwei', '🌍 寻味天下', recHtml
-            + '<div onclick="_fhOpenRecipeArchive()" style="margin-top:4px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">往期寻味 ›</div>', false)
+            + '<div onclick="_fhOpenRecipeArchive()" style="margin-top:4px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">往期寻味 ›</div>', false, xunweiRight)
         + _kbSecHtml('fhHallSecGuide', '🍂 ' + (termName || '今日') + '节气食养指南', guideHtml, true)
         + '</div>';
     document.body.appendChild(ov);
     document.body.style.overflow = 'hidden';
-    // V830kz: 拉取服务端往期节气食方（当前精选 + 历期），只读
-    try { _sfRenderHallList(); } catch (e) {}
-    // V650: 区块3 课程列表初始渲染；区块4 今日一课卡片（V847: 微课按需生成，不再自动拉取）
+    // V848: 课堂课程列表初始渲染（节气食方已隐去，不再拉取）
     _fhHallRenderEduBlock();
-    _renderDailyLessonCard('fhHallLessonBox');
-}
-// V847: 食养堂页首「今日微课」入口条——有当天缓存直接看全文；没有则点一下才请求服务端生成
-function _fhHallRenderLessonBar() {
-    var el = document.getElementById('fhHallLessonBar');
-    if (!el) return;
-    var lesson = _todayLesson();
-    var html;
-    if (lesson) {
-        html = '<div onclick="_fhHallOpenLesson()" style="display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#FFF7ED,#FFEDD5);border:1px solid #FDBA74;border-radius:14px;padding:11px 14px;margin-bottom:12px;cursor:pointer;">'
-            + '<span style="font-size:19px;flex:0 0 auto;line-height:1;">🎓</span>'
-            + '<div style="flex:1;min-width:0;">'
-            + '<div style="font-size:11px;color:#B45309;line-height:1.4;">今日微课 · ' + escapeHtml(lesson.date) + '</div>'
-            + '<div style="font-size:14px;font-weight:700;color:#1F2937;line-height:1.45;margin-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">' + escapeHtml(lesson.title || '今日微课') + '</div>'
-            + '</div>'
-            + '<span style="flex:0 0 auto;font-size:12px;font-weight:600;color:#EA580C;">阅读全文 ›</span>'
-            + '</div>';
-    } else if (_dailyLessonBusy) {
-        html = '<div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px dashed #FDBA74;border-radius:14px;padding:11px 14px;margin-bottom:12px;">'
-            + '<span style="font-size:19px;flex:0 0 auto;line-height:1;">🎓</span>'
-            + '<div style="flex:1;min-width:0;font-size:13px;color:#9A3412;line-height:1.5;">正在生成今日微课…</div>'
-            + '</div>';
-    } else {
-        html = '<div onclick="_fhHallOpenLesson()" style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #FED7AA;border-radius:14px;padding:11px 14px;margin-bottom:12px;cursor:pointer;">'
-            + '<span style="font-size:19px;flex:0 0 auto;line-height:1;">🎓</span>'
-            + '<div style="flex:1;min-width:0;">'
-            + '<div style="font-size:14px;font-weight:700;color:#374151;line-height:1.4;">今日微课</div>'
-            + '<div style="font-size:11px;color:#9CA3AF;margin-top:3px;line-height:1.5;">点开即生成 · 结合今日节气与家人情况</div>'
-            + '</div>'
-            + '<span style="flex:0 0 auto;font-size:12px;font-weight:600;color:#EA580C;">生成 ›</span>'
-            + '</div>';
-    }
-    el.innerHTML = html;
-}
-// V847: 点击页首入口——当天已有缓存直接打开全文；没有才请求服务端生成一次并打开
-async function _fhHallOpenLesson() {
-    var lesson = _todayLesson();
-    if (!lesson) {
-        if (_dailyLessonBusy) return;
-        lesson = await _generateDailyLesson(true);
-        try { _renderDailyLessonCard('fhHallLessonBox'); } catch (e) {}
-        if (!lesson) return;
-    }
-    try {
-        _CLASSROOM_CACHE[lesson.id] = {
-            course: { id: lesson.id, title: lesson.title, content: lesson.content, category: 'daily', duration: 2 },
-            kind: 'daily'
-        };
-        _openClassroomCourse(lesson.id, 'daily');
-    } catch (e) {}
 }
 // V650: 食养堂折叠区块通用交互——点标题条展开/收起（chevron 旋转），同页各区块独立
 function _kbSecToggle(id) {
@@ -40159,11 +39855,16 @@ function _kbSecToggle(id) {
     var chev = document.getElementById(id + 'Chev');
     if (chev) chev.style.transform = open ? 'rotate(0deg)' : 'rotate(90deg)';
 }
-function _kbSecHtml(id, title, inner, open) {
+// V848: 标题右侧可带一行当天内容标题（right）——单行截断、无内容则不显示
+function _kbSecHtml(id, title, inner, open, right) {
+    var _r = String(right || '').trim();
     return '<div style="background:#fff;border:1px solid #FED7AA;border-radius:14px;margin-bottom:12px;overflow:hidden;">'
         + '<div onclick="_kbSecToggle(\'' + id + '\')" style="display:flex;align-items:center;gap:8px;padding:12px 14px;cursor:pointer;">'
         + '<span id="' + id + 'Chev" style="flex:0 0 auto;font-size:10px;color:#EA580C;transition:transform .15s;display:inline-block;transform:rotate(' + (open ? 90 : 0) + 'deg);">▶</span>'
-        + '<span style="flex:1;min-width:0;font-size:14px;font-weight:800;color:#EA580C;line-height:1.4;">' + title + '</span>'
+        + '<span style="flex:0 0 auto;font-size:14px;font-weight:800;color:#EA580C;line-height:1.4;">' + title + '</span>'
+        + (_r
+            ? '<span style="flex:1;min-width:0;text-align:right;font-size:12px;font-weight:500;color:#9CA3AF;line-height:1.4;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">' + escapeHtml(_r) + '</span>'
+            : '<span style="flex:1;min-width:0;"></span>')
         + '</div>'
         + '<div id="' + id + '" style="display:' + (open ? 'block' : 'none') + ';padding:2px 14px 12px;">' + inner + '</div>'
         + '</div>';
@@ -40173,7 +39874,7 @@ var _fhHallEduTab = 'reco';
 var _fhHallEduFolderId = null;
 function _fhHallEduSetTab(t) { _fhHallEduTab = (t === 'all') ? 'all' : 'reco'; _fhHallRenderEduBlock(); }
 function _fhHallEduOpenFolder(fid) {
-    if (!isFoodMember()) { _fhShowPaywall(); return; }
+    // V848: 会员闸门移除——课程文件夹直接可进
     _fhHallEduFolderId = fid;
     _fhHallRenderEduBlock();
 }
@@ -40229,7 +39930,7 @@ function _fhHallEduBlockHtml() {
     var tabHtml = '<div style="display:flex;gap:8px;margin:2px 2px 10px;">' + _tabChip('reco', '推荐') + _tabChip('all', '全部') + '</div>';
     var listHtml;
     if (!folders.length) {
-        listHtml = '<div style="background:#fff;border:1px dashed #D1D5DB;border-radius:14px;padding:22px 16px;text-align:center;font-size:13px;color:#6B7280;line-height:1.7;">课程正在上架中<br>稍后再来看看，或先从上方「我家专属微课」进入我的专属课堂学习</div>';
+        listHtml = '<div style="background:#fff;border:1px dashed #D1D5DB;border-radius:14px;padding:22px 16px;text-align:center;font-size:13px;color:#6B7280;line-height:1.7;">课程正在上架中<br>稍后再来看看</div>';
     } else if (!shown.length) {
         listHtml = '<div style="background:#fff;border:1px dashed #D1D5DB;border-radius:14px;padding:18px 16px;text-align:center;font-size:13px;color:#6B7280;line-height:1.7;">暂无匹配你家庭标签的系列，点『全部』浏览完整课程库</div>';
     } else {
@@ -40485,7 +40186,7 @@ async function _fhSubmitCorrection(btn, kind) {
 }
 // V405: 单品加入食记——只写该道菜（菜名+做法），不改动文章里的其他菜品
 function _fhAddDishToPlan(idx) {
-    if (!isFoodMember()) { _fhShowPaywall('🔒 订阅食养会员，解锁海量精美图文食谱与健康指导。'); return; }
+    // V848: 会员闸门移除——寻味天下单品可直接加入食记
     var r = _fhCurRecipe;
     if (!r || !Array.isArray(r.dishes)) return;
     var d = r.dishes[idx];
@@ -40524,7 +40225,7 @@ function _fhAddDishToPlan(idx) {
     setTimeout(function () { showToast('✅ 已填入今日' + mealName + '：' + d.name); }, 220);
 }
 function _fhAddRecipeToPlan(id) {
-    if (!isFoodMember()) { _fhShowPaywall('🔒 订阅食养会员，解锁海量精美图文食谱与健康指导。'); return; }
+    // V848: 会员闸门移除——寻味天下食谱可直接加入计划
     var r = (id && _fhCurRecipe && _fhCurRecipe.id === id) ? _fhCurRecipe : _fhFindRecipe(id);
     if (!r) return;
     var now = new Date();
@@ -40659,9 +40360,8 @@ function _fhEduRender() {
             + '<span style="color:#D1D5DB;flex:0 0 auto;font-size:16px;">›</span>'
             + '</div>';
     };
-    var _premiumBadge = '<span style="font-size:10px;font-weight:600;color:#B45309;background:#FEF3C7;border-radius:6px;padding:1px 5px;">会员</span>';
     var entryHtml = '<div style="font-size:12px;font-weight:700;color:#9CA3AF;margin:2px 2px 8px;">学习入口</div>'
-        + _eduEntry('🎓', '我的专属课堂', '每日专属微课 · 按家庭档案匹配课程系列', '_openMyClassroomFromEdu()', _premiumBadge)
+        + _eduEntry('🎓', '我的专属课堂', '按家庭档案匹配课程系列 · 我的定制课', '_openMyClassroomFromEdu()', '')
         + _eduEntry('🌱', '少年食趣', '亲子探索 · 食育任务（全员可用）', 'openExplorePageFromEdu()');
     if (!folders.length) {
         body.innerHTML = entryHtml + '<div style="background:#fff;border:1px dashed #D1D5DB;border-radius:14px;padding:22px 16px;text-align:center;font-size:13px;color:#6B7280;line-height:1.7;">课程正在上架中<br>稍后再来看看，或先从上方「我的专属课堂」学习已有课程</div>';
@@ -40706,12 +40406,11 @@ function _fhEduSetTab(t) {
     _fhEduRender();
 }
 function _fhEduOpenFolder(fid) {
-    if (!isFoodMember()) { _fhShowPaywall(); return; }
+    // V848: 会员闸门移除
     _fhEduFolderId = fid;
     _fhEduRender();
 }
 function _fhEduOpenArticle(fid, aid) {
-    if (!isFoodMember()) { _fhShowPaywall(); return; }
     if (typeof _myClassroomOpenArticle === 'function') _myClassroomOpenArticle(fid, aid);
 }
 // V445: 食养教育顶部两个学习入口（从「我家」「我的食记」迁入）
@@ -42036,7 +41735,7 @@ function _openSubscribeModal(preferTier) {
         '深度饮食健康复盘与治未病风险预警',
         '孕妇 / 婴儿 / 护眼 / 增高 / 健身 / 养生等专项定制',
         'AI 营养师干预建议，按体质动态调整',
-        '全年龄段食养教育 + 每日专属微课'
+        '全年龄段食养教育 + 我的专属课堂'
     ];
     function benefitRows(items, dotColor) {
         return items.map(function (t) {
@@ -55076,63 +54775,11 @@ function _kbAutoMigrateArchivesOnce() {
             .then(function () { try { _kbFixShiyangSub(); } catch (e) {} }) // V661: 季节条目被误标食方→改回食养
             .then(function () { try { _kbRenameShiyangToShifang(); } catch (e) {} }) // V663: 顶级食养→食方改名同步
             .then(function () { try { _kbSetupShifangCats(); } catch (e) {} }) // V666: 食方子分类扩充
-            .then(function () { var _tl = _todayLesson(); if (_tl) _kbArchiveDailyLesson(_tl); }) // V654: 今日一课补入档（幂等）
             .then(function () { try { renderShiyangContent(); } catch (e) {} })
             .catch(function (e) { console.warn('[V649 自动归档迁移]', e); });
     } catch (e) {}
 }
 
-// ============ V654: 食养堂「今日一课」自动入档饮食文库（食谱→食养→对应季节） ============
-// 幂等：同名或同 kbSrcId 条目跳过；仅超管设备执行；微课拉取成功与每日收编链两处触发
-function _kbArchiveDailyLesson(rec) {
-    try {
-        if (typeof isSuperAdmin !== 'function' || !isSuperAdmin()) return false;
-        if (!rec || !rec.title || !rec.content) return false;
-        if (typeof dietKnowledge === 'undefined' || !Array.isArray(dietKnowledge)) return false;
-        var srcId = 'daily_lesson:' + (rec.date || '');
-        var dup = dietKnowledge.some(function (k) {
-            return k && (String(k.kbSrcId || '') === srcId || String(k.title || '') === String(rec.title));
-        });
-        if (dup) return false;
-        // 季节判定：当日节气 → 标题词 → 月份兜底
-        var season = null;
-        try { season = _kbSeasonByJieqiDate(rec.date) || _kbSeasonByTitleWords(rec.title); } catch (e) {}
-        if (!season) {
-            var m = parseInt(String(rec.date || '').slice(5, 7), 10) || (new Date().getMonth() + 1);
-            season = (m >= 3 && m <= 5) ? '春季' : (m >= 6 && m <= 8) ? '夏季' : (m >= 9 && m <= 11) ? '秋季' : '冬季';
-        }
-        var _ctx = (typeof getCurrentUserContext === 'function') ? getCurrentUserContext() : { id: 'unknown' };
-        dietKnowledge.unshift({
-            id: nextKnowledgeId++,
-            type: 'recipe',
-            title: rec.title,
-            source: 'AI生成',
-            content: String(rec.content),
-            image: '',
-            images: [],
-            categoryId: 'recipe',
-            subCategoryId: '食养',
-            leafCategoryId: season,
-            mainCategory: 'recipe',
-            subCategory: '食养',
-            leafCategory: season,
-            createdAt: Date.now(),
-            sourceType: 'daily_lesson',
-            tags: ['今日一课', String(rec.date || ''), String(rec.solarTerm || '')].filter(Boolean),
-            kbSrcId: srcId,
-            sceneTags: [],
-            auditStatus: '',
-            visibility: 'family',
-            scope: 'family',
-            layer: 'public',
-            createdBy: _ctx.id || 'unknown',
-            shareScope: 'none'
-        });
-        saveDietKnowledge();
-        console.log('[V654 今日一课入档] ' + rec.title + ' → 食谱/食养/' + season);
-        return true;
-    } catch (e) { console.warn('[V654 今日一课入档]', e); return false; }
-}
 function renderShiyangContent() {
     const emptyEl = document.getElementById('categoryContentEmpty');
     const listEl = document.getElementById('categoryContentList');
@@ -98149,7 +97796,7 @@ window.addEventListener('error', function(e) {
 
 console.log('🍳 家肴记 v1.0 已完整加载！');
 
-// V847: 今日微课改为按需生成——不再在启动 8 秒后自动拉取，用户点开「今日微课」才生成（当天缓存）
+// V848: 今日微课已下线——启动时不再有任何微课自动拉取/生成
 </script>
 
 <!-- 食知模块：知识详情页 -->
