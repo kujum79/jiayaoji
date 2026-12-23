@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V862-20261223-全局let批量改var防TDZ'
+        var APP_VER = 'V862-20261223-fridgeItems解析容错'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -19443,17 +19443,19 @@ function _normalizeFridgeItemsV553(list) {
     return merged;
 }
 
-let fridgeItems = JSON.parse(lsGet('fridgeItems')) || [];
+// V862-fix: JSON.parse 加 try-catch（localStorage 数据损坏时不再中断整个 script 块）
+var fridgeItems = [];
+try { fridgeItems = JSON.parse(lsGet('fridgeItems')) || []; } catch (e) { console.warn('[fridgeItems 解析失败]', e); }
 // V553: 冰箱数据归一（用完清零 / 同名合并 / 过期标记），每天首次打开执行一次
 try { fridgeItems = _normalizeFridgeItemsV553(fridgeItems); } catch (e) {}
-let pendingFoodStorage = null;
-let pendingPurchaseAlert = null;
-let currentFridgeView = 'expiring'; // expiring / storage / category
-let currentStorageFilter = 'all'; // all / 冷藏 / 常温 / 冷冻
-let currentCategoryFilter = 'all'; // all / 主粮 / 蔬菜 / 水果 / 肉蛋奶 / 水产 / 调料 / 干货药材 / 饮料零食 / 冷冻 / 方便食品
-let currentShoppingCategoryFilter = 'all';
-let _confirmYesCallback = null;
-let _confirmNoCallback = null;
+var pendingFoodStorage = null;
+var pendingPurchaseAlert = null;
+var currentFridgeView = 'expiring'; // expiring / storage / category
+var currentStorageFilter = 'all'; // all / 冷藏 / 常温 / 冷冻
+var currentCategoryFilter = 'all'; // all / 主粮 / 蔬菜 / 水果 / 肉蛋奶 / 水产 / 调料 / 干货药材 / 饮料零食 / 冷冻 / 方便食品
+var currentShoppingCategoryFilter = 'all';
+var _confirmYesCallback = null;
+var _confirmNoCallback = null;
 
 const FOOD_CATEGORIES = ['主粮', '蔬菜', '水果', '肉蛋奶', '水产', '调味品', '干货药材', '饮料零食', '方便食品'];
 const FOOD_ICONS = { '主粮': '🌾', '蔬菜': '🥬', '水果': '🍎', '肉蛋奶': '🥩', '水产': '🐟', '调味品': '🧂', '调料': '🧂', '干货药材': '🥜', '饮料零食': '🧃', '冷冻': '🧊', '方便食品': '🍜' };
