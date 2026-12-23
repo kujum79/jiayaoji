@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V859-20261223-已加入行读对plan层与确认菜'
+        var APP_VER = 'V860-20261223-已加入菜可单道移除'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38646,7 +38646,7 @@ function _qpRenderPlans(plans) {
                 var meta = _dm[nm] || {};
                 var confirmed = meta.confirmed === true;
                 var nonAi = /^(manual|knowledge|shopping|existing|preferred)$/.test(String(meta.source || ''));
-                if (confirmed || nonAi) { _seen[nm] = 1; _mpMealList.push({ name: nm }); }
+                if (confirmed || nonAi) { _seen[nm] = 1; _mpMealList.push({ name: nm, src: 'cal' }); }
             });
         }
         // 2. mealPlans 当前日期当前餐次（食养堂食方卡片走这里）
@@ -38654,7 +38654,7 @@ function _qpRenderPlans(plans) {
         if (Array.isArray(_md2)) {
             _md2.forEach(function(d) {
                 var nm = String((d && d.name) || d || '').trim();
-                if (nm && !_seen[nm]) { _seen[nm] = 1; _mpMealList.push({ name: nm }); }
+                if (nm && !_seen[nm]) { _seen[nm] = 1; _mpMealList.push({ name: nm, src: 'mp' }); }
             });
         }
         // V852: 「加入此餐」撤销入口——常驻在「📌 已加入」行右侧；切换餐次/Tab 或下次操作后失效
@@ -38666,9 +38666,10 @@ function _qpRenderPlans(plans) {
         } catch (e) {}
         if (_mpMealList.length || _undoBtn) {
             var _userChips = _mpMealList.map(function(md) {
-                return '<label style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;cursor:pointer;margin:0 6px 0 0;font-size:12px;" title="已加入">'
+                return '<span style="display:inline-flex;align-items:center;gap:2px;padding:2px 6px;margin:0 6px 0 0;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:999px;font-size:12px;">'
                      + '<span style="color:#059669;font-weight:600;">' + escapeHtml(md.name) + '</span>'
-                     + '</label>';
+                     + '<button type="button" onclick="_qpRemoveAddedDish(\'' + md.src + '\',\'' + _qpDK + '\',\'' + _qpMeal + '\',\'' + encodeURIComponent(md.name) + '\')" title="移除这道菜" style="flex:0 0 auto;width:16px;height:16px;line-height:14px;padding:0;border:none;border-radius:50%;background:#DCFCE7;color:#16A34A;font-size:12px;font-weight:700;cursor:pointer;">×</button>'
+                     + '</span>';
             }).join('');
             userAddedHtml = '<div style="margin-top:8px;margin-bottom:4px;display:flex;align-items:flex-start;flex-wrap:wrap;">'
                 + '<div style="font-size:12px;font-weight:700;color:#059669;margin-right:6px;flex-shrink:0;">📌 已加入</div>'
@@ -38952,6 +38953,38 @@ function _qpUndoLast() {
     try { _qpLoadPlans(); } catch (e) {}
     try { _qpUpdateFooter(); } catch (e) {}
     try { showToast('↩️ 已撤销：' + u.count + ' 道菜已从本餐移除，冰箱与采购清单已还原'); } catch (e) {}
+}
+// V860: 已加入行「×」移除单道菜——按来源从对应账里删掉并刷新列表
+function _qpRemoveAddedDish(src, dateKey, mealKey, encName) {
+    var name = decodeURIComponent(encName || '');
+    if (!name) return;
+    try {
+        if (src === 'cal') {
+            // 来自 dietCalendar：把该菜标为未确认（从"已加入"行消失），保留菜在 plan.dishes 中不破坏 AI 列表
+            var cal = getDietCalendar() || {};
+            var slot = (cal[dateKey] || {})[mealKey];
+            var plan = slot && slot.plan;
+            if (plan && plan.dishMeta && plan.dishMeta[name]) {
+                plan.dishMeta[name].confirmed = false;
+            }
+            saveDietCalendar(cal);
+        } else {
+            // 来自 mealPlans（食养堂食方卡片/三餐计划）：从该餐数组移除
+            var mp = {};
+            try { mp = JSON.parse(lsGet('mealPlans') || '{}') || {}; } catch (e) { mp = {}; }
+            var day = mp[dateKey] || {};
+            var list = Array.isArray(day[mealKey]) ? day[mealKey] : [];
+            day[mealKey] = list.filter(function(d) {
+                var nm = String((d && d.name) || d || '').trim();
+                return nm !== name;
+            });
+            mp[dateKey] = day;
+            lsSet('mealPlans', JSON.stringify(mp));
+        }
+    } catch (e) { console.warn('_qpRemoveAddedDish err', e); }
+    try { _qpLoadPlans(); } catch (e) {}
+    try { _qpUpdateFooter(); } catch (e) {}
+    try { showToast('已移除：' + name); } catch (e) {}
 }
 function _qpApplySelected() {
     var cbs = document.querySelectorAll('.qp-dish-cb:checked');
