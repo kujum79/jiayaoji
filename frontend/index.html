@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V845-20261223-出生年月日时与偏好合并'
+        var APP_VER = 'V846-20261223-食养堂管理分层与当季食方'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -40992,6 +40992,28 @@ function _sfMealLabel(k) {
     return '';
 }
 function _sfTermLabel(item) { return ((item && item.term) || '节气') + '食方'; }
+
+// V846: 节气 → 季节（食养堂「节气食方」只展示当季）
+var _SF_TERM_SEASON = {
+    '立春': '春', '雨水': '春', '惊蛰': '春', '春分': '春', '清明': '春', '谷雨': '春',
+    '立夏': '夏', '小满': '夏', '芒种': '夏', '夏至': '夏', '小暑': '夏', '大暑': '夏',
+    '立秋': '秋', '处暑': '秋', '白露': '秋', '秋分': '秋', '寒露': '秋', '霜降': '秋',
+    '立冬': '冬', '小雪': '冬', '大雪': '冬', '冬至': '冬', '小寒': '冬', '大寒': '冬'
+};
+function _sfTermSeason(term) {
+    var s = String(term || '').trim();
+    for (var k in _SF_TERM_SEASON) { if (s.indexOf(k) >= 0) return _SF_TERM_SEASON[k]; }
+    return '';
+}
+function _sfCurrentSeason() {
+    try {
+        var t = getSolarTermForDate(new Date());
+        var name = (t && t.name) || '';
+        if (_SF_TERM_SEASON[name]) return _SF_TERM_SEASON[name];
+    } catch (e) {}
+    var m = new Date().getMonth() + 1;
+    return (m >= 3 && m <= 5) ? '春' : (m >= 6 && m <= 8) ? '夏' : (m >= 9 && m <= 11) ? '秋' : '冬';
+}
 function _sfSeasonLeaf(term) {
     var i = _SF_TERMS.indexOf(String(term || '').trim());
     if (i < 0) {
@@ -41193,8 +41215,9 @@ function _sfComposeContent(item) {
 function _sfRenderHallList() {
     var box = document.getElementById('fhHallSfBox');
     if (!box) return;
+    // V846: 管理入口（AI 生成候选 / 精选管理）已迁到「食养堂管理 › 节气食方」，公开页不再显示
     var adm = document.getElementById('fhHallSfAdmin');
-    if (adm) adm.innerHTML = _sfIsSuper() ? _sfAdminBarHtml() : '';
+    if (adm) adm.innerHTML = '';
     box.innerHTML = '<div style="font-size:12px;color:#9CA3AF;padding:6px 2px;">加载中…</div>';
     fetch('/api/shifang/list?limit=60', { cache: 'no-store' })
         .then(function (r) { return r.json(); })
@@ -41202,9 +41225,15 @@ function _sfRenderHallList() {
             var box2 = document.getElementById('fhHallSfBox');
             if (!box2) return;
             var items = (out && out.ok && Array.isArray(out.items)) ? out.items : [];
+            // V846: 只展示当季食方（节气无法识别的条目保留，避免列表意外为空）
+            var _season846 = _sfCurrentSeason();
+            items = items.filter(function (it) {
+                var s = _sfTermSeason(it && it.term);
+                return !s || s === _season846;
+            });
             _sfHallItems = items;
             if (!items.length) {
-                box2.innerHTML = '<div style="font-size:12px;color:#9CA3AF;padding:6px 2px;line-height:1.7;">超管精选后，这里会显示历期节气食方</div>';
+                box2.innerHTML = '<div style="font-size:12px;color:#9CA3AF;padding:6px 2px;line-height:1.7;">本季（' + _season846 + '）暂无食方，超管精选后在此展示</div>';
                 return;
             }
             box2.innerHTML = items.map(function (it, i) {
@@ -41340,12 +41369,7 @@ function _sfPostFeature(payload) {
 var _sfCandItems = [];   // 本次 AI 生成的候选食方
 var _sfAdminItems = [];  // 精选后台列表（往期精选）
 
-function _sfAdminBarHtml() {
-    return '<div style="display:flex;gap:8px;margin:2px 0 10px;">'
-        + '<button type="button" onclick="_sfOpenGenDialog()" style="flex:1;padding:8px 6px;border:1px solid #FDBA74;background:#FFF7ED;color:#EA580C;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">🤖 AI 生成候选</button>'
-        + '<button type="button" onclick="_sfOpenAdminPanel()" style="flex:1;padding:8px 6px;border:1px solid #E5E7EB;background:#fff;color:#374151;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;">🛠 精选管理</button>'
-        + '</div>';
-}
+// V846: 原公开页管理条已移除（入口迁到「食养堂管理 › 节气食方」）
 function _sfOvShell(id, title, bodyHtml) {
     var old = document.getElementById(id);
     if (old) old.remove();
@@ -43143,7 +43167,7 @@ function _fhdAdd(date, articleIds) {
 }
 // V140: 每日草稿生成（每天首次打开自动触发；超管可在归档页手动强制再来一批）
 var _fhDraftBusy = false;
-async function _fhEnsureDailyDrafts(force) {
+async function _fhEnsureDailyDrafts(force, ct) {
     if (_fhDraftBusy) return 0;
     var today = dateToKey(new Date());
     if (!force) {
@@ -43170,7 +43194,7 @@ async function _fhEnsureDailyDrafts(force) {
         try {
             resp = await fetch('/api/food-hall/generate-drafts', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ date: today, city: _getWeatherCity(), solarTerm: term, weather: w }), // contentType 留空：饮食 3 篇 + 食谱 3 篇
+                body: JSON.stringify((function () { var b = { date: today, city: _getWeatherCity(), solarTerm: term, weather: w }; if (ct) b.contentType = ct; return b; })()), // V846: 传 ct 时只生成该类型；不传则仍是饮食 3 篇 + 食谱 3 篇
                 signal: _ctrl ? _ctrl.signal : undefined
             });
         } catch (eNet) {
@@ -43229,6 +43253,60 @@ var _FH_MGR_TABS = [
     { k: 'draftbox', n: '📂 备选草稿箱' },
     { k: 'stale', n: '🧹 过期巡检' }
 ];
+// V846: 第一层「内容类型」切换（今日一课 / 寻味天下 / 节气食方）
+var _fhMgrType = 'diet_article';
+var _FH_MGR_TYPES = [
+    { k: 'diet_article', n: '今日一课' },
+    { k: 'recipe_article', n: '寻味天下' },
+    { k: 'shifang', n: '节气食方' }
+];
+function _fhMgrSetType(k) {
+    _fhMgrType = k;
+    if (_fhMgrStaleAll) _fhMgrStale = _fhMgrStaleFilterByType(_fhMgrStaleAll);
+    _fhMgrRender();
+}
+// V846: 过期巡检结果按当前类型过滤（保留全量副本，切换类型时重算）
+var _fhMgrStaleAll = null;
+function _fhMgrStaleFilterByType(src) {
+    if (!src || !Array.isArray(src.items)) return src;
+    var items = src.items.filter(function (it) { return ((it && it.contentType) || 'diet_article') === _fhMgrType; });
+    var o = {};
+    for (var k in src) { o[k] = src[k]; }
+    o.items = items;
+    o.count = items.length;
+    return o;
+}
+// V846: 节气食方页（无状态 Tab，只有「AI 生成候选」+「精选管理」）
+function _fhMgrShifangHtml() {
+    return '<div style="margin:12px 14px 0;padding:10px 12px;background:#FEF3C7;border-radius:10px;font-size:12px;color:#B45309;line-height:1.6;">'
+        + '🍲 在此生成 AI 候选食方并做精选；设为精选后即成为「今日精选」，并在食养堂的当季食方列表中展示。</div>'
+        + '<div style="margin:12px 14px 0;display:flex;gap:8px;">'
+        + '<button type="button" onclick="_sfOpenGenDialog()" style="flex:1;border:none;background:#F97316;color:#fff;font-size:13px;font-weight:700;border-radius:12px;padding:12px 6px;cursor:pointer;">🤖 AI 生成候选</button>'
+        + '<button type="button" onclick="_sfOpenAdminPanel()" style="flex:1;border:1px solid #F97316;background:#FFF3E2;color:#9A3412;font-size:13px;font-weight:700;border-radius:12px;padding:12px 6px;cursor:pointer;">🛠 精选管理</button>'
+        + '</div>'
+        + '<div id="fhMgrSfOverview" style="margin:12px 14px;font-size:12px;color:#6B7280;line-height:1.7;">加载中…</div>';
+}
+function _fhMgrShifangOverview() {
+    var el = document.getElementById('fhMgrSfOverview');
+    if (!el) return;
+    fetch('/api/shifang/list?limit=60', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (out) {
+            var el2 = document.getElementById('fhMgrSfOverview');
+            if (!el2) return;
+            var items = (out && out.ok && Array.isArray(out.items)) ? out.items : [];
+            var cur = items.filter(function (it) { return it && it.isFeatured; })[0];
+            var season = _sfCurrentSeason();
+            var inSeason = items.filter(function (it) { var s = _sfTermSeason(it && it.term); return !s || s === season; }).length;
+            el2.innerHTML = '当前精选：' + (cur ? escapeHtml(_sfTermLabel(cur) + ' · ' + (cur.title || '')) : '（未设置）')
+                + '<br>已精选食方：' + items.length + ' 条（本季 ' + season + '：' + inSeason + ' 条）'
+                + '<br>提示：食养堂只展示当季食方，其余季节的精选在「精选管理」里查看。';
+        })
+        .catch(function () {
+            var el3 = document.getElementById('fhMgrSfOverview');
+            if (el3) el3.textContent = '概览加载失败';
+        });
+}
 var _fhMgrAiPending = []; var _fhMgrAiPendingAt = 0;
 // V402: 双轨候选池（服务端 /api/food-hall/candidates）
 var _fhMgrCands = null; var _fhMgrCandsAt = 0;
@@ -43258,6 +43336,7 @@ function _openFoodHallMgr() {
     try { ok = !!(isSuperAdmin() || getCurrentUserContext().isSuperAdmin); } catch (e) {} // 双通道与入口显示一致
     if (!ok) { showToast && showToast('仅超级管理员可访问'); return; }
     _fhMgrTab = 'ai_pending';
+    _fhMgrType = 'diet_article';   // V846: 每次打开回到「今日一课」
     var ov = document.createElement('div');
     ov.id = 'fhMgrOv';
     ov.style.cssText = 'position:fixed;inset:0;z-index:10002;background:rgba(31,41,55,0.35);display:flex;justify-content:center;';
@@ -43266,10 +43345,11 @@ function _openFoodHallMgr() {
         + '<div style="flex-shrink:0;background:white;border-bottom:1px solid #F3E9DC;padding:10px 16px;display:flex;align-items:center;gap:8px;">'
         + '<button type="button" onclick="_closeFoodHallMgr()" style="border:none;background:none;font-size:18px;color:#6B7280;cursor:pointer;padding:2px 6px;line-height:1;">←</button>'
         + '<span style="font-size:15px;font-weight:700;color:#1F2937;">食养堂管理</span></div>'
+        + '<div id="fhMgrTypes" style="flex-shrink:0;display:flex;gap:6px;background:white;padding:8px 10px 6px;border-bottom:1px solid #F3E9DC;"></div>'
         + '<div id="fhMgrTabs" style="flex-shrink:0;display:flex;background:white;padding:0 8px 0;border-bottom:1px solid #F3E9DC;"></div>'
         + '<div id="fhMgrList" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;"></div>'
         + '<div style="flex-shrink:0;background:white;border-top:1px solid #F3E9DC;padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;">'
-        + '<button type="button" onclick="_fhMgrRegen(this)" style="flex:1;border:none;background:#FFF3E2;color:#9A3412;font-size:13px;font-weight:600;border-radius:10px;padding:10px 6px;cursor:pointer;">🔄 重新生成 3+3 篇</button>'
+        + '<button type="button" id="fhMgrRegenBtn" onclick="_fhMgrRegen(this)" style="flex:1;border:none;background:#FFF3E2;color:#9A3412;font-size:13px;font-weight:600;border-radius:10px;padding:10px 6px;cursor:pointer;">🔄 重新生成 3+3 篇</button>'
         + '<button type="button" onclick="_fhMgrUpload()" style="flex:1;border:none;background:#FFF3E2;color:#9A3412;font-size:13px;font-weight:600;border-radius:10px;padding:10px 6px;cursor:pointer;">📤 上传文件</button>'
         + '<button type="button" onclick="_fhMgrScan()" style="flex:1;border:none;background:#F97316;color:white;font-size:13px;font-weight:600;border-radius:10px;padding:10px 6px;cursor:pointer;">📷 扫描件</button>'
         + '<input type="file" id="fhMgrFile" accept=".md,.txt" style="display:none" onchange="_fhMgrFileChosen(this)">'
@@ -43429,7 +43509,31 @@ function _fhMgrRender() {
     var tabsEl = document.getElementById('fhMgrTabs');
     var listEl = document.getElementById('fhMgrList');
     if (!tabsEl || !listEl) return;
-    var arts = _fhRead();
+    // V846: 第一层「内容类型」切换条
+    var _typesEl = document.getElementById('fhMgrTypes');
+    if (_typesEl) {
+        _typesEl.innerHTML = _FH_MGR_TYPES.map(function (t) {
+            var on = _fhMgrType === t.k;
+            return '<button type="button" onclick="_fhMgrSetType(\'' + t.k + '\')" style="flex:1;min-width:0;border:1px solid ' + (on ? '#F97316' : '#F3E9DC') + ';background:' + (on ? '#FFF3E2' : '#fff') + ';color:' + (on ? '#C2410C' : '#6B7280') + ';font-size:12px;font-weight:' + (on ? '700' : '500') + ';border-radius:9px;padding:7px 4px;cursor:pointer;">' + t.n + '</button>';
+        }).join('');
+    }
+    var _regenBtn = document.getElementById('fhMgrRegenBtn');
+    // V846: 节气食方页 —— 无状态 Tab，只有「AI 生成候选」+「精选管理」
+    if (_fhMgrType === 'shifang') {
+        tabsEl.style.display = 'none';
+        if (_regenBtn) _regenBtn.style.display = 'none';
+        listEl.innerHTML = _fhMgrShifangHtml();
+        _fhMgrShifangOverview();
+        return;
+    }
+    tabsEl.style.display = 'flex';
+    if (_regenBtn) {
+        _regenBtn.style.display = '';
+        _regenBtn.textContent = (_fhMgrType === 'recipe_article' ? '🔄 重新生成 3 篇（寻味天下）' : '🔄 重新生成 3 篇（今日一课）');
+    }
+    var arts = _fhRead().filter(function (x) {
+        return ((x && x.contentType) || 'diet_article') === _fhMgrType;
+    });
     var isPending = function (x) { return !!x && x.status === 'pending'; };
     var isPublishedArt = function (x) { return !!x && (x.isPublished === true || x.status === 'published'); };
     var isDraftBox = function (x) { return !!x && ['draft', 'archived', 'rejected', 'pending_review'].indexOf(x.status) >= 0; };
@@ -43475,7 +43579,7 @@ function _fhMgrRender() {
     }).join('') + tail + '<div style="height:16px;"></div>';
 }
 function _fhMgrEmptyHtml(tab) {
-    if (tab === 'ai_pending') return '<div style="padding:60px 20px;text-align:center;color:#9CA3AF;font-size:13px;line-height:1.9;">暂无 AI 待审文章<br><span style="font-size:11px;color:#D1D5DB;">每天凌晨自动生成；也可点底部「🔄 重新生成 3+3 篇」</span></div>';
+    if (tab === 'ai_pending') return '<div style="padding:60px 20px;text-align:center;color:#9CA3AF;font-size:13px;line-height:1.9;">暂无 AI 待审文章<br><span style="font-size:11px;color:#D1D5DB;">每天凌晨自动生成；也可点底部「🔄 重新生成 3 篇」</span></div>';
     if (tab === 'published') return '<div style="padding:60px 20px;text-align:center;color:#9CA3AF;font-size:13px;line-height:1.9;">暂无已发布文章<br><span style="font-size:11px;color:#D1D5DB;">在「AI待审」或「备选草稿箱」里发布后会出现在这里</span></div>';
     return '<div style="padding:60px 20px;text-align:center;color:#9CA3AF;font-size:13px;line-height:1.9;">备选草稿箱是空的<br><span style="font-size:11px;color:#D1D5DB;">被淘汰、下架或驳回的文章都会汇集到这里</span></div>';
 }
@@ -43560,7 +43664,8 @@ async function _fhMgrScanStale(btn) {
             showToast && showToast((out && out.error) || '扫描失败，请稍后重试');
             return;
         }
-        _fhMgrStale = out;
+        _fhMgrStaleAll = out;                          // V846: 保留全量，列表按当前类型过滤
+        _fhMgrStale = _fhMgrStaleFilterByType(out);
         _fhMgrTab = 'stale';
         _fhMgrRender();
         showToast && showToast('扫描完成：' + out.scanned + ' 篇已发布，发现 ' + out.count + ' 篇违规');
@@ -43953,7 +44058,8 @@ function _fhMgrRegen(btn) {
     if (!btn) return;
     var old = btn.textContent;
     btn.textContent = '生成中…'; btn.disabled = true;
-    _fhEnsureDailyDrafts(true).then(function (n) {
+    // V846: 只重新生成当前类型（今日一课 / 寻味天下）
+    _fhEnsureDailyDrafts(true, _fhMgrType).then(function (n) {
         btn.textContent = old; btn.disabled = false;
         showToast && showToast(n ? ('已生成 ' + n + ' 篇草稿') : '生成失败，请稍后再试');
         _fhMgrRender();
