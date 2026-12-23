@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V850-20261223-首屏三篇与全部入口'
+        var APP_VER = 'V851-20261223-寻味封面按城市区分'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -39558,27 +39558,49 @@ function _fhTrackOf(ct) { try { return _fhTracks && _fhTracks[ct] ? _fhTracks[ct
 var _FH_REAL_PHOTOS = [
     ['重庆|山城美食|渝味', 'images/xunwei/chongqing.jpg'],
     ['鲁菜|山东|齐鲁|济南|葱烧海参|糖醋鲤鱼', 'images/xunwei/shandong.jpg'],
-    ['粤菜|广东|广州|岭南|早茶|烧腊|老火汤', 'images/xunwei/guangdong.jpg'],
-    ['川菜|四川|成都|天府|回锅肉|麻婆豆腐', 'images/xunwei/sichuan.jpg'],
-    ['苏菜|江苏|南京|苏州|淮扬|金陵', 'images/xunwei/jiangsu.jpg'],
-    ['浙菜|浙江|杭州|西湖|东坡', 'images/xunwei/zhejiang.jpg'],
-    ['闽菜|福建|厦门|福州|佛跳墙', 'images/xunwei/fujian.jpg'],
+    ['粤菜|广东|广州|岭南|早茶|烧腊|老火汤|潮汕|潮州|汕头|揭阳|客家|香港|澳门', 'images/xunwei/guangdong.jpg'],
+    ['川菜|四川|成都|天府|回锅肉|麻婆豆腐|乐山|自贡', 'images/xunwei/sichuan.jpg'],
+    ['苏菜|江苏|南京|苏州|淮扬|金陵|扬州|无锡', 'images/xunwei/jiangsu.jpg'],
+    ['浙菜|浙江|杭州|西湖|东坡|宁波|绍兴', 'images/xunwei/zhejiang.jpg'],
+    ['闽菜|福建|厦门|福州|佛跳墙|泉州|漳州', 'images/xunwei/fujian.jpg'],
     ['湘菜|湖南|长沙|剁椒|小炒肉', 'images/xunwei/hunan.jpg'],
     ['徽菜|安徽|黄山|臭鳜鱼', 'images/xunwei/anhui.jpg'],
     ['北京|京菜|烤鸭', 'images/xunwei/beijing.jpg'],
     ['上海|本帮|沪上|狮子头', 'images/xunwei/shanghai.jpg'],
     ['陕西|西安|肉夹馍|泡馍|长安', 'images/xunwei/xian.jpg'],
-    ['东北|锅包肉|哈尔滨|长春|沈阳', 'images/xunwei/dongbei.jpg'],
-    ['新疆|乌鲁木齐|羊肉串|烤串', 'images/xunwei/xinjiang.jpg'],
-    ['云南|昆明|过桥米线|滇味', 'images/xunwei/yunnan.jpg'],
-    ['贵州|贵阳|酸汤', 'images/xunwei/guizhou.jpg'],
+    ['东北|锅包肉|哈尔滨|长春|沈阳|大连|延吉', 'images/xunwei/dongbei.jpg'],
+    ['新疆|乌鲁木齐|羊肉串|烤串|喀什|伊犁', 'images/xunwei/xinjiang.jpg'],
+    ['云南|昆明|过桥米线|滇味|大理|丽江|香格里拉|西双版纳', 'images/xunwei/yunnan.jpg'],
+    ['贵州|贵阳|酸汤|遵义', 'images/xunwei/guizhou.jpg'],
     ['天津|煎饼果子', 'images/xunwei/tianjin.jpg'],
-    ['湖北|武汉|热干面|藕汤', 'images/xunwei/hubei.jpg'],
-    ['广西|桂林|南宁|螺蛳粉', 'images/xunwei/guangxi.jpg'],
-    ['甘肃|兰州|牛肉面', 'images/xunwei/gansu.jpg'],
-    ['海南|文昌鸡', 'images/xunwei/hainan.jpg'],
-    ['台北|台湾|九份|卤肉饭', 'images/xunwei/taiwan.jpg']
+    ['湖北|武汉|热干面|藕汤|荆州|宜昌', 'images/xunwei/hubei.jpg'],
+    ['广西|桂林|南宁|螺蛳粉|阳朔|柳州', 'images/xunwei/guangxi.jpg'],
+    ['甘肃|兰州|牛肉面|敦煌|张掖', 'images/xunwei/gansu.jpg'],
+    ['海南|文昌鸡|三亚|海口', 'images/xunwei/hainan.jpg'],
+    ['台北|台湾|九份|卤肉饭|高雄|台南', 'images/xunwei/taiwan.jpg']
 ];
+// V851: 未命中自托管实拍图时，按标题里的城市名生成专属封面（每篇不同，不再共用 default.jpg）
+function _fhCityCover(title) {
+    var m = /寻味([^：:，,、\s]{1,8})/.exec(String(title || ''));
+    var name = m ? m[1].replace(/[<>&"']/g, '') : '';
+    if (!name) return '';
+    var palettes = [
+        ['#FDBA74', '#EA580C'], ['#FCD34D', '#D97706'], ['#86EFAC', '#16A34A'], ['#93C5FD', '#2563EB'],
+        ['#F9A8D4', '#DB2777'], ['#C4B5FD', '#7C3AED'], ['#5EEAD4', '#0D9488'], ['#FCA5A5', '#DC2626']
+    ];
+    var h = 0;
+    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 9973;
+    var p = palettes[h % palettes.length];
+    var fs = name.length <= 2 ? 64 : (name.length === 3 ? 52 : (name.length === 4 ? 42 : 32));
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">'
+        + '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+        + '<stop offset="0" stop-color="' + p[0] + '"/><stop offset="1" stop-color="' + p[1] + '"/></linearGradient></defs>'
+        + '<rect width="320" height="240" fill="url(#g)"/>'
+        + '<text x="160" y="' + (fs >= 52 ? 128 : 122) + '" text-anchor="middle" font-size="' + fs + '" font-weight="700" fill="#ffffff" font-family="PingFang SC,Microsoft YaHei,sans-serif">' + name + '</text>'
+        + '<text x="160" y="172" text-anchor="middle" font-size="20" fill="#ffffff" fill-opacity="0.88" font-family="PingFang SC,Microsoft YaHei,sans-serif">寻味天下</text>'
+        + '</svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
 function _fhRealPhoto(text) {
     text = String(text || '');
     if (!text) return '';
@@ -39592,7 +39614,8 @@ function _fhRecipeFromArticle(a) {
     if (!a) return null;
     // V594: 真实照片优先（按地域关键词匹配自托管图）
     // V605: 弃用 pollinations AI 兜底（免费额度限流会返回"Free limit reached"占位卡），无匹配统一用自托管通用家常菜图
-    var cover = _fhRealPhoto((a.title || '') + ' ' + (a.summary || '')) || 'images/xunwei/default.jpg';
+    // V851: 依次取 自托管实拍图 → 城市名生成封面 → 通用兜底（不再所有文章共用 default.jpg）
+    var cover = _fhRealPhoto((a.title || '') + ' ' + (a.summary || '')) || _fhCityCover(a.title) || 'images/xunwei/default.jpg';
     return {
         id: a.id || ('fhr_srv_' + (a.date || '')),
         title: a.title || '',
