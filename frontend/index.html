@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V848-20261223-食养堂课堂合并与会员闸门移除'
+        var APP_VER = 'V849-20261223-寻味最新在前与往期入口修复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -39672,6 +39672,14 @@ function _fhHallRecipes() {
         });
     } catch (e) {}
     _FHR_RECIPES.forEach(function (r) { push(r); });
+    // V849: 最新在前——按日期降序；无日期的内置经典排最后（同日保持原有先后）
+    list.sort(function (a, b) {
+        var da = String(a.date || ''), db = String(b.date || '');
+        if (da === db) return 0;
+        if (!da) return 1;
+        if (!db) return -1;
+        return db.localeCompare(da);
+    });
     return list;
 }
 function _fhFindRecipe(id) {
@@ -39685,11 +39693,10 @@ function _fhCloseRecipeArchive() {
     var ov = document.getElementById('fhRecArcOv');
     if (ov) ov.remove();
 }
-function _fhOpenRecipeArchive() {
-    var old = document.getElementById('fhRecArcOv');
-    if (old) old.remove();
+// V849: 往期寻味行渲染（开页一次 + 服务端归档到货后重渲）
+function _fhRecArcRowsHtml() {
     _fhArcRecipes = (_fhHallRecipes() || []).filter(function (r) { return r && r.title; });
-    var rows = _fhArcRecipes.map(function (r, i) {
+    return _fhArcRecipes.map(function (r, i) {
         var img = r.coverImage || '';
         return '<div onclick="_fhOpenRecipeArchiveAt(' + i + ')" style="display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #F3E9DC;border-radius:12px;padding:10px;margin-bottom:8px;cursor:pointer;">'
             + (img ? '<img src="' + escapeAttr(img) + '" alt="" loading="lazy" style="flex:0 0 auto;width:56px;height:56px;border-radius:8px;object-fit:cover;" onerror="this.style.display=\'none\'">' : '')
@@ -39698,18 +39705,37 @@ function _fhOpenRecipeArchive() {
             + '<div style="margin-top:2px;font-size:14px;font-weight:700;color:#1F2937;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">' + escapeHtml(r.title) + '</div>'
             + '</div></div>';
     }).join('');
+}
+function _fhOpenRecipeArchive() {
+    var old = document.getElementById('fhRecArcOv');
+    if (old) old.remove();
+    var rows = _fhRecArcRowsHtml();
     var ov = document.createElement('div');
     ov.id = 'fhRecArcOv';
-    ov.style.cssText = 'position:fixed;inset:0;z-index:10002;background:#FDF8F2;display:flex;flex-direction:column;max-width:430px;margin:0 auto;';
+    // V849: 从食养堂/食养教育打开时必须高于该浮层（fhHallOv=100006），否则被盖住看不见
+    var _recArcZ = (document.getElementById('fhHallOv') || document.getElementById('fhEduOv')) ? 100008 : 10002;
+    ov.style.cssText = 'position:fixed;inset:0;z-index:' + _recArcZ + ';background:#FDF8F2;display:flex;flex-direction:column;max-width:430px;margin:0 auto;';
     ov.innerHTML = '<div style="flex-shrink:0;background:white;border-bottom:1px solid #F3E9DC;padding:10px 16px;display:flex;align-items:center;gap:8px;">'
         + '<button type="button" onclick="_fhCloseRecipeArchive()" style="border:none;background:none;font-size:18px;color:#6B7280;cursor:pointer;padding:2px 6px;line-height:1;">←</button>'
         + '<span style="font-size:15px;font-weight:700;color:#1F2937;">🌍 往期寻味</span>'
-        + '<span style="margin-left:auto;font-size:11px;color:#9CA3AF;">共 ' + _fhArcRecipes.length + ' 篇</span>'
+        + '<span id="fhRecArcCount" style="margin-left:auto;font-size:11px;color:#9CA3AF;">共 ' + _fhArcRecipes.length + ' 篇</span>'
         + '</div>'
-        + '<div style="flex:1;overflow-y:auto;padding:12px 16px calc(16px + env(safe-area-inset-bottom));">'
+        + '<div id="fhRecArcBody" style="flex:1;overflow-y:auto;padding:12px 16px calc(16px + env(safe-area-inset-bottom));">'
         + (rows || '<div style="text-align:center;color:#9CA3AF;font-size:13px;padding:48px 20px;">📭 暂未往期食谱</div>')
         + '</div>';
     document.body.appendChild(ov);
+    // V849: 服务端归档到货后重渲（否则普通用户只看得到本地/内置食谱）
+    try {
+        _fhLoadServerArchive().then(function () {
+            try {
+                var b = document.getElementById('fhRecArcBody');
+                if (!b) return;
+                b.innerHTML = _fhRecArcRowsHtml() || '<div style="text-align:center;color:#9CA3AF;font-size:13px;padding:48px 20px;">📭 暂未往期食谱</div>';
+                var c = document.getElementById('fhRecArcCount');
+                if (c) c.textContent = '共 ' + _fhArcRecipes.length + ' 篇';
+            } catch (e) {}
+        });
+    } catch (e) {}
 }
 function _fhOpenRecipeArchiveAt(i) {
     var r = _fhArcRecipes[i];
@@ -39771,13 +39797,8 @@ function _fhOpenHomeRecipe() {
 // V650: 食养堂页改版——自上而下：会员横幅 / 我家专属微课(折叠) / 推荐食养课·全部(折叠) /
 // 今日一课(折叠) / 寻味天下(折叠) / 〔当前节气〕节气食养指南(默认展开)；
 // V848: 会员横幅与微课下线、节气食方暂时隐去，「我的专属课堂」与「推荐食养课」合并为页首第一块（默认展开）
-function _fhOpenHall() {
-    var old = document.getElementById('fhHallOv');
-    if (old) old.remove();
-    var oldEdu = document.getElementById('fhEduOv');
-    if (oldEdu) oldEdu.remove();
-    _FH_HALL_ARTICLES = _fhArticleList(_fhCachedTip());
-    // V650: 区块5「寻味天下」每日文章卡片——原样复用，仅包上折叠
+// V849: 寻味天下列表——开页渲染一次 + 服务端归档到货后重渲（_fhHallRecipes 已按日期降序，最新在前）
+function _fhHallXwHtml() {
     var recHtml = '';
     _fhHallRecipes().slice(0, 6).forEach(function (r) {
         recHtml += '<div onclick="_fhHallOpenRecipe(\'' + escapeAttr(r.id) + '\')" style="display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #EDE9E3;border-radius:14px;padding:9px 10px;margin-bottom:9px;cursor:pointer;">'
@@ -39791,6 +39812,23 @@ function _fhOpenHall() {
             + '<span style="flex:0 0 auto;color:#D1D5DB;">›</span>'
             + '</div>';
     });
+    return recHtml
+        + '<div onclick="_fhOpenRecipeArchive()" style="margin-top:4px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">往期寻味 ›</div>';
+}
+function _fhHallXwRight() { try { return String((_fhRecipeOfDay() || {}).title || ''); } catch (e) { return ''; } }
+function _fhHallRenderXunwei() {
+    var box = document.getElementById('fhHallXwBox');
+    if (!box) return;
+    box.innerHTML = _fhHallXwHtml();
+    var rt = document.getElementById('fhHallXwRight');
+    if (rt) rt.textContent = _fhHallXwRight();
+}
+function _fhOpenHall() {
+    var old = document.getElementById('fhHallOv');
+    if (old) old.remove();
+    var oldEdu = document.getElementById('fhEduOv');
+    if (oldEdu) oldEdu.remove();
+    _FH_HALL_ARTICLES = _fhArticleList(_fhCachedTip());
     // V848: 区块「今日一课」——真正的今日饮食文章卡片（V650 此处曾错放微课卡片）
     var _art0 = _FH_HALL_ARTICLES[0] || null;
     var lessonHtml = _art0
@@ -39802,9 +39840,6 @@ function _fhOpenHall() {
             + '</div>'
         : '<div style="font-size:12px;color:#9CA3AF;padding:8px 2px;">今日文章尚未发布</div>';
     var lessonRight = _art0 ? String(_art0.title || '') : '';
-    // V848: 区块「寻味天下」右侧显示当天寻味标题
-    var xunweiRight = '';
-    try { xunweiRight = String((_fhRecipeOfDay() || {}).title || ''); } catch (e) {}
     // V848: 区块「我的专属课堂」内联——课程（推荐/全部 + 文件夹下钻）与我的定制课，不再跳独立页
     var customHtml = '';
     try {
@@ -39837,14 +39872,18 @@ function _fhOpenHall() {
         + _kbSecHtml('fhHallSecClass', '🎓 我的专属课堂', '<div id="fhHallEduBody"></div>' + customHtml, true)
         + _kbSecHtml('fhHallSecLesson', '📖 今日一课', lessonHtml
             + '<div onclick="_openDailyTipArchive()" style="margin-top:8px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">食养文章往期回顾 ›</div>', false, lessonRight)
-        + _kbSecHtml('fhHallSecXunwei', '🌍 寻味天下', recHtml
-            + '<div onclick="_fhOpenRecipeArchive()" style="margin-top:4px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">往期寻味 ›</div>', false, xunweiRight)
+        + _kbSecHtml('fhHallSecXunwei', '🌍 寻味天下', '<div id="fhHallXwBox"></div>', false, _fhHallXwRight(), 'fhHallXwRight')
         + _kbSecHtml('fhHallSecGuide', '🍂 ' + (termName || '今日') + '节气食养指南', guideHtml, true)
         + '</div>';
     document.body.appendChild(ov);
     document.body.style.overflow = 'hidden';
     // V848: 课堂课程列表初始渲染（节气食方已隐去，不再拉取）
     _fhHallRenderEduBlock();
+    _fhHallRenderXunwei();
+    // V849: 服务端归档到货后重渲寻味天下（10 分钟缓存，不会重复拉）
+    try {
+        _fhLoadServerArchive().then(function () { try { _fhHallRenderXunwei(); } catch (e) {} });
+    } catch (e) {}
 }
 // V650: 食养堂折叠区块通用交互——点标题条展开/收起（chevron 旋转），同页各区块独立
 function _kbSecToggle(id) {
@@ -39855,16 +39894,16 @@ function _kbSecToggle(id) {
     var chev = document.getElementById(id + 'Chev');
     if (chev) chev.style.transform = open ? 'rotate(0deg)' : 'rotate(90deg)';
 }
-// V848: 标题右侧可带一行当天内容标题（right）——单行截断、无内容则不显示
-function _kbSecHtml(id, title, inner, open, right) {
+// V848: 标题右侧可带一行当天内容标题（right）——单行截断、无内容则不显示；rightId 便于到货后重渲
+function _kbSecHtml(id, title, inner, open, right, rightId) {
     var _r = String(right || '').trim();
     return '<div style="background:#fff;border:1px solid #FED7AA;border-radius:14px;margin-bottom:12px;overflow:hidden;">'
         + '<div onclick="_kbSecToggle(\'' + id + '\')" style="display:flex;align-items:center;gap:8px;padding:12px 14px;cursor:pointer;">'
         + '<span id="' + id + 'Chev" style="flex:0 0 auto;font-size:10px;color:#EA580C;transition:transform .15s;display:inline-block;transform:rotate(' + (open ? 90 : 0) + 'deg);">▶</span>'
         + '<span style="flex:0 0 auto;font-size:14px;font-weight:800;color:#EA580C;line-height:1.4;">' + title + '</span>'
         + (_r
-            ? '<span style="flex:1;min-width:0;text-align:right;font-size:12px;font-weight:500;color:#9CA3AF;line-height:1.4;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">' + escapeHtml(_r) + '</span>'
-            : '<span style="flex:1;min-width:0;"></span>')
+            ? '<span' + (rightId ? ' id="' + rightId + '"' : '') + ' style="flex:1;min-width:0;text-align:right;font-size:12px;font-weight:500;color:#9CA3AF;line-height:1.4;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">' + escapeHtml(_r) + '</span>'
+            : '<span' + (rightId ? ' id="' + rightId + '"' : '') + ' style="flex:1;min-width:0;"></span>')
         + '</div>'
         + '<div id="' + id + '" style="display:' + (open ? 'block' : 'none') + ';padding:2px 14px 12px;">' + inner + '</div>'
         + '</div>';
@@ -42118,11 +42157,7 @@ function _openDailyTipFull(tip) {
     // tip 可选参数：往期回顾/收藏列表传入对应条目；缺省读当天缓存
     _dtCurTip = tip || _dtGetCached();
     if (!_dtCurTip) return;
-    // V377: 食育/食方为全订阅专享，非 premium 用户禁止打开详情
-    if (_premiumLocked(_fhNormCategory(_dtCurTip.category))) {
-        _premiumLockToast();
-        return;
-    }
+    // V849: 会员闸门移除——食育/食方等分类文章全部可读
     var old = document.getElementById('dtFullOv');
     if (old) old.remove();
     var tip = _dtCurTip;
@@ -42269,7 +42304,9 @@ function _openDailyTipArchive() {
     if (old) old.remove();
     var ov = document.createElement('div');
     ov.id = 'dtArcOv';
-    ov.style.cssText = 'position:fixed;inset:0;z-index:10001;background:#FDF8F2;display:flex;flex-direction:column;max-width:430px;margin:0 auto;';
+    // V849: 从食养堂/食养教育打开时必须高于该浮层（fhHallOv=100006），否则被盖住看不见
+    var _dtArcZ = (document.getElementById('fhHallOv') || document.getElementById('fhEduOv')) ? 100007 : 10001;
+    ov.style.cssText = 'position:fixed;inset:0;z-index:' + _dtArcZ + ';background:#FDF8F2;display:flex;flex-direction:column;max-width:430px;margin:0 auto;';
     ov.innerHTML = '<div style="flex-shrink:0;background:white;border-bottom:1px solid #F3E9DC;padding:10px 16px;display:flex;align-items:center;gap:8px;">'
         + '<button type="button" onclick="_closeDtArc()" style="border:none;background:none;font-size:18px;color:#6B7280;cursor:pointer;padding:2px 6px;line-height:1;">←</button>'
         + '<span style="font-size:15px;font-weight:700;color:#1F2937;">🍂 食养堂 · 往期回顾</span>'
@@ -42281,6 +42318,10 @@ function _openDailyTipArchive() {
         + '<div id="dtArcBody" style="flex:1;overflow-y:auto;padding:12px 16px calc(16px + env(safe-area-inset-bottom));"></div>';
     document.body.appendChild(ov);
     _dtArcSwitch('history');
+    // V849: 服务端归档到货后重渲（否则普通用户只看得到本地发布内容）
+    try {
+        _fhLoadServerArchive().then(function () { try { if (document.getElementById('dtArcOv')) _dtArcRender(); } catch (e) {} });
+    } catch (e) {}
 }
 var _dtArcCat = ''; // 当前筛选的 category（空=全部）
 var _DT_CATS = ['', '节气食养', '天气食养', '当季食材', '厨房技巧', '选材避坑', '家庭宴客', '饮食文化', '食育', '食方'];
@@ -42289,19 +42330,15 @@ function _dtArcSwitch(tab) {
     _dtArcRender();
 }
 function _dtArcFilter(cat) { _dtArcCat = cat; _dtArcRender(); }
-// V396: 食育 / 食方 仅食养会员可见（分类筛选与列表内容同时隐藏）
-var _DT_PREMIUM_CATS = ['食育', '食方'];
-function _dtArcIsMember() { try { return typeof isFoodMember === 'function' && isFoodMember(); } catch (e) { return false; } }
+// V849: 会员闸门移除——食育/食方分类与内容全部可见
 function _dtArcVisibleCats() {
-    var member = _dtArcIsMember();
-    return _DT_CATS.filter(function (c) { return member || _DT_PREMIUM_CATS.indexOf(c) < 0; });
+    return _DT_CATS.slice();
 }
-function _dtArcIsPremiumCat(cat) { return _DT_PREMIUM_CATS.indexOf(String(cat || '')) >= 0; }
 function _dtArcRender() {
     var body = document.getElementById('dtArcBody');
     var filterRow = document.getElementById('dtArcFilterRow');
     if (!body) return;
-    if (!_dtArcIsMember() && _dtArcIsPremiumCat(_dtArcCat)) _dtArcCat = '';
+    // V849: 会员闸门移除——不再重置食育/食方筛选
     // V394: 往期回顾页移除「我的收藏」，仅保留历史内容与分类筛选
     if (filterRow) {
         filterRow.style.display = 'flex';
@@ -42328,10 +42365,8 @@ function _dtArcRenderHistory() {
     if (!body) return;
     var q = '';
     try { q = String((document.getElementById('dtArcSearch') || {}).value || '').trim(); } catch (e) {}
-    // V142: 数据源从 foodHallArticles.published（超管审核发布的权威内容）
-    var published = _fhRead().filter(function (x) { return x && x.status === 'published' && x.title; });
-    // V396: 非会员看不到食育 / 食方内容
-    var visibleSource = _dtArcIsMember() ? published : published.filter(function (x) { return !_dtArcIsPremiumCat(x.category); });
+    // V142: 数据源 = 本地超管审核发布 + 服务端自动发布（_fhArchiveAll 已按日期降序）；V849: 去掉食育/食方会员过滤
+    var visibleSource = _fhArchiveAll().filter(function (x) { return x && x.title && x.contentType !== 'recipe_article'; });
     var all = visibleSource;
     if (_dtArcCat) all = all.filter(function (x) { return (x.category || '') === _dtArcCat; });
     if (q) all = all.filter(function (x) { return (x.title || '').indexOf(q) >= 0 || (x.content || '').indexOf(q) >= 0; });
@@ -42350,7 +42385,8 @@ function _dtArcRenderHistory() {
     }).join('');
 }
 function _dtArcOpenId(id) {
-    var a = _fhGet(id);
+    // V849: 兼容服务端自动发布条目（autotip_*），本地查不到时走合并归档
+    var a = _fhGet(id) || _fhArchiveById(id);
     if (a) _openDailyTipFull(a);
 }
 function _dtArcOpenF(id) {
