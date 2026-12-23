@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V855-20261223-按勾菜名算食材与已加入行'
+        var APP_VER = 'V856-20261223-已加入行合并食养堂食方'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38622,17 +38622,32 @@ function _qpRenderPlans(plans) {
             + '</div>';
     }).join('');
 
-    // V855: 已加入行——改读 dietCalendar（mealPlans 是 V233 已迁移废弃的旧存储）
+    // V855/V856: 已加入行——合并 dietCalendar（快捷配餐写入）+ mealPlans（食养堂食方卡片写入）两个存储
     var userAddedHtml = '';
     try {
         var _cal = getDietCalendar() || {};
+        var _mp = {};
+        try { _mp = JSON.parse(lsGet('mealPlans') || '{}') || {}; } catch (e) { _mp = {}; }
         var _qpDK = _qpGetDateKey();
         var _qpMeal = (typeof _qpState !== 'undefined' && _qpState) ? (_qpState.meal || 'lunch') : 'lunch';
+        var _seen = {};
         var _mpMealList = [];
-        // 取当前日期当前餐次的已加入菜名
+        // 1. dietCalendar 当前日期当前餐次
         var _md = (_cal[_qpDK] || {})[_qpMeal];
         if (_md && Array.isArray(_md.dishes)) {
-            _mpMealList = _md.dishes.map(function(d) { return typeof d === 'string' ? { name: d } : (d && d.name ? d : null); }).filter(Boolean);
+            _md.dishes.forEach(function(d) {
+                var nm = typeof d === 'string' ? d : (d && d.name ? d.name : '');
+                nm = String(nm || '').trim();
+                if (nm && !_seen[nm]) { _seen[nm] = 1; _mpMealList.push({ name: nm }); }
+            });
+        }
+        // 2. mealPlans 当前日期当前餐次（食养堂食方卡片走这里）
+        var _md2 = (_mp[_qpDK] || {})[_qpMeal];
+        if (Array.isArray(_md2)) {
+            _md2.forEach(function(d) {
+                var nm = String((d && d.name) || d || '').trim();
+                if (nm && !_seen[nm]) { _seen[nm] = 1; _mpMealList.push({ name: nm }); }
+            });
         }
         // V852: 「加入此餐」撤销入口——常驻在「📌 已加入」行右侧；切换餐次/Tab 或下次操作后失效
         var _undoBtn = '';
