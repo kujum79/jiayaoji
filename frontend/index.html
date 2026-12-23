@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V860-20261223-已加入菜可单道移除'
+        var APP_VER = 'V861-20261223-已加入点菜名看做法与常驻明细'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38666,8 +38666,9 @@ function _qpRenderPlans(plans) {
         } catch (e) {}
         if (_mpMealList.length || _undoBtn) {
             var _userChips = _mpMealList.map(function(md) {
+                // V861: 菜名可点 → 调出 showDishDetail 看做法
                 return '<span style="display:inline-flex;align-items:center;gap:2px;padding:2px 6px;margin:0 6px 0 0;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:999px;font-size:12px;">'
-                     + '<span style="color:#059669;font-weight:600;">' + escapeHtml(md.name) + '</span>'
+                     + '<a href="javascript:void(0)" onclick="showDishDetail(decodeURIComponent(\'' + encodeURIComponent(md.name) + '\'),\'' + _qpDK + '\',\'' + _qpMeal + '\')" title="查看做法" style="color:#059669;font-weight:600;text-decoration:none;cursor:pointer;">' + escapeHtml(md.name) + '</a>'
                      + '<button type="button" onclick="_qpRemoveAddedDish(\'' + md.src + '\',\'' + _qpDK + '\',\'' + _qpMeal + '\',\'' + encodeURIComponent(md.name) + '\')" title="移除这道菜" style="flex:0 0 auto;width:16px;height:16px;line-height:14px;padding:0;border:none;border-radius:50%;background:#DCFCE7;color:#16A34A;font-size:12px;font-weight:700;cursor:pointer;">×</button>'
                      + '</span>';
             }).join('');
@@ -38676,6 +38677,14 @@ function _qpRenderPlans(plans) {
                 + '<div style="display:flex;flex-wrap:wrap;">' + _userChips + '</div>'
                 + _undoBtn
                 + '</div>';
+            // V861: 常驻显示上次加入的扣冰箱明细 + 缺料（从 toast 挪过来，不再一闪而过；按当前餐次取）
+            var _lastD = (window._qpLastDetail || {})[_qpDK + '|' + _qpMeal] || {};
+            if (_lastD.cut || _lastD.missing) {
+                userAddedHtml += '<div style="margin:2px 0 6px 0;padding:6px 8px;background:#F9FAFB;border-left:3px solid #D1D5DB;font-size:11px;line-height:1.6;color:#4B5563;">'
+                    + (_lastD.cut ? '<div>🥬 已扣冰箱：' + escapeHtml(_lastD.cut) + '</div>' : '')
+                    + (_lastD.missing ? '<div>🛒 缺料待购：' + escapeHtml(_lastD.missing) + '</div>' : '')
+                    + '</div>';
+            }
         }
     } catch(e) { console.warn('mealPlans merge skip:', e); }
 
@@ -39125,6 +39134,13 @@ function _qpApplySelected() {
     var _msg = '✅ 已加入 ' + selected.length + ' 道菜' + (mergedMissing.length ? ' · 缺 ' + mergedMissing.length + ' 项已加采购清单' : '');
     if (cutLog && cutLog.length) _msg += '\n🥬 已扣冰箱：' + cutLog.slice(0, 4).join('；') + (cutLog.length > 4 ? ' 等' : '');
     showToast(_msg);
+
+    // V861: 把扣减明细 + 缺料常驻到「已加入」行下方（不再一闪而过）；按 dateKey+mealKey 存，切餐/切日不误显
+    window._qpLastDetail = window._qpLastDetail || {};
+    window._qpLastDetail[dateKey + '|' + mealKey] = {
+        cut: (cutLog && cutLog.length) ? cutLog.slice(0, 4).join('；') : '',
+        missing: mergedMissing.length ? mergedMissing.slice(0, 6).join('、') : ''
+    };
 
     // 重置勾选 + 刷新底部（V853-fix：直接用现有 plans 重渲，让「📌 已加入」行与撤销按钮立刻出现；不走 _qpLoadPlans 以免重拉 AI）
     cbs.forEach(function(cb){ cb.checked = false; });
