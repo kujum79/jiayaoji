@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V857-20261223-餐次一本账mealPlans'
+        var APP_VER = 'V858-20261223-三餐计划合并不覆盖'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -83145,8 +83145,35 @@ function saveMealPlan() {
     var result = _collectAllSelectedDishes();
     if (result.total===0) { showToast('请至少勾选一道菜'); return; }
     var allPlans = JSON.parse(lsGet('mealPlans')||'{}');
-    allPlans[_mealPlanState.dateKey] = { date:_mpFormatDate(_mealPlanState.planDate), style:result.styleName, breakfast:result.plan.breakfast, lunch:result.plan.lunch, dinner:result.plan.dinner, snack:result.plan.snack, status:'confirmed', createdAt:new Date().toISOString() };
+    // V858: 保留当日已有的菜（首页「加入此餐」、食养堂食方卡片已加入的），与本次三餐计划勾选按名字合并去重，
+    //        不再整餐覆盖——否则在首页加的菜会被三餐计划保存冲掉，返回首页就"变了"
+    var _prevDay = allPlans[_mealPlanState.dateKey] || {};
+    function _mergeMeal(prevList, newNames) {
+        var _arr = [];
+        var _seen = {};
+        (Array.isArray(prevList) ? prevList : []).forEach(function(d){
+            var nm = String((d && d.name) || d || '').trim();
+            if (nm && !_seen[nm]) { _seen[nm] = 1; _arr.push(typeof d === 'object' ? d : { name: nm }); }
+        });
+        (newNames || []).forEach(function(nm){
+            nm = String(nm || '').trim();
+            if (nm && !_seen[nm]) { _seen[nm] = 1; _arr.push({ name: nm, source: 'mealplan', sourceId: '', createdAt: new Date().toISOString() }); }
+        });
+        return _arr;
+    }
+    var _merged = {
+        breakfast: _mergeMeal(_prevDay.breakfast, result.plan.breakfast),
+        lunch: _mergeMeal(_prevDay.lunch, result.plan.lunch),
+        dinner: _mergeMeal(_prevDay.dinner, result.plan.dinner),
+        snack: _mergeMeal(_prevDay.snack, result.plan.snack)
+    };
+    allPlans[_mealPlanState.dateKey] = { date:_mpFormatDate(_mealPlanState.planDate), style:result.styleName, breakfast:_merged.breakfast, lunch:_merged.lunch, dinner:_merged.dinner, snack:_merged.snack, status:'confirmed', createdAt:new Date().toISOString() };
     lsSet('mealPlans', JSON.stringify(allPlans));
+    // V858: 合并后的菜名再喂给后续 updateMealPlan（同步 dietCalendar / 扣库存），保持两账一致
+    result.plan.breakfast = _merged.breakfast.map(function(d){ return d.name; });
+    result.plan.lunch = _merged.lunch.map(function(d){ return d.name; });
+    result.plan.dinner = _merged.dinner.map(function(d){ return d.name; });
+    result.plan.snack = _merged.snack.map(function(d){ return d.name; });
     // 同步到 dietCalendar，使三餐计划页面能显示
     // V387: 显式写入实际份数（小家 1 人 / 一人食模式 = 1 人份），采购克数按人数计算
     var _mpSaveServings = _mealPlanEffectiveServings();
