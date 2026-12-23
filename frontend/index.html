@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V849-20261223-寻味最新在前与往期入口修复'
+        var APP_VER = 'V850-20261223-首屏三篇与全部入口'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -39797,10 +39797,11 @@ function _fhOpenHomeRecipe() {
 // V650: 食养堂页改版——自上而下：会员横幅 / 我家专属微课(折叠) / 推荐食养课·全部(折叠) /
 // 今日一课(折叠) / 寻味天下(折叠) / 〔当前节气〕节气食养指南(默认展开)；
 // V848: 会员横幅与微课下线、节气食方暂时隐去，「我的专属课堂」与「推荐食养课」合并为页首第一块（默认展开）
-// V849: 寻味天下列表——开页渲染一次 + 服务端归档到货后重渲（_fhHallRecipes 已按日期降序，最新在前）
+// V850: 寻味天下列表——首屏 3 篇 + 独立「查看全部 N 篇」行（整行可点、右对齐、带数量），服务端归档到货后重渲
 function _fhHallXwHtml() {
+    var all = _fhHallRecipes() || [];
     var recHtml = '';
-    _fhHallRecipes().slice(0, 6).forEach(function (r) {
+    all.slice(0, 3).forEach(function (r) {
         recHtml += '<div onclick="_fhHallOpenRecipe(\'' + escapeAttr(r.id) + '\')" style="display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #EDE9E3;border-radius:14px;padding:9px 10px;margin-bottom:9px;cursor:pointer;">'
             + (r.coverImage
                 ? '<img src="' + escapeAttr(r.coverImage) + '" alt="' + escapeAttr(r.title) + '" loading="lazy" onerror="this.style.display=\'none\'" style="flex:0 0 auto;width:86px;height:64px;object-fit:cover;border-radius:10px;background:#FDE68A;">'
@@ -39813,7 +39814,7 @@ function _fhHallXwHtml() {
             + '</div>';
     });
     return recHtml
-        + '<div onclick="_fhOpenRecipeArchive()" style="margin-top:4px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">往期寻味 ›</div>';
+        + '<div onclick="_fhOpenRecipeArchive()" style="margin-top:10px;padding:9px 4px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">查看全部 ' + all.length + ' 篇 ›</div>';
 }
 function _fhHallXwRight() { try { return String((_fhRecipeOfDay() || {}).title || ''); } catch (e) { return ''; } }
 function _fhHallRenderXunwei() {
@@ -39823,15 +39824,18 @@ function _fhHallRenderXunwei() {
     var rt = document.getElementById('fhHallXwRight');
     if (rt) rt.textContent = _fhHallXwRight();
 }
-function _fhOpenHall() {
-    var old = document.getElementById('fhHallOv');
-    if (old) old.remove();
-    var oldEdu = document.getElementById('fhEduOv');
-    if (oldEdu) oldEdu.remove();
+// V850: 今日一课区块——今日文章卡片 + 独立「查看全部 N 篇」行（与寻味天下同一句式），服务端归档到货后重渲
+function _fhHallLessonCount() {
+    try {
+        return _fhArchiveAll().filter(function (x) { return x && x.title && x.contentType !== 'recipe_article'; }).length;
+    } catch (e) { return 0; }
+}
+function _fhHallRenderLesson() {
+    var box = document.getElementById('fhHallLessonBox');
+    if (!box) return;
     _FH_HALL_ARTICLES = _fhArticleList(_fhCachedTip());
-    // V848: 区块「今日一课」——真正的今日饮食文章卡片（V650 此处曾错放微课卡片）
     var _art0 = _FH_HALL_ARTICLES[0] || null;
-    var lessonHtml = _art0
+    var card = _art0
         ? '<div onclick="_fhHallOpenArticle(0)" style="background:#fff;border:1px solid #EDE9E3;border-radius:14px;padding:12px 14px;cursor:pointer;">'
             + '<div style="font-size:11px;color:#9CA3AF;">' + escapeHtml(_art0.date || '') + '</div>'
             + '<div style="font-size:15px;font-weight:700;color:#1F2937;line-height:1.5;margin-top:3px;">' + escapeHtml(_art0.title) + '</div>'
@@ -39839,7 +39843,17 @@ function _fhOpenHall() {
             + '<div style="margin-top:9px;font-size:12px;font-weight:600;color:#EA580C;">阅读全文 ›</div>'
             + '</div>'
         : '<div style="font-size:12px;color:#9CA3AF;padding:8px 2px;">今日文章尚未发布</div>';
-    var lessonRight = _art0 ? String(_art0.title || '') : '';
+    box.innerHTML = card
+        + '<div onclick="_openDailyTipArchive()" style="margin-top:10px;padding:9px 4px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">查看全部 ' + _fhHallLessonCount() + ' 篇 ›</div>';
+    var rt = document.getElementById('fhHallLessonRight');
+    if (rt) rt.textContent = _art0 ? String(_art0.title || '') : '';
+}
+function _fhOpenHall() {
+    var old = document.getElementById('fhHallOv');
+    if (old) old.remove();
+    var oldEdu = document.getElementById('fhEduOv');
+    if (oldEdu) oldEdu.remove();
+    _FH_HALL_ARTICLES = _fhArticleList(_fhCachedTip());
     // V848: 区块「我的专属课堂」内联——课程（推荐/全部 + 文件夹下钻）与我的定制课，不再跳独立页
     var customHtml = '';
     try {
@@ -39870,8 +39884,7 @@ function _fhOpenHall() {
         + '<div style="flex:1;overflow-y:auto;padding:14px 14px 28px;">'
         // V848: 会员横幅移除（ENABLE_MEMBERSHIP=false，留着是死路）；节气食方暂时隐去（服务端资产与管理后台保留）
         + _kbSecHtml('fhHallSecClass', '🎓 我的专属课堂', '<div id="fhHallEduBody"></div>' + customHtml, true)
-        + _kbSecHtml('fhHallSecLesson', '📖 今日一课', lessonHtml
-            + '<div onclick="_openDailyTipArchive()" style="margin-top:8px;font-size:12px;font-weight:600;color:#EA580C;cursor:pointer;text-align:right;">食养文章往期回顾 ›</div>', false, lessonRight)
+        + _kbSecHtml('fhHallSecLesson', '📖 今日一课', '<div id="fhHallLessonBox"></div>', false, '', 'fhHallLessonRight')
         + _kbSecHtml('fhHallSecXunwei', '🌍 寻味天下', '<div id="fhHallXwBox"></div>', false, _fhHallXwRight(), 'fhHallXwRight')
         + _kbSecHtml('fhHallSecGuide', '🍂 ' + (termName || '今日') + '节气食养指南', guideHtml, true)
         + '</div>';
@@ -39880,9 +39893,13 @@ function _fhOpenHall() {
     // V848: 课堂课程列表初始渲染（节气食方已隐去，不再拉取）
     _fhHallRenderEduBlock();
     _fhHallRenderXunwei();
-    // V849: 服务端归档到货后重渲寻味天下（10 分钟缓存，不会重复拉）
+    _fhHallRenderLesson();
+    // V849/V850: 服务端归档到货后重渲寻味天下与今日一课（10 分钟缓存，不会重复拉）
     try {
-        _fhLoadServerArchive().then(function () { try { _fhHallRenderXunwei(); } catch (e) {} });
+        _fhLoadServerArchive().then(function () {
+            try { _fhHallRenderXunwei(); } catch (e) {}
+            try { _fhHallRenderLesson(); } catch (e) {}
+        });
     } catch (e) {}
 }
 // V650: 食养堂折叠区块通用交互——点标题条展开/收起（chevron 旋转），同页各区块独立
