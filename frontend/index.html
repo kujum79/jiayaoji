@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V841-20261223-节气食方改名与今日一课归档'
+        var APP_VER = 'V842-20261223-归档id防撞号'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -41332,7 +41332,11 @@ function _sfRenderGenResult() {
 }
 // 候选 → 超管「食方」库条目（公共层；食方主分类仅超管可见）
 function _sfCandToKnowledge(c) {
-    var maxId = dietKnowledge.reduce(function (m, k) { return Math.max(m, Number(k.id) || 0); }, 100);
+    // V842: 今日一课归档条目 id 为 8 位日期数字（如 20261223），不参与 maxId 计算，避免新条目 id 与归档撞号
+    var maxId = dietKnowledge.reduce(function (m, k) {
+        if (/^\d{8}$/.test(String(k && k.id != null ? k.id : ''))) return m;
+        return Math.max(m, Number(k.id) || 0);
+    }, 100);
     // V841: AI 候选统一落到 食方 › 节气食方（与超管在集食录保存的位置一致），细分类按节气推断
     var _leaf = '';
     try { _leaf = _sfSeasonLeaf(c.term || ''); } catch (e) {}
@@ -61248,7 +61252,8 @@ function migrateNutritionPlansToKb() {
         var diet = JSON.parse(lsGet('dietKnowledge') || '[]');
         var added = 0;
         var maxId = 0;
-        diet.forEach(function(k) { if (typeof k.id === 'number' && k.id > maxId) maxId = k.id; });
+        // V842: 跳过今日一课归档条目的 8 位日期 id，避免新条目 id 撞号
+        diet.forEach(function(k) { if (typeof k.id === 'number' && k.id > maxId && !/^\d{8}$/.test(String(k.id))) maxId = k.id; });
         plans.forEach(function(p) {
             var ref = 'nutrition:' + (p.id || p.title);
             if (diet.some(function(k) { return k.kbRef === ref; })) return;
