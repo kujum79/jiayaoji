@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V852-20261223-加入此餐可撤销'
+        var APP_VER = 'V853-20261223-采购清单与冰箱扣减修复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -39004,8 +39004,10 @@ function _qpApplySelected() {
     try {
         var fid = getFamilyId() || '';
         var fKey = (fid ? fid + '_' : '') + 'fridgeItems';
-        var items = lsGet(fKey) || [];
-        if (Array.isArray(items)) {
+        var items = [];
+        try { items = JSON.parse(lsGet(fKey) || '[]'); if (!Array.isArray(items)) items = []; } catch(e) { items = []; }
+        var cutLog = [];
+        if (items.length) {
             mergedUsed.forEach(function(uf){
                 var m = String(uf).match(/^([\u4e00-\u9fa5A-Za-z]+)/);
                 if (!m) return;
@@ -39017,8 +39019,10 @@ function _qpApplySelected() {
                         var numMatch = q.match(/([\d.]+)\s*(斤|千克|公斤|kg|KG|克|g|G|个|只|罐|盒|袋|把|颗|粒|块|根|片)/);
                         if (numMatch) {
                             var cur = parseFloat(numMatch[1]);
-                            if (cur > 1) { cur = Math.round((cur * 0.8) * 10) / 10; items[i].quantity = cur + numMatch[2]; }
-                            else { items.splice(i, 1); i--; }
+                            if (cur > 1) { var _before = q; cur = Math.round((cur * 0.8) * 10) / 10; items[i].quantity = cur + numMatch[2]; cutLog.push(nm + ' ' + _before + ' → ' + items[i].quantity); }
+                            else { items.splice(i, 1); i--; cutLog.push(nm + '（用完移除）'); }
+                        } else {
+                            cutLog.push(nm + '（数量写不出，未扣）');
                         }
                         break;
                     }
@@ -39044,7 +39048,9 @@ function _qpApplySelected() {
         _p7MarkApplied(dateKey, mealKey, 'qp', mergedUsed, mergedMissing);
     } catch(e) {}
 
-    showToast('✅ 已加入 ' + selected.length + ' 道菜' + (mergedMissing.length ? ' · 缺 ' + mergedMissing.length + ' 项已加采购清单' : ''));
+    var _msg = '✅ 已加入 ' + selected.length + ' 道菜' + (mergedMissing.length ? ' · 缺 ' + mergedMissing.length + ' 项已加采购清单' : '');
+    if (cutLog && cutLog.length) _msg += '\n🥬 已扣冰箱：' + cutLog.slice(0, 4).join('；') + (cutLog.length > 4 ? ' 等' : '');
+    showToast(_msg);
 
     // 重置勾选 + 刷新底部
     cbs.forEach(function(cb){ cb.checked = false; });
@@ -39063,8 +39069,7 @@ function mergeShoppingList(newItems, source) {
     var fid = getFamilyId() || '';
     var key = (fid ? fid + '_' : '') + 'shoppingList';
     var list = [];
-    try { list = lsGet(key) || []; } catch(e) { list = []; }
-    if (!Array.isArray(list)) list = [];
+    try { list = JSON.parse(lsGet(key) || '[]'); if (!Array.isArray(list)) list = []; } catch(e) { list = []; }
 
     var merged = 0;
     newItems.forEach(function(item){
@@ -39101,8 +39106,8 @@ function _qpCartCount() {
     try {
         var fid = getFamilyId() || '';
         var key = (fid ? fid + '_' : '') + 'shoppingList';
-        var list = lsGet(key) || [];
-        if (!Array.isArray(list)) return 0;
+        var list = [];
+        try { list = JSON.parse(lsGet(key) || '[]'); if (!Array.isArray(list)) return 0; } catch(e) { return 0; }
         return list.filter(function(i){ return !i.done; }).length;
     } catch(e) { return 0; }
 }
@@ -39121,8 +39126,7 @@ function openQuickCart() {
     var fid = getFamilyId() || '';
     var key = (fid ? fid + '_' : '') + 'shoppingList';
     var list = [];
-    try { list = lsGet(key) || []; } catch(e) { list = []; }
-    if (!Array.isArray(list)) list = [];
+    try { list = JSON.parse(lsGet(key) || '[]'); if (!Array.isArray(list)) list = []; } catch(e) { list = []; }
     var pending = list.filter(function(i){ return !i.done; });
     var done = list.filter(function(i){ return i.done; });
 
@@ -39167,8 +39171,7 @@ function toggleCartItem(idx) {
     var fid = getFamilyId() || '';
     var key = (fid ? fid + '_' : '') + 'shoppingList';
     var list = [];
-    try { list = lsGet(key) || []; } catch(e) { list = []; }
-    if (!Array.isArray(list)) return;
+    try { list = JSON.parse(lsGet(key) || '[]'); if (!Array.isArray(list)) return; } catch(e) { return; }
     if (list[idx]) {
         list[idx].done = !list[idx].done;
         try { lsSet(key, list); } catch(e) {}
@@ -39185,7 +39188,7 @@ function clearDoneCartItems() {
     var fid = getFamilyId() || '';
     var key = (fid ? fid + '_' : '') + 'shoppingList';
     var list = [];
-    try { list = lsGet(key) || []; } catch(e) { list = []; }
+    try { list = JSON.parse(lsGet(key) || '[]'); if (!Array.isArray(list)) list = []; } catch(e) { list = []; }
     list = list.filter(function(i){ return !i.done; });
     try { lsSet(key, list); } catch(e) {}
     updateCartBadge();
