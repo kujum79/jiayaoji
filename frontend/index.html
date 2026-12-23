@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V862-20261223-撤销按钮常驻'
+        var APP_VER = 'V862-20261223-dietKnowledge改var修TDZ'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -17889,7 +17889,8 @@ DEFAULT_DIET_KNOWLEDGE = DEFAULT_DIET_KNOWLEDGE.map(function(k) {
 // V698: 种子合并守卫——确保每个家庭都有 DEFAULT_DIET_KNOWLEDGE 的 32 条 public 种子
 // 之前的 bug：新家庭（如 MS2BQ9XG）lsGet 返回 9 条（营养配餐迁移 shiyang）→ || 跳过 fallback
 // → DEFAULT 32 条永远缺失；三仁佳欢因为早期历史原因 lsGet 直接返回完整种子所以没问题
-let dietKnowledge = JSON.parse(lsGet('dietKnowledge')) || [];
+// V862-fix: let → var（var 提升到全局无 TDZ，避免 TRAE webview 在 L9516 迁移回调中提前访问 dietKnowledge 抛 ReferenceError）
+var dietKnowledge = JSON.parse(lsGet('dietKnowledge')) || [];
 if (typeof DEFAULT_DIET_KNOWLEDGE !== 'undefined' && DEFAULT_DIET_KNOWLEDGE.length > 0) {
     var _existingIds = new Set(dietKnowledge.map(function(k) { return k && k.id; }));
     var _missing = DEFAULT_DIET_KNOWLEDGE.filter(function(k) { return k && k.id && !_existingIds.has(k.id); });
