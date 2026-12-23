@@ -2562,6 +2562,11 @@ async def food_hall_auto_publish(
 
     note_all = "；".join(notes)
     _fh_record_run(pub_date, "published", note_all, all_audited)
+    # V841: 发布成功后把当日今日一课归档到 公共文库 › 食谱 › 季节食（失败不影响发布结果）
+    try:
+        _dk_archive_diet_articles()
+    except Exception:
+        pass
     return {
         "ok": True, "published": True, "date": pub_date, "solarTerm": term,
         "tracks": {ct: {"id": t.get("id"), "category": t.get("category"), "title": t.get("title")}
@@ -2615,6 +2620,11 @@ async def food_hall_published_list(days: int = 120) -> Dict[str, Any]:
     except Exception as exc:
         print(f"[foodhall] 归档列表读取失败: {exc}")
         return {"ok": False, "error": "归档读取失败"}
+    # V841: 顺带把已发布的今日一课幂等归档到 公共文库 › 食谱 › 季节食（失败不影响列表返回）
+    try:
+        _dk_archive_diet_articles()
+    except Exception:
+        pass
     return {"ok": True, "articles": [_fh_row_to_article(r) for r in rows]}
 
 
@@ -5381,6 +5391,107 @@ def _dk_conn():
     conn = _fh_db()
     conn.executescript(_DK_SQL_INIT)
     return conn
+
+
+# ========== V841: 今日一课（饮食文章）自动归档到 公共文库 › 食谱 › 季节食 ==========
+# 已发布（confirmed）的 diet_article 幂等归档为公共层知识条目；id 固定为「日期去掉横线」的数字，
+# 已存在则跳过（不覆盖超管在文库里的编辑）。细分类按发布月份映射到 4 个季节叶。
+_DK_SEASON_LEAF = {
+    3: "春养阳", 4: "春养阳", 5: "春养阳",
+    6: "夏养心", 7: "夏养心", 8: "夏养心",
+    9: "秋润肺", 10: "秋润肺", 11: "秋润肺",
+    12: "冬进补", 1: "冬进补", 2: "冬进补",
+}
+
+
+def _dk_archive_diet_articles(limit: int = 400) -> int:
+    """把已发布的今日一课（diet_article）幂等归档为公共层知识条目，返回新增条数。"""
+    import json as _j
+    try:
+        today_s = _date_cls.today().strftime("%Y-%m-%d")
+        conn = _dk_conn()
+        rows = conn.execute(
+            "SELECT publish_date, category, title, content, tips, cover_image, chosen_id "
+            "FROM food_hall_pub_days WHERE content_type='diet_article' AND title<>'' "
+            "AND COALESCE(review_status,'')='confirmed' AND publish_date<=? "
+            "ORDER BY publish_date DESC LIMIT ?",
+            (today_s, int(limit)),
+        ).fetchall()
+        if not rows:
+            return 0
+        exist = set()
+        for (cid,) in conn.execute("SELECT id FROM diet_knowledge").fetchall():
+            exist.add(str(cid))
+        now = int(time.time())
+        added = 0
+        for r in rows:
+            pub = str(r[0] or "").strip()
+            if len(pub) < 10:
+                continue
+            try:
+                item_id = int(pub.replace("-", ""))
+                month = int(pub.split("-")[1])
+            except Exception:
+                continue
+            if str(item_id) in exist:
+                continue
+            leaf = _DK_SEASON_LEAF.get(month, "冬进补")
+            try:
+                tips = _j.loads(r[4] or "[]")
+                if not isinstance(tips, list):
+                    tips = []
+            except Exception:
+                tips = []
+            body = str(r[3] or "").strip()
+            tip_lines = [str(t).strip() for t in tips if str(t).strip()]
+            if tip_lines:
+                body += "\n\n小贴士：\n" + "\n".join("- " + t for t in tip_lines)
+            tags = ["今日一课"]
+            cat = str(r[1] or "").strip()
+            if cat:
+                tags.append(cat)
+            tags.append(pub)
+            item = {
+                "id": item_id,
+                "type": "recipe",
+                "title": str(r[2] or "").strip(),
+                "source": "食养堂 · 今日一课",
+                "content": body,
+                "image": str(r[5] or ""),
+                "images": [],
+                "categoryId": "recipe",
+                "subCategoryId": "季节食",
+                "leafCategoryId": leaf,
+                "mainCategory": "recipe",
+                "subCategory": "季节食",
+                "leafCategory": leaf,
+                "category": "recipe/季节食/" + leaf,
+                "createdAt": now * 1000,
+                "sourceType": "migrated",
+                "kbSrcId": str(r[6] or ("autotip_" + pub.replace("-", "") + "_diet_article")),
+                "tags": tags,
+                "sceneTags": [],
+                "auditStatus": "",
+                "visibility": "family",
+                "scope": "family",
+                "layer": "public",
+                "ownerId": "system",
+                "ownerName": "系统",
+                "shareScope": "none",
+                "stats": {"ref": 0, "replication": 0, "download": 0},
+            }
+            conn.execute(
+                "INSERT OR IGNORE INTO diet_knowledge (id, content, updated_at) VALUES (?,?,?)",
+                (str(item_id), _j.dumps(item, ensure_ascii=False), now),
+            )
+            exist.add(str(item_id))
+            added += 1
+        if added:
+            conn.commit()
+        return added
+    except Exception as exc:
+        print(f"[V841] 今日一课归档失败: {exc}")
+        return 0
 
 @app.get("/api/diet-knowledge/public")
 def _api_dk_public_get():

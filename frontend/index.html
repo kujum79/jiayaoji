@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V840-20261222-寻味天下归位'
+        var APP_VER = 'V841-20261223-节气食方改名与今日一课归档'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -9317,6 +9317,33 @@ __runAfterSync(function() {
             console.log('[V840] 寻味天下归位：' + fixed840 + ' 篇');
         }
     } catch (e) { console.warn('[V840] 寻味天下归位失败', e); }
+});
+
+// V841: 食方 › 季节食 → 节气食方（只改子分类名，细分类名不变；食谱 › 季节食 不动）
+// 幂等：同步完成后执行并强制落盘
+__runAfterSync(function() {
+    try {
+        var dk841 = (typeof dietKnowledge !== 'undefined' && Array.isArray(dietKnowledge)) ? dietKnowledge : JSON.parse(lsGet('dietKnowledge') || '[]');
+        if (!Array.isArray(dk841) || !dk841.length) return;
+        var fixed841 = 0;
+        dk841.forEach(function (k) {
+            if (!k) return;
+            var _main = String(k.mainCategory || k.categoryId || '');
+            if (_main !== 'shiyang') return;
+            var _sub = String(k.subCategory || k.subCategoryId || '');
+            if (_sub !== '季节食') return;
+            k.subCategory = '节气食方';
+            k.subCategoryId = '节气食方';
+            if (typeof k.category === 'string' && k.category.indexOf('shiyang/季节食') === 0) {
+                k.category = 'shiyang/节气食方' + k.category.slice('shiyang/季节食'.length);
+            }
+            fixed841++;
+        });
+        if (fixed841 > 0) {
+            try { if (typeof window._dkForceSave === 'function') window._dkForceSave(dk841); else lsSet('dietKnowledge', JSON.stringify(dk841)); } catch (e) {}
+            console.log('[V841] 食方季节食→节气食方：' + fixed841 + ' 篇');
+        }
+    } catch (e) { console.warn('[V841] 食方改名归位失败', e); }
 });
 
 // V830q-fix: 集食录旧数据补 leafCategory（幂等，多次检查确保全覆盖）
@@ -41306,7 +41333,7 @@ function _sfRenderGenResult() {
 // 候选 → 超管「食方」库条目（公共层；食方主分类仅超管可见）
 function _sfCandToKnowledge(c) {
     var maxId = dietKnowledge.reduce(function (m, k) { return Math.max(m, Number(k.id) || 0); }, 100);
-    // V832: AI 候选统一落到 食方 › 季节食（与超管在集食录保存的位置一致），细分类按节气推断
+    // V841: AI 候选统一落到 食方 › 节气食方（与超管在集食录保存的位置一致），细分类按节气推断
     var _leaf = '';
     try { _leaf = _sfSeasonLeaf(c.term || ''); } catch (e) {}
     var item = {
@@ -41320,7 +41347,7 @@ function _sfCandToKnowledge(c) {
         sceneTags: [],
         createdAt: Date.now(),
         sourceType: 'ai', sourceUrl: '',
-        mainCategory: 'shiyang', category: 'shiyang/季节食' + (_leaf ? '/' + _leaf : ''), subCategory: '季节食', leafCategory: _leaf,
+        mainCategory: 'shiyang', category: 'shiyang/节气食方' + (_leaf ? '/' + _leaf : ''), subCategory: '节气食方', leafCategory: _leaf,
         layer: 'public', visibility: 'public', auditStatus: 'ok', shareScope: 'none', isPublic: false,
         stats: { ref: 0, replication: 0, download: 0 }
     };
@@ -60482,8 +60509,8 @@ var DEFAULT_CATEGORY_TREE = [
             { id: '儿童食育', name: '儿童食育', order: 1 }, { id: '家庭餐桌礼仪', name: '家庭餐桌礼仪', order: 2 },
             { id: '节气食育', name: '节气食育', order: 3 }
         ] },
-        // V832: 食方新增「季节食」（超管把节气食方存这里；细分类与食谱›季节食一致）
-        { id: '季节食', name: '季节食', type: 'knowledge', order: 12, icon: '🍂', children: [
+        // V841: 食方下「季节食」改名「节气食方」（细分类名保持不变；首页节气食方的内容源）
+        { id: '节气食方', name: '节气食方', type: 'knowledge', order: 12, icon: '🍂', children: [
             { id: '春养阳', name: '春养阳', order: 1 }, { id: '夏养心', name: '夏养心', order: 2 },
             { id: '秋润肺', name: '秋润肺', order: 3 }, { id: '冬进补', name: '冬进补', order: 4 }
         ] }
@@ -99008,14 +99035,14 @@ function _jrCatTree(main) {
                 leaves[nm] = (s.children || []).map(function(l) { return l.name || l.id; });
             });
         } catch (e) {}
-        if (!subs.length) { subs = ['季节食']; leaves = { '季节食': ['春养阳', '夏养心', '秋润肺', '冬进补'] }; }
+        if (!subs.length) { subs = ['节气食方']; leaves = { '节气食方': ['春养阳', '夏养心', '秋润肺', '冬进补'] }; }
         return { subs: subs, leaves: leaves };
     }
     return { subs: Object.keys(_JR_RECIPE_SUBCATS), leaves: _JR_RECIPE_SUBCATS };
 }
-// V832: 食方 › 季节食 的细分类按节气推断（与 _sfSeasonLeaf 一致）
+// V841: 食方 › 节气食方 的细分类按节气推断（与 _sfSeasonLeaf 一致）
 function _jrShiyangLeaf(sub, term) {
-    if (sub !== '季节食') return '';
+    if (sub !== '节气食方') return '';
     try { return _sfSeasonLeaf(term || ''); } catch (e) { return '冬进补'; }
 }
 function _jrMainBtn(id, label, cur) {
