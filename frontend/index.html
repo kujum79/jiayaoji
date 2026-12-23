@@ -88,7 +88,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V842-20261223-归档id防撞号'
+        var APP_VER = 'V843-20261223-季节食归档去重与归位'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -9344,6 +9344,68 @@ __runAfterSync(function() {
             console.log('[V841] 食方季节食→节气食方：' + fixed841 + ' 篇');
         }
     } catch (e) { console.warn('[V841] 食方改名归位失败', e); }
+});
+
+// V843: 清理与「今日一课」归档重复的旧副本 + 季节食养 → 食谱 › 季节食 归位（幂等，同步后执行并强制落盘）
+//   ① 公共层 季节食养/食养/快手菜 中与归档条目同标题的旧副本 → 丢弃（服务端已删，避免本地残留被回写）
+//   ② 季节食养 内部同标题重复 → 只保留数字 id 最小的一条（与服务端一致）
+//   ③ 剩余 季节食养 → 季节食（冬季进补→冬进补，秋季润肺→秋润肺）
+__runAfterSync(function() {
+    try {
+        var dk843 = (typeof dietKnowledge !== 'undefined' && Array.isArray(dietKnowledge)) ? dietKnowledge : JSON.parse(lsGet('dietKnowledge') || '[]');
+        if (!Array.isArray(dk843) || !dk843.length) return;
+        var _arch843 = {};
+        dk843.forEach(function (k) {
+            if (!k) return;
+            if (String(k.mainCategory || '') === 'recipe' && String(k.subCategory || '') === '季节食'
+                && (k.tags || []).indexOf('今日一课') >= 0) {
+                _arch843[String(k.title || '').trim()] = true;
+            }
+        });
+        var _min843 = {};
+        dk843.forEach(function (k) {
+            if (!k) return;
+            if (String(k.mainCategory || k.categoryId || '') !== 'recipe') return;
+            if (String(k.subCategory || k.subCategoryId || '') !== '季节食养') return;
+            var t = String(k.title || '').trim();
+            if (!t) return;
+            var n = Number(k.id);
+            var cur = _min843[t];
+            if (!cur) { _min843[t] = { id: String(k.id), num: isNaN(n) ? null : n }; }
+            else if (!isNaN(n) && (cur.num === null || n < cur.num)) { _min843[t] = { id: String(k.id), num: n }; }
+        });
+        var _LEAF843 = { '冬季进补': '冬进补', '秋季润肺': '秋润肺', '春季养阳': '春养阳', '夏季养心': '夏养心' };
+        var out843 = [], removed843 = 0, moved843 = 0;
+        dk843.forEach(function (k) {
+            if (!k) { out843.push(k); return; }
+            var main = String(k.mainCategory || k.categoryId || '');
+            var sub = String(k.subCategory || k.subCategoryId || '');
+            var isPub = String(k.layer || 'family') === 'public';
+            if (main === 'recipe' && isPub && (sub === '季节食养' || sub === '食养' || sub === '快手菜')) {
+                var t = String(k.title || '').trim();
+                if (t && _arch843[t]) { removed843++; return; }
+                if (sub === '季节食养') {
+                    if (t && _min843[t] && String(k.id) !== _min843[t].id) { removed843++; return; }
+                    var raw = String(k.leafCategory || k.leafCategoryId || '');
+                    var leaf = _LEAF843[raw] || (raw.charAt(0) === '春' ? '春养阳' : raw.charAt(0) === '夏' ? '夏养心' : raw.charAt(0) === '秋' ? '秋润肺' : raw.charAt(0) === '冬' ? '冬进补' : '');
+                    k.subCategory = '季节食'; k.subCategoryId = '季节食';
+                    if (leaf) { k.leafCategory = leaf; k.leafCategoryId = leaf; }
+                    else { delete k.leafCategory; delete k.leafCategoryId; }
+                    k.category = 'recipe/季节食' + (leaf ? '/' + leaf : '');
+                    moved843++;
+                }
+            }
+            out843.push(k);
+        });
+        if (removed843 > 0 || moved843 > 0) {
+            if (typeof dietKnowledge !== 'undefined' && Array.isArray(dietKnowledge)) {
+                dietKnowledge.length = 0;
+                Array.prototype.push.apply(dietKnowledge, out843);
+            }
+            try { if (typeof window._dkForceSave === 'function') window._dkForceSave(out843); else lsSet('dietKnowledge', JSON.stringify(out843)); } catch (e) {}
+            console.log('[V843] 清理重复 ' + removed843 + ' 条，季节食养归位 ' + moved843 + ' 条');
+        }
+    } catch (e) { console.warn('[V843] 清理失败', e); }
 });
 
 // V830q-fix: 集食录旧数据补 leafCategory（幂等，多次检查确保全覆盖）

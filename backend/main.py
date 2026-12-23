@@ -5394,14 +5394,33 @@ def _dk_conn():
 
 
 # ========== V841: 今日一课（饮食文章）自动归档到 公共文库 › 食谱 › 季节食 ==========
-# 已发布（confirmed）的 diet_article 幂等归档为公共层知识条目；id 固定为「日期去掉横线」的数字，
-# 已存在则跳过（不覆盖超管在文库里的编辑）。细分类按发布月份映射到 4 个季节叶。
-_DK_SEASON_LEAF = {
-    3: "春养阳", 4: "春养阳", 5: "春养阳",
-    6: "夏养心", 7: "夏养心", 8: "夏养心",
-    9: "秋润肺", 10: "秋润肺", 11: "秋润肺",
-    12: "冬进补", 1: "冬进补", 2: "冬进补",
+# 已发布（confirmed）的 diet_article 幂等归档为公共层知识条目；id 固定为「日期去掉横线」的数字。
+# V843: 细分类改为「标题节气词优先 → 正文开头节气词 → 发布月份兜底」（原先只按月份，把立冬/小雪错放进秋润肺）。
+_DK_TERM_LEAF = [
+    ("立春", "春养阳"), ("雨水", "春养阳"), ("惊蛰", "春养阳"), ("春分", "春养阳"), ("清明", "春养阳"), ("谷雨", "春养阳"),
+    ("立夏", "夏养心"), ("小满", "夏养心"), ("芒种", "夏养心"), ("夏至", "夏养心"), ("小暑", "夏养心"), ("大暑", "夏养心"),
+    ("立秋", "秋润肺"), ("处暑", "秋润肺"), ("白露", "秋润肺"), ("秋分", "秋润肺"), ("寒露", "秋润肺"), ("霜降", "秋润肺"),
+    ("立冬", "冬进补"), ("小雪", "冬进补"), ("大雪", "冬进补"), ("冬至", "冬进补"), ("小寒", "冬进补"), ("大寒", "冬进补"),
+]
+_DK_MONTH_LEAF = {
+    11: "冬进补", 12: "冬进补", 1: "冬进补",
+    2: "春养阳", 3: "春养阳", 4: "春养阳",
+    5: "夏养心", 6: "夏养心", 7: "夏养心",
+    8: "秋润肺", 9: "秋润肺", 10: "秋润肺",
 }
+
+
+def _dk_season_leaf(title: str, content: str, month: int) -> str:
+    """V843: 标题节气词优先 → 正文开头 120 字 → 发布月份兜底。"""
+    t = str(title or "")
+    for term, leaf in _DK_TERM_LEAF:
+        if term in t:
+            return leaf
+    head = str(content or "")[:120]
+    for term, leaf in _DK_TERM_LEAF:
+        if term in head:
+            return leaf
+    return _DK_MONTH_LEAF.get(month, "冬进补")
 
 
 def _dk_archive_diet_articles(limit: int = 400) -> int:
@@ -5419,11 +5438,12 @@ def _dk_archive_diet_articles(limit: int = 400) -> int:
         ).fetchall()
         if not rows:
             return 0
-        exist = set()
-        for (cid,) in conn.execute("SELECT id FROM diet_knowledge").fetchall():
-            exist.add(str(cid))
+        exist = {}
+        for cid, craw in conn.execute("SELECT id, content FROM diet_knowledge").fetchall():
+            exist[str(cid)] = craw
         now = int(time.time())
         added = 0
+        fixed = 0
         for r in rows:
             pub = str(r[0] or "").strip()
             if len(pub) < 10:
@@ -5433,9 +5453,26 @@ def _dk_archive_diet_articles(limit: int = 400) -> int:
                 month = int(pub.split("-")[1])
             except Exception:
                 continue
+            leaf = _dk_season_leaf(r[2], r[3], month)
             if str(item_id) in exist:
+                # V843: 已归档条目若细分类与新规则不一致 → 原地修正（只改细分类，不覆盖其它字段）
+                try:
+                    cur_item = _j.loads(exist[str(item_id)])
+                except Exception:
+                    continue
+                if not isinstance(cur_item, dict) or "今日一课" not in (cur_item.get("tags") or []):
+                    continue
+                if str(cur_item.get("leafCategory") or "") == leaf:
+                    continue
+                cur_item["leafCategory"] = leaf
+                cur_item["leafCategoryId"] = leaf
+                cur_item["category"] = "recipe/季节食/" + leaf
+                conn.execute(
+                    "UPDATE diet_knowledge SET content=?, updated_at=? WHERE id=?",
+                    (_j.dumps(cur_item, ensure_ascii=False), now, str(item_id)),
+                )
+                fixed += 1
                 continue
-            leaf = _DK_SEASON_LEAF.get(month, "冬进补")
             try:
                 tips = _j.loads(r[4] or "[]")
                 if not isinstance(tips, list):
@@ -5484,10 +5521,12 @@ def _dk_archive_diet_articles(limit: int = 400) -> int:
                 "INSERT OR IGNORE INTO diet_knowledge (id, content, updated_at) VALUES (?,?,?)",
                 (str(item_id), _j.dumps(item, ensure_ascii=False), now),
             )
-            exist.add(str(item_id))
+            exist[str(item_id)] = _j.dumps(item, ensure_ascii=False)
             added += 1
-        if added:
+        if added or fixed:
             conn.commit()
+        if fixed:
+            print(f"[V843] 已归档今日一课细分类修正: {fixed} 条")
         return added
     except Exception as exc:
         print(f"[V841] 今日一课归档失败: {exc}")
