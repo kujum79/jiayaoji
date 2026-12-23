@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V856-20261223-已加入行合并食养堂食方'
+        var APP_VER = 'V857-20261223-餐次一本账mealPlans'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38933,6 +38933,7 @@ function _qpUndoLast() {
     if (!u) { try { showToast('没有可撤销的操作'); } catch (e) {} return; }
     try {
         _qpUndoRaw('dietCalendar', u.cal);
+        _qpUndoRaw('mealPlans', u.mp); // V857: 主账回滚
         _qpUndoRaw((u.fid ? u.fid + '_' : '') + 'fridgeItems', u.fridge);
         _qpUndoRaw((u.fid ? u.fid + '_' : '') + 'shoppingList', u.shop);
         _qpUndoRaw('_p7AppliedMeals', u.p7);
@@ -38989,6 +38990,7 @@ function _qpApplySelected() {
             mealKey: mealKey,
             count: selected.length,
             cal: lsGet('dietCalendar'),
+            mp: lsGet('mealPlans'), // V857: 主账已统一为 mealPlans，撤销快照一并覆盖
             fridge: lsGet((_uFid ? _uFid + '_' : '') + 'fridgeItems'),
             shop: lsGet((_uFid ? _uFid + '_' : '') + 'shoppingList'),
             p7: lsGet('_p7AppliedMeals'),
@@ -39012,6 +39014,24 @@ function _qpApplySelected() {
         md.plan = { dishes: md.dishes };
         setDietCalendar(cal);
     } catch(e) { console.warn('_qpApplySelected cal err', e); }
+
+    // V857: 同步写入主账 mealPlans（食养堂食方卡片、三餐计划、首页/日历都读这本），实现一本账
+    try {
+        var mp = {};
+        try { mp = JSON.parse(lsGet('mealPlans') || '{}') || {}; } catch (e) { mp = {}; }
+        var mpDay = mp[dateKey] || {};
+        var mpList = Array.isArray(mpDay[mealKey]) ? mpDay[mealKey] : [];
+        var mpNames = mpList.map(function(d) { return String((d && d.name) || d || '').trim(); });
+        selected.forEach(function(name){
+            if (mpNames.indexOf(name) < 0) {
+                mpList.push({ name: name, source: 'quick', sourceId: '', createdAt: new Date().toISOString() });
+                mpNames.push(name);
+            }
+        });
+        mpDay[mealKey] = mpList;
+        mp[dateKey] = mpDay;
+        lsSet('mealPlans', JSON.stringify(mp));
+    } catch(e) { console.warn('_qpApplySelected mp err', e); }
 
     // 4. 扣冰箱（用合并后的 used）
     try {
