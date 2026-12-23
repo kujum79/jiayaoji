@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V854-20261223-加入后立即重渲已加入行'
+        var APP_VER = 'V855-20261223-按勾菜名算食材与已加入行'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38622,29 +38622,17 @@ function _qpRenderPlans(plans) {
             + '</div>';
     }).join('');
 
-    // V830k: 追加用户手动加入的菜（来自 mealPlans localStorage）
-    // 遍历所有 dateKey，优先当前 _qpDateKey，其他日期的 user-added 菜也兜底显示
+    // V855: 已加入行——改读 dietCalendar（mealPlans 是 V233 已迁移废弃的旧存储）
     var userAddedHtml = '';
     try {
-        var _mp = JSON.parse(lsGet('mealPlans') || '{}');
-        // 注意：这里不要 var _qpState！外层已有同名全局 var，函数内再声明会 hoisting 导致 undefined
+        var _cal = getDietCalendar() || {};
         var _qpDK = _qpGetDateKey();
         var _qpMeal = (typeof _qpState !== 'undefined' && _qpState) ? (_qpState.meal || 'lunch') : 'lunch';
         var _mpMealList = [];
-        // 1. 先找当前日期的
-        if (_mp[_qpDK] && Array.isArray(_mp[_qpDK][_qpMeal])) {
-            _mpMealList = _mp[_qpDK][_qpMeal];
-        }
-        // 2. 兜底：遍历所有日期找（防写入时日期 key 和读取时不一致）
-        if (!_mpMealList.length) {
-            var _all = [];
-            Object.keys(_mp).forEach(function(dk) {
-                var day = _mp[dk];
-                if (day && Array.isArray(day[_qpMeal])) {
-                    day[_qpMeal].forEach(function(x) { _all.push(x); });
-                }
-            });
-            if (_all.length) _mpMealList = _all;
+        // 取当前日期当前餐次的已加入菜名
+        var _md = (_cal[_qpDK] || {})[_qpMeal];
+        if (_md && Array.isArray(_md.dishes)) {
+            _mpMealList = _md.dishes.map(function(d) { return typeof d === 'string' ? { name: d } : (d && d.name ? d : null); }).filter(Boolean);
         }
         // V852: 「加入此餐」撤销入口——常驻在「📌 已加入」行右侧；切换餐次/Tab 或下次操作后失效
         var _undoBtn = '';
@@ -38653,27 +38641,17 @@ function _qpRenderPlans(plans) {
                 _undoBtn = '<button type="button" onclick="_qpUndoLast()" style="margin-left:auto;flex:0 0 auto;align-self:center;padding:2px 9px;border:1px solid #A7F3D0;background:#ECFDF5;color:#047857;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;">撤销</button>';
             }
         } catch (e) {}
-        if (_mpMealList.length) {
-            // 收集 AI 方案已有的菜名（用于去重）
-            var _aiDishNames = {};
-            plans.forEach(function(p) { (p.dishes || []).forEach(function(d) { _aiDishNames[String(d.name || '').trim()] = true; }); });
-            var _userDishes = _mpMealList.filter(function(md) {
-                var nm = String(md.name || '').trim();
-                return nm && !_aiDishNames[nm];
-            });
-            if (_userDishes.length || _undoBtn) {
-                var _userChips = _userDishes.map(function(md) {
-                    return '<label style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;cursor:pointer;margin:0 6px 0 0;font-size:12px;" title="手动加入">'
-                         + '<input type="checkbox" class="qp-dish-cb user-added" checked value="' + escapeHtml(md.name) + '" style="width:12px;height:12px;accent-color:#10B981;">'
-                         + '<span style="color:#059669;font-weight:600;">' + escapeHtml(md.name) + '</span>'
-                         + '</label>';
-                }).join('');
-                userAddedHtml = '<div style="margin-top:8px;margin-bottom:4px;display:flex;align-items:flex-start;flex-wrap:wrap;">'
-                    + '<div style="font-size:12px;font-weight:700;color:#059669;margin-right:6px;flex-shrink:0;">📌 已加入</div>'
-                    + '<div style="display:flex;flex-wrap:wrap;">' + _userChips + '</div>'
-                    + _undoBtn
-                    + '</div>';
-            }
+        if (_mpMealList.length || _undoBtn) {
+            var _userChips = _mpMealList.map(function(md) {
+                return '<label style="display:inline-flex;align-items:center;gap:2px;padding:2px 4px;cursor:pointer;margin:0 6px 0 0;font-size:12px;" title="已加入">'
+                     + '<span style="color:#059669;font-weight:600;">' + escapeHtml(md.name) + '</span>'
+                     + '</label>';
+            }).join('');
+            userAddedHtml = '<div style="margin-top:8px;margin-bottom:4px;display:flex;align-items:flex-start;flex-wrap:wrap;">'
+                + '<div style="font-size:12px;font-weight:700;color:#059669;margin-right:6px;flex-shrink:0;">📌 已加入</div>'
+                + '<div style="display:flex;flex-wrap:wrap;">' + _userChips + '</div>'
+                + _undoBtn
+                + '</div>';
         }
     } catch(e) { console.warn('mealPlans merge skip:', e); }
 
@@ -38768,11 +38746,23 @@ function _qpUpdateFooter() {
     if (!idxList.length) { footer.style.display = 'none'; return; }
 
     var plans = _qpState.plans || [];
+    // V855: 只按「勾了名的那几道菜」算食材（不再把整桌方案 used_from_fridge 全带上）
     var usedSet = {}, missSet = {};
     idxList.forEach(function(i) {
         var p = plans[parseInt(i)];
         if (!p) return;
-        (p.used_from_fridge || []).forEach(function(u) { usedSet[u] = true; });
+        // 勾了本方案的哪些菜名
+        var pickedNames = {};
+        cbs.forEach(function(cb) {
+            if (cb.getAttribute('data-plan') === String(i)) pickedNames[String(cb.value || '').trim()] = true;
+        });
+        // 只累加被勾中的菜的食材（dish_ingredients），本方案缺料仅当勾了本方案才计入
+        (p.dishes || []).forEach(function(d) {
+            var nm = String(d.name || '').trim();
+            if (pickedNames[nm]) {
+                (d.dish_ingredients || []).forEach(function(u) { usedSet[u] = true; });
+            }
+        });
         (p.missing_items || []).forEach(function(m) { missSet[m] = true; });
     });
 
@@ -38951,15 +38941,23 @@ function _qpApplySelected() {
         planIdxSet[cb.getAttribute('data-plan')] = true;
     });
 
-    // 2. 从勾选的方案里合并 used_from_fridge + missing_items（去重）
+    // 2. 按「勾了名的那几道菜」合并食材（不再整桌 used_from_fridge）
     var plans = _qpState.plans || [];
     var usedSet = {}, missSet = {}, dishTagMap = {};
+    var pickedNameSet = {};
+    selected.forEach(function(n) { pickedNameSet[String(n || '').trim()] = true; });
     Object.keys(planIdxSet).forEach(function(i) {
         var p = plans[parseInt(i)];
         if (!p) return;
-        (p.used_from_fridge || []).forEach(function(u) { usedSet[u] = true; });
+        // 只累加被勾中菜名对应的食材（dish_ingredients）
+        (p.dishes || []).forEach(function(d) {
+            var nm = String(d.name || '').trim();
+            dishTagMap[nm] = d.tag || '';
+            if (pickedNameSet[nm]) {
+                (d.dish_ingredients || []).forEach(function(u) { usedSet[u] = true; });
+            }
+        });
         (p.missing_items || []).forEach(function(m) { missSet[m] = true; });
-        (p.dishes || []).forEach(function(d) { dishTagMap[String(d.name || '').trim()] = d.tag || ''; });
     });
     var mergedUsed = Object.keys(usedSet);
     var mergedMissing = Object.keys(missSet);
