@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V861-20261223-已加入点菜名看做法与常驻明细'
+        var APP_VER = 'V862-20261223-撤销按钮常驻'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38367,7 +38367,7 @@ function _qpSwitchTab(tab) {
 // 三餐切换
 function _qpSwitchMeal(meal) {
     _qpState.meal = meal;
-    _qpUndo = null; // V852: 切换餐次/Tab 时撤销入口失效
+    // V862: 不再切餐次就清空撤销快照——改为按 dateKey+mealKey 存，切回来还能撤销
     // V808: 只改动态的 background/color/border，height/font-size 由 .qp-meal-btn CSS class 统一
     var active = { background:'#F97316', color:'#fff', border:'1px solid #F97316', fontWeight:700 };
     var idle = { background:'#fff', color:'#6B7280', border:'1px solid #F3F4F6', fontWeight:600 };
@@ -38657,10 +38657,10 @@ function _qpRenderPlans(plans) {
                 if (nm && !_seen[nm]) { _seen[nm] = 1; _mpMealList.push({ name: nm, src: 'mp' }); }
             });
         }
-        // V852: 「加入此餐」撤销入口——常驻在「📌 已加入」行右侧；切换餐次/Tab 或下次操作后失效
+        // V862: 撤销按钮常驻——只要当前餐次有已加入的菜就显示（不再要求快照还在）
         var _undoBtn = '';
         try {
-            if (_qpUndo && _qpUndo.dateKey === _qpDK && _qpUndo.mealKey === _qpMeal) {
+            if (_mpMealList.length) {
                 _undoBtn = '<button type="button" onclick="_qpUndoLast()" style="margin-left:auto;flex:0 0 auto;align-self:center;padding:2px 9px;border:1px solid #A7F3D0;background:#ECFDF5;color:#047857;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;">撤销</button>';
             }
         } catch (e) {}
@@ -38948,7 +38948,11 @@ function _qpUndoRaw(key, val) {
 }
 function _qpUndoLast() {
     var u = _qpUndo;
-    if (!u) { try { showToast('没有可撤销的操作'); } catch (e) {} return; }
+    if (!u) {
+        // V862: 快照已过期（非本次会话加入的菜），提示用户用「×」单道移除
+        try { showToast('这次加入的菜没有快照了，用每道菜右边的「×」单独移除'); } catch (e) {}
+        return;
+    }
     try {
         _qpUndoRaw('dietCalendar', u.cal);
         _qpUndoRaw('mealPlans', u.mp); // V857: 主账回滚
