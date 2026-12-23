@@ -66,6 +66,42 @@
         try { localStorage.setItem(key, typeof val === 'string' ? val : JSON.stringify(val)); } catch(e) {}
     };
     var lsSet = window.lsSet;
+
+    // V845: 出生日期 → 周岁（按日历推算；未填或格式非法返回 0）
+    window._ageFromBirthDate = function(bd) {
+        var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(bd || '').trim());
+        if (!m) return 0;
+        var y = parseInt(m[1], 10), mo = parseInt(m[2], 10), d = parseInt(m[3], 10);
+        var now = new Date();
+        var a = now.getFullYear() - y;
+        var md = (now.getMonth() + 1) - mo;
+        if (md < 0 || (md === 0 && now.getDate() < d)) a--;
+        return a > 0 ? a : 0;
+    };
+    // V845: 偏好与饮食要求（合并字段 prefs；兼容旧的 taste / dietaryPreference）
+    window._memPrefsText = function(m) {
+        if (!m) return '';
+        var p = String(m.prefs || '').trim();
+        if (p) return p;
+        var parts = [];
+        if (m.taste) parts.push(String(m.taste).trim());
+        if (m.dietaryPreference) parts.push(String(m.dietaryPreference).trim());
+        return parts.filter(Boolean).join('；');
+    };
+    // V845: 已填出生日期的成员，启动时按当前日期刷新周岁（age 字段保留，供既有营养/人群逻辑使用）
+    try {
+        var _fa845 = JSON.parse(localStorage.getItem('familyData') || '[]');
+        if (Array.isArray(_fa845)) {
+            var _ch845 = false;
+            _fa845.forEach(function (m) {
+                if (m && m.birthDate) {
+                    var _a845 = window._ageFromBirthDate(m.birthDate);
+                    if (_a845 > 0 && m.age !== _a845) { m.age = _a845; _ch845 = true; }
+                }
+            });
+            if (_ch845) localStorage.setItem('familyData', JSON.stringify(_fa845));
+        }
+    } catch (e) {}
     </script>
     <script>
     /* V830kw: 标记「安装到手机桌面」的 APP（standalone / iOS 添加到主屏幕）
@@ -88,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V844-20261223-家宴新增烧烤细分类'
+        var APP_VER = 'V845-20261223-出生年月日时与偏好合并'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -5635,15 +5671,24 @@ async function _submitFeedback() {
                     <div id="addMemberForm" style="display:none; margin-top:12px; padding:14px; background:#fff7ed; border:1px solid #FED7AA; border-radius:10px;">
                         <div style="font-weight:600; font-size:14px; color:#9A3412; margin-bottom:8px;">➕ 添加就餐人</div>
                         <div style="display:flex; flex-direction:column; gap:6px;">
-                            <!-- 姓名 | 年龄 | 就餐组 -->
+                            <!-- V845: 姓名 | 出生日期 | 出生时（原「年龄 | 小家」位置） -->
                             <div class="family-form-row" style="display:flex; gap:4px;">
                                 <input type="text" id="famName" placeholder="姓名 *" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
-                                <input type="number" id="famAge" placeholder="年龄" style="width:48px; min-width:48px; padding:6px 4px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
-                                <select id="famDiningGroup" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
-                                    <option value="1">👨‍👩‍👦 小家</option>
-                                    <option value="2">👨‍👩‍👧‍👦 女方家族</option>
-                                    <option value="3">👨‍👩‍👧‍👦 男方家族</option>
-                                    <option value="4">👫 社交组</option>
+                                <input type="date" id="famBirthDate" style="flex:1; min-width:0; padding:6px 4px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                                <select id="famBirthShichen" style="width:96px; min-width:96px; padding:6px 4px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                                    <option value="">出生时</option>
+                                    <option value="子时">子时 23-1点</option>
+                                    <option value="丑时">丑时 1-3点</option>
+                                    <option value="寅时">寅时 3-5点</option>
+                                    <option value="卯时">卯时 5-7点</option>
+                                    <option value="辰时">辰时 7-9点</option>
+                                    <option value="巳时">巳时 9-11点</option>
+                                    <option value="午时">午时 11-13点</option>
+                                    <option value="未时">未时 13-15点</option>
+                                    <option value="申时">申时 15-17点</option>
+                                    <option value="酉时">酉时 17-19点</option>
+                                    <option value="戌时">戌时 19-21点</option>
+                                    <option value="亥时">亥时 21-23点</option>
                                 </select>
                             </div>
                             <input type="text" id="famSocialSubGroup" placeholder="社交子组名（如：我的同学、老公同事）" style="display:none; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
@@ -5673,9 +5718,10 @@ async function _submitFeedback() {
                                     <option value="不规律">不规律</option>
                                 </select>
                             </div>
-                            <!-- 口味偏好 | 中医体质 -->
+                            <!-- V845: 偏好与饮食要求（合并原「口味偏好」+「饮食要求」） -->
+                            <input type="text" id="famPrefs" placeholder="偏好与饮食要求（如：微辣、喜欢吃牛肉、不吃葱姜）" style="padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                            <!-- V845: 中医体质 | 小家（就餐组） -->
                             <div class="family-form-row" style="display:flex; gap:4px;">
-                                <input type="text" id="famTaste" placeholder="口味偏好（如：不喜辣，口味重）" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
                                 <select id="famConstitution" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
                                     <option value="">中医体质</option>
                                     <option value="平和质">平和质 - 均衡健康</option>
@@ -5689,8 +5735,13 @@ async function _submitFeedback() {
                                     <option value="气郁质">气郁质 - 情绪低落</option>
                                     <option value="特禀质">特禀质 - 过敏体质</option>
                                 </select>
+                                <select id="famDiningGroup" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                                    <option value="1">👨‍👩‍👦 小家</option>
+                                    <option value="2">👨‍👩‍👧‍👦 女方家族</option>
+                                    <option value="3">👨‍👩‍👧‍👦 男方家族</option>
+                                    <option value="4">👫 社交组</option>
+                                </select>
                             </div>
-                            <input type="text" id="famDiet" placeholder="饮食要求（如：喜欢吃牛肉，不吃葱姜）" style="padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
                             <!-- V151: 婴儿阶段（3岁以下婴幼儿辅食安全） -->
                             <div class="family-form-row" style="display:flex; gap:4px; align-items:center;">
                                 <span style="font-size:12px; color:#9A3412; white-space:nowrap;">👶 婴儿阶段</span>
@@ -48175,7 +48226,7 @@ function renderFamily() {
                             ${m.age ? '<span style="font-size:12px;color:#6B7280;">' + m.age + '岁</span>' : ''}
                             ${_cst}
                         </div>
-                        <div class="detail" style="font-size:12px;color:#4B5563;">口味：${escapeHtml(m.taste || '未填')} ｜ 饮食要求：${escapeHtml(m.dietaryPreference || '未填写')}</div>
+                        <div class="detail" style="font-size:12px;color:#4B5563;">偏好与饮食要求：${escapeHtml(_memPrefsText(m) || '未填')}</div>
                         ${_sum ? '<div class="detail" style="font-size:12px;color:#9A3412;background:#FFF7ED;border-radius:6px;padding:3px 8px;margin-top:2px;">🍽️ ' + escapeHtml(_sum) + '</div>' : ''}
                     </div>
                     <div style="display:flex;flex-direction:row;gap:6px;align-items:center;flex:0 0 auto;">
@@ -48224,19 +48275,36 @@ window.editMemberCard = function(id) {
             form.innerHTML = `
                 <div style="font-size:14px; font-weight:600; color:#9A3412; margin-bottom:8px;">✏️ 编辑成员信息</div>
                 <div style="display:flex; flex-direction:column; gap:6px;">
-                    <!-- 姓名 | 年龄 | 小家 -->
+                    <!-- V845: 姓名 | 出生日期 | 出生时（原「年龄 | 小家」位置） -->
                     <div class="family-form-row" style="display:flex; gap:4px;">
                         <input type="text" id="editName_${id}" value="${member.name}" placeholder="姓名" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
-                        <input type="number" id="editAge_${id}" value="${member.age||''}" placeholder="年龄" style="width:48px; min-width:48px; padding:6px 4px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
-                        <select id="editDiningGroup_${id}" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                        <input type="date" id="editBirthDate_${id}" value="${escapeHtml(member.birthDate||'')}" style="flex:1; min-width:0; padding:6px 4px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                        <select id="editBirthShichen_${id}" style="width:96px; min-width:96px; padding:6px 4px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                            <option value=""${!member.birthShichen?' selected':''}>出生时</option>
+                            <option value="子时"${member.birthShichen==='子时'?' selected':''}>子时 23-1点</option>
+                            <option value="丑时"${member.birthShichen==='丑时'?' selected':''}>丑时 1-3点</option>
+                            <option value="寅时"${member.birthShichen==='寅时'?' selected':''}>寅时 3-5点</option>
+                            <option value="卯时"${member.birthShichen==='卯时'?' selected':''}>卯时 5-7点</option>
+                            <option value="辰时"${member.birthShichen==='辰时'?' selected':''}>辰时 7-9点</option>
+                            <option value="巳时"${member.birthShichen==='巳时'?' selected':''}>巳时 9-11点</option>
+                            <option value="午时"${member.birthShichen==='午时'?' selected':''}>午时 11-13点</option>
+                            <option value="未时"${member.birthShichen==='未时'?' selected':''}>未时 13-15点</option>
+                            <option value="申时"${member.birthShichen==='申时'?' selected':''}>申时 15-17点</option>
+                            <option value="酉时"${member.birthShichen==='酉时'?' selected':''}>酉时 17-19点</option>
+                            <option value="戌时"${member.birthShichen==='戌时'?' selected':''}>戌时 19-21点</option>
+                            <option value="亥时"${member.birthShichen==='亥时'?' selected':''}>亥时 21-23点</option>
+                        </select>
+                    </div>
+                    <!-- V288: 绑定手机号（成员信息展示，超管可编辑）｜V845: 小家（就餐组）移到手机号右侧 -->
+                    <div class="family-form-row" style="display:flex; gap:4px;">
+                        <input type="tel" id="editPhone_${id}" value="${escapeHtml(member.phone||'')}" maxlength="11" placeholder="绑定手机号（11 位，选填）" oninput="this.value=String(this.value||'').replace(/\D/g,'').slice(0,11)" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px; box-sizing:border-box;">
+                        <select id="editDiningGroup_${id}" style="width:118px; min-width:118px; padding:6px 4px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
                             <option value="1" ${diningGroups.find(g => g.id === 1 && g.members.includes(member.name)) ? 'selected' : ''}>👨‍👩‍👦 小家</option>
                             <option value="2" ${diningGroups.find(g => g.id === 2 && g.members.includes(member.name)) ? 'selected' : ''}>👨‍👩‍👧‍👦 女方家族</option>
                             <option value="3" ${diningGroups.find(g => g.id === 3 && g.members.includes(member.name)) ? 'selected' : ''}>👨‍👩‍👧‍👦 男方家族</option>
                             ${diningGroups.filter(g => g.groupType === 'social').map(g => `<option value="${g.id}" ${g.members.includes(member.name) ? 'selected' : ''}>👫 社交组 · ${g.name}</option>`).join('')}
                         </select>
                     </div>
-                    <!-- V288: 绑定手机号（成员信息展示，超管可编辑） -->
-                    <input type="tel" id="editPhone_${id}" value="${escapeHtml(member.phone||'')}" maxlength="11" placeholder="绑定手机号（11 位，选填）" oninput="this.value=String(this.value||'').replace(/\D/g,'').slice(0,11)" style="width:100%; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px; box-sizing:border-box;">
                     <!-- 籍贯 | 现住地 | 职业 | 作息类型 -->
                     <div class="family-form-row" style="display:flex; gap:4px;">
                         <input type="text" id="editPlace_${id}" value="${escapeHtml(member.place||'')}" placeholder="籍贯" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
@@ -48263,10 +48331,10 @@ window.editMemberCard = function(id) {
                             <option value="不规律"${member.workSchedule==='不规律'?' selected':''}>不规律</option>
                         </select>
                     </div>
-                    <!-- 口味偏好 | 中医体质 -->
-                    <div class="family-form-row" style="display:flex; gap:4px;">
-                        <input type="text" id="editTaste_${id}" value="${member.taste||''}" placeholder="口味偏好" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
-                        <select id="editConstitution_${id}" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                    <!-- V845: 偏好与饮食要求（合并原「口味偏好」+「饮食要求」） -->
+                    <input type="text" id="editPrefs_${id}" value="${escapeHtml(_memPrefsText(member))}" placeholder="偏好与饮食要求（如：微辣、喜欢吃牛肉、不吃葱姜）" style="padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                    <!-- V845: 中医体质（整行） -->
+                    <select id="editConstitution_${id}" style="padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
                             <option value="">中医体质</option>
                             <option value="平和质"${member.constitution==='平和质'?' selected':''}>平和质 - 均衡健康</option>
                             <option value="气虚质"${member.constitution==='气虚质'?' selected':''}>气虚质 - 气短乏力</option>
@@ -48279,8 +48347,6 @@ window.editMemberCard = function(id) {
                             <option value="气郁质"${member.constitution==='气郁质'?' selected':''}>气郁质 - 情绪低落</option>
                             <option value="特禀质"${member.constitution==='特禀质'?' selected':''}>特禀质 - 过敏体质</option>
                         </select>
-                    </div>
-                    <input type="text" id="editDiet_${id}" value="${member.dietaryPreference||''}" placeholder="饮食要求" style="padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
                     <!-- V151: 婴儿阶段（3岁以下婴幼儿辅食安全） -->
                     <div class="family-form-row" style="display:flex; gap:4px; align-items:center;">
                         <span style="font-size:12px; color:#9A3412; white-space:nowrap;">👶 婴儿阶段</span>
@@ -48359,7 +48425,12 @@ window.editMemberCard = function(id) {
                 member.name = nameVal;
                 // V288: 成员绑定手机号（仅数字，11 位）
                 member.phone = String((document.getElementById('editPhone_' + id) || {}).value || '').replace(/\D/g, '').slice(0, 11);
-                member.age = parseInt(document.getElementById('editAge_' + id).value) || 0;
+                // V845: 出生日期优先推导周岁；未填则沿用原年龄
+                var _bd845 = ((document.getElementById('editBirthDate_' + id) || {}).value || '').trim();
+                var _bs845 = ((document.getElementById('editBirthShichen_' + id) || {}).value || '');
+                if (_bd845) { member.birthDate = _bd845; member.age = _ageFromBirthDate(_bd845); }
+                else { delete member.birthDate; }
+                if (_bs845) { member.birthShichen = _bs845; } else { delete member.birthShichen; }
                 // V555/V558: 14 岁以下未成年人需监护人确认（自定义弹窗）
                 if (member.age > 0 && member.age < 14 && !member.childConsentAt) {
                     if (window.__childConsentPass === 'edit_' + id) {
@@ -48389,8 +48460,11 @@ window.editMemberCard = function(id) {
                 member.currentCity = document.getElementById('editCity_' + id).value.trim();
                 member.occupation = document.getElementById('editOccupation_' + id).value || '';
                 member.workSchedule = document.getElementById('editWorkSchedule_' + id).value || '';
-                member.taste = document.getElementById('editTaste_' + id).value.trim();
-                member.dietaryPreference = document.getElementById('editDiet_' + id).value.trim();
+                // V845: 偏好与饮食要求合并为 prefs，并镜像写入旧字段（既有提示词/禁忌读取点无需改动）
+                var _pf845 = document.getElementById('editPrefs_' + id).value.trim();
+                member.prefs = _pf845;
+                member.taste = _pf845;
+                member.dietaryPreference = _pf845;
                 member.constitution = document.getElementById('editConstitution_' + id).value || '';
                 if (!member.constitutionDetail) member.constitutionDetail = '';
                 // 健康画像字段
@@ -50867,8 +50941,7 @@ function _openAddSubGroupModal() {
                         <input type="text" class="sub-member-place" value="" placeholder="籍贯（选填）" style="flex:1;padding:6px 10px;border:1px solid #e5e7eb;border-radius:6px;font-size:14px;">
                         <input type="text" class="sub-member-city" value="${extractCityFromAddress(familyHomeAddress)}" placeholder="现住地" style="flex:1;padding:6px 10px;border:1px solid #e5e7eb;border-radius:6px;font-size:14px;">
                     </div>
-                    <input type="text" class="sub-member-taste" placeholder="口味偏好（如：微辣、清淡）" style="width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid #e5e7eb;border-radius:6px;font-size:14px;margin-top:5px;">
-                    <input type="text" class="sub-member-diet" placeholder="饮食要求（如：不吃香菜）" style="width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid #e5e7eb;border-radius:6px;font-size:14px;margin-top:5px;">
+                    <input type="text" class="sub-member-prefs" placeholder="偏好与饮食要求（如：微辣、清淡、不吃香菜）" style="width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid #e5e7eb;border-radius:6px;font-size:14px;margin-top:5px;">
                     <select class="sub-member-constitution" style="width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid #e5e7eb;border-radius:6px;font-size:14px;margin-top:5px;">
                         <option value="">中医体质（不确定/跳过）</option>
                         <option value="平和质">平和质 - 均衡健康</option>
@@ -50938,8 +51011,10 @@ function _openAddSubGroupModal() {
                     const mAge = parseInt(card.querySelector('.sub-member-age').value) || 0;
                     const mPlace = card.querySelector('.sub-member-place').value.trim();
                     const mCity = card.querySelector('.sub-member-city').value.trim();
-                    const mTaste = card.querySelector('.sub-member-taste').value.trim();
-                    const mDiet = card.querySelector('.sub-member-diet').value.trim();
+                    // V845: 偏好与饮食要求合并为 prefs，并镜像写入旧字段
+                    const mPrefs = card.querySelector('.sub-member-prefs').value.trim();
+                    const mTaste = mPrefs;
+                    const mDiet = mPrefs;
                     const mConstitution = card.querySelector('.sub-member-constitution').value;
                     if (mName && !memberNames.includes(mName)) {
                         memberNames.push(mName);
@@ -50951,6 +51026,7 @@ function _openAddSubGroupModal() {
                                 age: mAge,
                                 place: mPlace,
                                 currentCity: mCity,
+                                prefs: mPrefs,
                                 taste: mTaste,
                                 dietaryPreference: mDiet,
                                 relationship: '朋友',
@@ -53425,9 +53501,10 @@ function renderFamilyGroupPanel() {
                             <option value="不规律"${m.workSchedule==='不规律'?' selected':''}>不规律</option>
                         </select>
                     </div>
-                    <!-- 口味偏好 | 中医体质 -->
+                    <!-- V845: 偏好与饮食要求（合并原「口味偏好」+「饮食要求」） -->
+                    <input type="text" class="fgp-edit-prefs" value="${escapeHtml(_memPrefsText(m))}" placeholder="偏好与饮食要求（如：微辣、喜欢吃牛肉、不吃葱姜）" style="padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
+                    <!-- V845: 中医体质（整行） -->
                     <div class="family-form-row" style="display:flex; gap:4px;">
-                        <input type="text" class="fgp-edit-taste" value="${escapeHtml(m.taste||'')}" placeholder="口味偏好" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
                         <select class="fgp-edit-constitution" style="flex:1; min-width:0; padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
                             <option value="">中医体质</option>
                             <option value="平和质"${m.constitution==='平和质'?' selected':''}>平和质 - 均衡健康</option>
@@ -53442,7 +53519,6 @@ function renderFamilyGroupPanel() {
                             <option value="特禀质"${m.constitution==='特禀质'?' selected':''}>特禀质 - 过敏体质</option>
                         </select>
                     </div>
-                    <input type="text" class="fgp-edit-diet" value="${escapeHtml(m.dietaryPreference||'')}" placeholder="饮食要求" style="padding:6px 8px; border:1px solid #e5e7eb; border-radius:6px; font-size:13px;">
                     <!-- 健康画像 -->
                     <div style="border-top:1px dashed #FED7AA; margin-top:6px; padding-top:6px;">
                         <div style="font-size:13px; font-weight:600; color:#9A3412; margin-bottom:4px;">🏃 健康画像</div>
@@ -53625,7 +53701,8 @@ function renderFamilyGroupPanel() {
             }
             // 更新成员信息
             member.name = newName;
-            member.age = parseInt(editForm.querySelector('.fgp-edit-age').value) || 0;
+            // V845: 已填出生日期的成员以出生日期推导周岁为准
+            member.age = member.birthDate ? _ageFromBirthDate(member.birthDate) : (parseInt(editForm.querySelector('.fgp-edit-age').value) || 0);
             const placeEl = editForm.querySelector('.fgp-edit-place');
             member.place = placeEl ? placeEl.value.trim() : (member.place || '');
             member.currentCity = editForm.querySelector('.fgp-edit-city').value.trim();
@@ -53633,8 +53710,11 @@ function renderFamilyGroupPanel() {
             member.occupation = occEl ? (occEl.value || '') : (member.occupation || '');
             const wsEl = editForm.querySelector('.fgp-edit-workSchedule');
             member.workSchedule = wsEl ? (wsEl.value || '') : (member.workSchedule || '');
-            member.taste = editForm.querySelector('.fgp-edit-taste').value.trim();
-            member.dietaryPreference = editForm.querySelector('.fgp-edit-diet').value.trim();
+            // V845: 偏好与饮食要求合并为 prefs，并镜像写入旧字段
+            var _fgpPf845 = editForm.querySelector('.fgp-edit-prefs').value.trim();
+            member.prefs = _fgpPf845;
+            member.taste = _fgpPf845;
+            member.dietaryPreference = _fgpPf845;
             member.constitution = editForm.querySelector('.fgp-edit-constitution').value || '';
             if (!member.constitutionDetail) member.constitutionDetail = '';
             // 健康画像字段
@@ -57579,7 +57659,7 @@ function handleDatePlanning(text) {
     if (targetPerson) {
         const member = members.find(m => m.name === targetPerson);
         if (member) {
-            personInfo = `（${member.age}岁${member.gender === '男' ? '，♂' : '，♀'}，口味：${member.taste}，饮食要求：${member.dietaryPreference || '无'}）`;
+            personInfo = `（${member.age}岁${member.gender === '男' ? '，♂' : '，♀'}，偏好与饮食要求：${_memPrefsText(member) || '无'}）`;
         }
     }
 
@@ -90428,13 +90508,18 @@ document.getElementById('saveMemberBtn').addEventListener('click', function() {
     if (familyGroupIds.includes(diningGroupId)) relationship = '家人';
     else relationship = '朋友'; // 社交组默认为朋友
     const isFamily = relationship === '家人';
-    const age = parseInt(document.getElementById('famAge').value) || 0;
+    // V845: 出生日期推导周岁（未填则 age=0 表示未知）
+    const birthDate = ((document.getElementById('famBirthDate') || {}).value || '').trim();
+    const birthShichen = ((document.getElementById('famBirthShichen') || {}).value || '');
+    const age = birthDate ? _ageFromBirthDate(birthDate) : 0;
     const place = (document.getElementById('famPlace') || {}).value ? document.getElementById('famPlace').value.trim() : '';
     const city = document.getElementById('famCity').value.trim();
     const occupation = document.getElementById('famOccupation').value || '';
     const workSchedule = document.getElementById('famWorkSchedule').value || '';
-    const taste = document.getElementById('famTaste').value.trim();
-    const dietaryPreference = document.getElementById('famDiet').value.trim();
+    // V845: 偏好与饮食要求合并为 prefs，并镜像写入旧字段（既有提示词/禁忌读取点无需改动）
+    const prefs = document.getElementById('famPrefs').value.trim();
+    const taste = prefs;
+    const dietaryPreference = prefs;
     const constitution = document.getElementById('famConstitution').value;
     // 健康画像字段
     const height = parseInt(document.getElementById('famHeight').value) || 0;
@@ -90484,7 +90569,8 @@ document.getElementById('saveMemberBtn').addEventListener('click', function() {
         }
     }
     familyData.push({
-        id: Date.now(), name, age, place, currentCity: city, occupation, workSchedule, taste, dietaryPreference,
+        id: Date.now(), name, age, birthDate: birthDate || undefined, birthShichen: birthShichen || undefined, prefs,
+        place, currentCity: city, occupation, workSchedule, taste, dietaryPreference,
         relationship, isFamily, constitution: constitution || '', constitutionDetail: '',
         height, weight, groupType, healthGoal, medicalHistory, activityLevel,
         trainingItem, trainingFreq, pregnancyWeek, diseaseType,
@@ -90524,7 +90610,8 @@ document.getElementById('saveMemberBtn').addEventListener('click', function() {
     document.getElementById('famDiningGroup').value = '1';
     document.getElementById('famSocialSubGroup').value = '';
     document.getElementById('famSocialSubGroup').style.display = 'none';
-    document.getElementById('famAge').value = '';
+    document.getElementById('famBirthDate').value = '';
+    document.getElementById('famBirthShichen').value = '';
     const famPlaceEl = document.getElementById('famPlace');
     if (famPlaceEl) famPlaceEl.value = '';
     document.getElementById('famCity').value = '';
@@ -90532,8 +90619,7 @@ document.getElementById('saveMemberBtn').addEventListener('click', function() {
     if (famOccEl) famOccEl.value = '';
     const famWsEl = document.getElementById('famWorkSchedule');
     if (famWsEl) famWsEl.value = '';
-    document.getElementById('famTaste').value = '';
-    document.getElementById('famDiet').value = '';
+    document.getElementById('famPrefs').value = '';
     document.getElementById('famInfantStage').value = '';
     const famNatEl = document.getElementById('famNationality');
     if (famNatEl) famNatEl.value = '';
