@@ -10264,15 +10264,16 @@ async def _churn_startup() -> None:
     asyncio.create_task(_churn_scheduler())
 
 
-# ========== V444: 专属微课服务端每日生成（05:20），前端只读取 ==========
-# 背景：原来微课由前端在用户打开 App 时本地调 AI 生成，当天没打开就没有、每台设备还要各调一次。
-# 现改为服务端每天定时为「全国通用版 + 每个有家庭档案的家庭」各生成一篇，前端只拉取展示。
-_DL_GEN_AT = "05:20"
+# ========== V444/V847: 专属微课服务端生成，前端只读取 ==========
+# V444：原来微课由前端在用户打开 App 时本地调 AI 生成 → 改服务端每天 05:20 定时为
+#       「全国通用版 + 每个有家庭档案的家庭」各预生成一篇（成本随家庭数线性增长）。
+# V847：改为按需生成——停掉 05:20 定时全量生成，只有用户点开「今日微课」才请求 /api/daily-lesson，
+#       生成结果按 (family_id, date) 入库缓存，当天再点直接读缓存，不再调 AI。
 _DL_TABLE_READY = False
-_DL_SCHED_DONE: set = set()
-_DL_SCHED_TRY: Dict[str, int] = {}
-_DL_SCHED_NEXT: Dict[str, float] = {}
 _DL_LOCK = asyncio.Lock()
+# V847: 单日按需生成次数上限（防反复改画像 / 恶意刷接口把成本打满）
+_DL_GEN_MAX_PER_DAY = 3
+_DL_GEN_COUNT: Dict[str, int] = {}
 
 
 def _dl_db():
@@ -10341,42 +10342,6 @@ def _dl_save(fid: str, day: str, title: str, content: str, term: str, brief: str
         conn.close()
 
 
-def _dl_family_brief(fid: str) -> str:
-    """从云端家庭快照里提取画像摘要（爸爸（56岁、气虚质）…），与前端 _familyBriefForLesson 同口径。"""
-    path = _family_backup_path(fid)
-    if not path.exists():
-        return ""
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        data = payload.get("data") if isinstance(payload, dict) else None
-        raw = (data or {}).get("familyData") or ""
-        members = json.loads(raw) if isinstance(raw, str) else (raw or [])
-    except (OSError, json.JSONDecodeError, TypeError):
-        return ""
-    if not isinstance(members, list) or not members:
-        return ""
-    parts: List[str] = []
-    for m in members[:6]:
-        if not isinstance(m, dict):
-            continue
-        bits: List[str] = []
-        try:
-            age = int(m.get("age") or 0)
-        except (TypeError, ValueError):
-            age = 0
-        if age > 0:
-            bits.append(f"{age}岁")
-        if m.get("constitution"):
-            bits.append(str(m["constitution"]))
-        tags = m.get("tags")
-        if isinstance(tags, list):
-            bits.extend([str(t) for t in tags if t][:2])
-        name = str(m.get("name") or "家人")
-        parts.append(name + (f"（{'、'.join(bits)}）" if bits else ""))
-    brief = "，".join(parts)
-    return brief[:90] + "…" if len(brief) > 90 else brief
-
-
 def _dl_clean(text: str) -> str:
     """医疗词黑名单过滤 + 城市名兜底删除（与面向全国的内容口径一致）。"""
     s = _strip_medical_words(str(text or ""))
@@ -10432,101 +10397,26 @@ async def _dl_generate(fid: str, day: str, brief: str) -> Dict[str, Any]:
     return {"title": parsed["title"], "content": parsed["content"]}
 
 
-def _dl_family_ids() -> List[str]:
-    try:
-        return sorted(p.stem for p in _FAMILY_BACKUP_DIR.glob("*.json") if p.is_file())
-    except OSError:
-        return []
-
-
-async def _dl_generate_all(day: str) -> Dict[str, Any]:
-    """先生成全国通用版（兜底），再为每个有家庭档案快照的家庭生成专属版。
-    V557: 家庭版主要靠前端按需生成（实时画像）；此处按备份快照兜底，
-    跳过时打印明确原因。不检查订阅——非订阅用户同样要有微课可看。"""
-    jobs: List[Tuple[str, str]] = []
-    if _dl_get("*", day):
-        print(f"[daily-lesson] skip *: 今日已生成", flush=True)
-    else:
-        jobs.append(("*", ""))
-    for fid in _dl_family_ids():
-        # V559: 快照过期（V542 迁移 Supabase 后不再更新）则跳过——
-        # 家庭版一律改由前端带实时画像按需生成，杜绝旧姓名
-        try:
-            _age_s = time.time() - _family_backup_path(fid).stat().st_mtime
-        except OSError:
-            _age_s = 0
-        if _age_s > 172800:
-            print(f"[daily-lesson] skip {fid}: 备份快照已过期（{int(_age_s/86400)}天前），改由前端实时画像按需生成", flush=True)
-            continue
-        brief = _dl_family_brief(fid)
-        if not brief:
-            print(f"[daily-lesson] skip {fid}: 家庭数据为空（备份快照缺失或无成员）", flush=True)
-            continue
-        if _dl_get(fid, day):
-            print(f"[daily-lesson] skip {fid}: 今日已生成", flush=True)
-            continue
-        jobs.append((fid, brief))
-    errors: List[str] = []
-    made = 0
-    for fid, brief in jobs:
-        try:
-            await _dl_generate(fid, day, brief)
-            made += 1
-        except Exception as exc:
-            errors.append(f"{fid}: {exc}")
-            print(f"[daily-lesson] 生成失败 {fid}: {exc}", flush=True)
-    return {"ok": made > 0 or bool(_dl_get("*", day)), "made": made, "errors": errors}
-
-
-async def _dl_scheduler() -> None:
-    """每天 05:20 生成当天微课；服务晚启动会补跑，单日最多重试 3 次（间隔 5 分钟）。"""
-    await asyncio.sleep(20)
-    while True:
-        try:
-            now = _dt_cls.now()
-            today = now.strftime("%Y-%m-%d")
-            hhmm = now.strftime("%H:%M")
-            now_ts = time.time()
-            if (
-                hhmm >= _DL_GEN_AT
-                and today not in _DL_SCHED_DONE
-                and _DL_SCHED_TRY.get(today, 0) < 3
-                and now_ts >= _DL_SCHED_NEXT.get(today, 0)
-            ):
-                _DL_SCHED_TRY[today] = _DL_SCHED_TRY.get(today, 0) + 1
-                try:
-                    res = await _dl_generate_all(today)
-                except Exception as exc:
-                    res = {"ok": False, "errors": [str(exc)]}
-                print(f"[daily-lesson] 定时生成 {today}: {res}", flush=True)
-                if res.get("ok"):
-                    _DL_SCHED_DONE.add(today)
-                else:
-                    _DL_SCHED_NEXT[today] = now_ts + 300
-            for k in [k for k in _DL_SCHED_DONE if k != today]:
-                _DL_SCHED_DONE.discard(k)
-            for k in [k for k in _DL_SCHED_TRY if k != today]:
-                _DL_SCHED_TRY.pop(k, None)
-                _DL_SCHED_NEXT.pop(k, None)
-        except Exception as exc:
-            print(f"[daily-lesson] 调度异常: {exc}", flush=True)
-        await asyncio.sleep(60)
-
-
-_DL_TASK_STARTED = False
+def _dl_gen_allow(fid: str, day: str) -> bool:
+    """V847: 同一家庭（或通用版 *）当天最多按需生成 _DL_GEN_MAX_PER_DAY 次，超限不再调 AI。"""
+    key = f"{fid}|{day}"
+    n = _DL_GEN_COUNT.get(key, 0)
+    if n >= _DL_GEN_MAX_PER_DAY:
+        return False
+    _DL_GEN_COUNT[key] = n + 1
+    if len(_DL_GEN_COUNT) > 2000:  # 防内存膨胀：清掉非今日条目
+        for k in [k for k in _DL_GEN_COUNT if not k.endswith("|" + day)]:
+            _DL_GEN_COUNT.pop(k, None)
+    return True
 
 
 @app.on_event("startup")
 async def _dl_startup() -> None:
-    global _DL_TASK_STARTED
-    if _DL_TASK_STARTED:
-        return
-    _DL_TASK_STARTED = True
+    """V847: 只建表，不再启动 05:20 定时生成（微课一律按需生成 + 当天缓存）。"""
     try:
         _dl_db().close()
     except Exception as exc:
         print(f"[daily-lesson] 建表失败: {exc}", flush=True)
-    asyncio.create_task(_dl_scheduler())
 
 
 class DailyLessonReq(BaseModel):
@@ -10538,8 +10428,8 @@ class DailyLessonReq(BaseModel):
 
 @app.post("/api/daily-lesson", dependencies=[Depends(check_ai_quota)])
 async def daily_lesson(req: DailyLessonReq) -> Dict[str, Any]:
-    """前端只读接口：返回该家庭今天的微课；没有专属版则回落到全国通用版。
-    V557: 对所有用户开放（非订阅用户的今日微课是订阅转化钩子）；
+    """V847: 按需接口——用户点开「今日微课」才调用；当天已生成则直接读缓存，不调 AI。
+    有家庭画像则生成专属版（画像与库内不符时按实时画像重生成），否则回落到全国通用版。
     familyBrief 以前端实时传入为准——库内家庭版画像与传入不符（旧备份快照
     生成的过期数据）时，用新画像重新生成，杜绝姓名串号/过期画像。"""
     day = (req.date or "").strip() or _dt_cls.now().strftime("%Y-%m-%d")
@@ -10551,25 +10441,30 @@ async def daily_lesson(req: DailyLessonReq) -> Dict[str, Any]:
     lesson = _dl_get(fid, day) if fid else None
     source = "family" if lesson else ""
     if fid and brief and (not lesson or (lesson.get("familyBrief") or "") != brief):
-        # 画像与当前家庭实时数据不符（或还没有家庭版）→ 按实时画像重新生成
+        # 画像与当前家庭实时数据不符（或还没有家庭版）→ 按实时画像生成一次
         async with _DL_LOCK:
             cur = _dl_get(fid, day)
             if (not cur) or (cur.get("familyBrief") or "") != brief:
-                try:
-                    await _dl_generate(fid, day, brief)
-                    print(f"[daily-lesson] 已按实时画像生成家庭版 {fid} {day}", flush=True)
-                except Exception as exc:
-                    print(f"[daily-lesson] 家庭版生成失败 {fid}: {exc}", flush=True)
+                if _dl_gen_allow(fid, day):
+                    try:
+                        await _dl_generate(fid, day, brief)
+                        print(f"[daily-lesson] 已按实时画像生成家庭版 {fid} {day}", flush=True)
+                    except Exception as exc:
+                        print(f"[daily-lesson] 家庭版生成失败 {fid}: {exc}", flush=True)
+                else:
+                    print(f"[daily-lesson] {fid} {day} 今日按需生成已达上限（{_DL_GEN_MAX_PER_DAY} 次），沿用已有版本", flush=True)
             lesson = _dl_get(fid, day)
             source = "family" if lesson else ""
     if not lesson:
         lesson = _dl_get("*", day)
         source = "global" if lesson else ""
     if not lesson:
-        # 调度漏跑/服务刚启动：按需补生成一版通用内容，避免用户看到空白
+        # 无缓存：按需补生成一版通用内容，避免用户看到空白
         async with _DL_LOCK:
             lesson = _dl_get("*", day)
             if not lesson:
+                if not _dl_gen_allow("*", day):
+                    return {"ok": False, "error": "今日微课生成次数已达上限，请明天再来"}
                 try:
                     await _dl_generate("*", day, "")
                 except Exception as exc:

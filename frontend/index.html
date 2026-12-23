@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V846-20261223-食养堂管理分层与当季食方'
+        var APP_VER = 'V847-20261223-专属微课按需生成与入口上提'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -12641,8 +12641,8 @@ function _renderMyClassroom() {
     }
     body.innerHTML = html;
     if (!cur) {
+        // V847: 微课改为按需生成——进入专属课堂不再自动拉取，点卡片上的按钮才生成
         _renderDailyLessonCard();
-        _maybeGenerateDailyLesson().then(function () { _renderDailyLessonCard(); });
     }
 }
 
@@ -12777,7 +12777,8 @@ function _todayLesson() {
 
 // 家庭画像摘要与天气注入已随 V444 迁移到服务端，本地不再生成微课
 
-// V444: 专属微课改为服务端每天 05:20 定时生成，前端只读取（不再本地调 AI）
+// V444: 专属微课由服务端生成，前端只读取（不再本地调 AI）
+// V847: 改为按需生成——只有用户点开「今日微课」才请求服务端，当天生成一次后走缓存
 async function _generateDailyLesson(force) {
     return await _syncDailyLessonFromServer(!!force);
 }
@@ -12844,7 +12845,7 @@ async function _syncDailyLessonFromServer(force) {
 function _renderDailyLessonCard(boxId) {
     // V650: 支持指定目标容器（食养堂「今日一课」区块传 fhHallLessonBox）；无参调用时同时刷新专属课堂与食养堂两个容器
     var _dlIds = boxId ? [boxId] : ['dailyLessonBox', 'fhHallLessonBox'];
-    // V557: 非订阅用户同样展示今日微课（订阅转化钩子）
+    // V847: 微课不再承担订阅转化钩子，对所有用户开放，按需生成
     var lesson = _todayLesson();
     var _dlHtml = '';
     if (lesson) {
@@ -12865,14 +12866,14 @@ function _renderDailyLessonCard(boxId) {
             (meta.length ? '<div style="font-size:11px;color:#B45309;margin-bottom:8px;">' + escapeHtml(meta.join('　')) + '</div>' : '') +
             '<div style="font-size:12px;color:#9A3412;line-height:1.7;margin-bottom:10px;">' + escapeHtml(String(lesson.content || '').slice(0, 150)) + '…</div>' +
             '<button type="button" onclick="_openClassroomCourse(\'' + escapeAttr(lesson.id) + '\',\'daily\')" style="width:100%;padding:9px;border:none;background:#F97316;border-radius:10px;font-size:13px;font-weight:700;color:#fff;cursor:pointer;">阅读全文</button>' +
-            (typeof isSubscribed === 'function' && !isSubscribed() ? '<div style="font-size:11px;color:#B45309;text-align:center;margin-top:8px;">今日微课每日免费，更多系列课程请订阅食养会员</div>' : '') +
             '</div>';
     } else if (_dailyLessonBusy) {
-        _dlHtml = '<div style="background:#fff;border:1px dashed #FDBA74;border-radius:14px;padding:16px;margin-bottom:14px;text-align:center;font-size:13px;color:#9A3412;">正在获取今日微课…</div>';
+        _dlHtml = '<div style="background:#fff;border:1px dashed #FDBA74;border-radius:14px;padding:16px;margin-bottom:14px;text-align:center;font-size:13px;color:#9A3412;">正在生成今日微课…</div>';
     } else {
+        // V847: 按需生成——未生成时只给引导，不自动调 AI
         _dlHtml = '<div style="background:#fff;border:1px dashed #FDBA74;border-radius:14px;padding:16px;margin-bottom:14px;text-align:center;">' +
-            '<div style="font-size:13px;color:#9A3412;line-height:1.7;margin-bottom:10px;">今日微课由服务端每天 05:20 自动生成<br>将结合今天的节气与家人情况撰写</div>' +
-            '<button type="button" onclick="_generateDailyLesson(true)" style="padding:9px 18px;border:none;background:#F97316;border-radius:10px;font-size:13px;font-weight:600;color:#fff;cursor:pointer;">刷新获取</button>' +
+            '<div style="font-size:13px;color:#9A3412;line-height:1.7;margin-bottom:10px;">今日微课按需生成<br>结合今天的节气与家人情况撰写，当天只生成一次</div>' +
+            '<button type="button" onclick="_generateDailyLesson(true)" style="padding:9px 18px;border:none;background:#F97316;border-radius:10px;font-size:13px;font-weight:600;color:#fff;cursor:pointer;">生成今日微课</button>' +
             '</div>';
     }
     // V650: 写入目标容器（可能同时存在专属课堂与食养堂两个卡片容器）
@@ -12880,14 +12881,8 @@ function _renderDailyLessonCard(boxId) {
         var box = document.getElementById(bid);
         if (box) box.innerHTML = _dlHtml;
     });
-}
-
-async function _maybeGenerateDailyLesson() {
-    try {
-        // V557: 对所有用户自动拉取今日微课（转化钩子），不再限 premium
-        if (_todayLesson() || _dailyLessonBusy) return;
-        await _generateDailyLesson(false);
-    } catch (e) {}
+    // V847: 同步刷新食养堂页首的「今日微课」入口条
+    try { if (typeof _fhHallRenderLessonBar === 'function') _fhHallRenderLessonBar(); } catch (e) {}
 }
 
 // ====== V207.1: 获取专属课程建议（弹窗交互） ======
@@ -40086,6 +40081,8 @@ function _fhOpenHall() {
         + '<div style="flex:1;overflow-y:auto;padding:14px 14px 28px;">'
         // V650: 区块1 会员提示横幅（保留现有那条，非会员才显示）
         + (isMember ? '' : '<div style="font-size:12px;color:#B45309;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;margin-bottom:12px;line-height:1.6;">🎓 食养会员可解锁全部食养教育课程（图文阅读已免费开放）</div>')
+        // V847: 「今日微课」入口上提到页首——按需生成（点开才生成，当天缓存），不再藏在折叠区
+        + '<div id="fhHallLessonBar"></div>'
         // V650: 区块2-5 默认折叠，区块6 默认展开；V830kz: 区块0「节气食方」默认展开（往期精选只读）
         + _kbSecHtml('fhHallSecShifang', '🍵 节气食方', '<div id="fhHallSfAdmin"></div><div id="fhHallSfBox"></div>', true)
         + _kbSecHtml('fhHallSecClass', '🎓 我家专属微课', myClassHtml, false)
@@ -40100,12 +40097,58 @@ function _fhOpenHall() {
     document.body.style.overflow = 'hidden';
     // V830kz: 拉取服务端往期节气食方（当前精选 + 历期），只读
     try { _sfRenderHallList(); } catch (e) {}
-    // V650: 区块3 课程列表初始渲染；区块4 今日一课卡片（无今日微课则自动拉取后刷新）
+    // V650: 区块3 课程列表初始渲染；区块4 今日一课卡片（V847: 微课按需生成，不再自动拉取）
     _fhHallRenderEduBlock();
     _renderDailyLessonCard('fhHallLessonBox');
-    if (!_todayLesson()) {
-        _maybeGenerateDailyLesson().then(function () { _renderDailyLessonCard('fhHallLessonBox'); });
+}
+// V847: 食养堂页首「今日微课」入口条——有当天缓存直接看全文；没有则点一下才请求服务端生成
+function _fhHallRenderLessonBar() {
+    var el = document.getElementById('fhHallLessonBar');
+    if (!el) return;
+    var lesson = _todayLesson();
+    var html;
+    if (lesson) {
+        html = '<div onclick="_fhHallOpenLesson()" style="display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#FFF7ED,#FFEDD5);border:1px solid #FDBA74;border-radius:14px;padding:11px 14px;margin-bottom:12px;cursor:pointer;">'
+            + '<span style="font-size:19px;flex:0 0 auto;line-height:1;">🎓</span>'
+            + '<div style="flex:1;min-width:0;">'
+            + '<div style="font-size:11px;color:#B45309;line-height:1.4;">今日微课 · ' + escapeHtml(lesson.date) + '</div>'
+            + '<div style="font-size:14px;font-weight:700;color:#1F2937;line-height:1.45;margin-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">' + escapeHtml(lesson.title || '今日微课') + '</div>'
+            + '</div>'
+            + '<span style="flex:0 0 auto;font-size:12px;font-weight:600;color:#EA580C;">阅读全文 ›</span>'
+            + '</div>';
+    } else if (_dailyLessonBusy) {
+        html = '<div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px dashed #FDBA74;border-radius:14px;padding:11px 14px;margin-bottom:12px;">'
+            + '<span style="font-size:19px;flex:0 0 auto;line-height:1;">🎓</span>'
+            + '<div style="flex:1;min-width:0;font-size:13px;color:#9A3412;line-height:1.5;">正在生成今日微课…</div>'
+            + '</div>';
+    } else {
+        html = '<div onclick="_fhHallOpenLesson()" style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #FED7AA;border-radius:14px;padding:11px 14px;margin-bottom:12px;cursor:pointer;">'
+            + '<span style="font-size:19px;flex:0 0 auto;line-height:1;">🎓</span>'
+            + '<div style="flex:1;min-width:0;">'
+            + '<div style="font-size:14px;font-weight:700;color:#374151;line-height:1.4;">今日微课</div>'
+            + '<div style="font-size:11px;color:#9CA3AF;margin-top:3px;line-height:1.5;">点开即生成 · 结合今日节气与家人情况</div>'
+            + '</div>'
+            + '<span style="flex:0 0 auto;font-size:12px;font-weight:600;color:#EA580C;">生成 ›</span>'
+            + '</div>';
     }
+    el.innerHTML = html;
+}
+// V847: 点击页首入口——当天已有缓存直接打开全文；没有才请求服务端生成一次并打开
+async function _fhHallOpenLesson() {
+    var lesson = _todayLesson();
+    if (!lesson) {
+        if (_dailyLessonBusy) return;
+        lesson = await _generateDailyLesson(true);
+        try { _renderDailyLessonCard('fhHallLessonBox'); } catch (e) {}
+        if (!lesson) return;
+    }
+    try {
+        _CLASSROOM_CACHE[lesson.id] = {
+            course: { id: lesson.id, title: lesson.title, content: lesson.content, category: 'daily', duration: 2 },
+            kind: 'daily'
+        };
+        _openClassroomCourse(lesson.id, 'daily');
+    } catch (e) {}
 }
 // V650: 食养堂折叠区块通用交互——点标题条展开/收起（chevron 旋转），同页各区块独立
 function _kbSecToggle(id) {
@@ -98106,8 +98149,7 @@ window.addEventListener('error', function(e) {
 
 console.log('🍳 家肴记 v1.0 已完整加载！');
 
-// V211: 全家桶每日微课——每日首次进入应用时尝试生成一次（内部按日期幂等，已生成则不再调用 AI）
-setTimeout(function () { try { _maybeGenerateDailyLesson(); } catch (e) {} }, 8000);
+// V847: 今日微课改为按需生成——不再在启动 8 秒后自动拉取，用户点开「今日微课」才生成（当天缓存）
 </script>
 
 <!-- 食知模块：知识详情页 -->
