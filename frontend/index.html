@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V868-20261224-首页字体统一三级体系'
+        var APP_VER = 'V869-20261224-节气食方加功效摘要'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -41083,7 +41083,20 @@ function _sfHeadHtml() {
         + subBtnHtml
         + '</span></div>';
 }
-// 首页卡片：只渲染一行（节气标签 + 食方名 + 「+」/「✓ 已加入明日X餐」）
+// V869: 从食方 content 提取功效摘要（优先用 efficacy 字段，否则从【功效】段截取前 ~40 字）
+function _sfExtractEffect(item) {
+    try {
+        if (item && item.efficacy && String(item.efficacy).trim()) return String(item.efficacy).trim();
+        var c = String((item && item.content) || '').replace(/<br\s*\/?>/gi, '\n');
+        var m = c.match(/【功效】\s*([\s\S]*?)(?=【|$)/);
+        if (m && m[1]) {
+            var t = m[1].replace(/\s+/g, ' ').trim();
+            if (t) return t.length > 40 ? t.slice(0, 40) + '…' : t;
+        }
+    } catch (e) {}
+    return '';
+}
+// 首页卡片：两行结构（节气标签 + 食方名 + 「+」；下方一行功效摘要）
 function _sfRenderHomeCard(item) {
     var el = document.getElementById('homeDailyTipCard');
     if (!el) return;
@@ -41093,10 +41106,18 @@ function _sfRenderHomeCard(item) {
         var btn = applied
             ? '<button type="button" id="sfHomeAddBtn" title="已加入明日' + _sfMealLabel(applied) + '，点击可改餐或撤销" onclick="event.stopPropagation();_sfOpenMealPicker()" style="flex:0 0 auto;padding:5px 10px;border:1px solid #A7F3D0;background:#ECFDF5;color:#047857;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">✓ 已加入明日' + _sfMealLabel(applied) + '</button>'
             : '<button type="button" id="sfHomeAddBtn" title="加入明日食谱" onclick="event.stopPropagation();_sfOpenMealPicker()" style="flex:0 0 auto;width:30px;height:30px;border:1px solid #FDBA74;background:#FFF7ED;color:#EA580C;border-radius:999px;font-size:18px;font-weight:700;line-height:1;cursor:pointer;">+</button>';
-        row = '<div style="display:flex;align-items:center;gap:8px;border-radius:14px;padding:11px 12px;background:linear-gradient(135deg,#FFFBF3,#FFF2DF);border:1px solid #FDE7C8;">'
+        // V869: 标题 15px/800 → 14px/600（与食养堂文章标题统一）；下方加一行功效摘要（12px/400）
+        var _eff = _sfExtractEffect(item);
+        var _effHtml = _eff
+            ? '<div onclick="_sfOpenFeaturedDetail()" title="' + escapeAttr(_eff) + '" style="margin-top:3px;font-size:12px;font-weight:400;color:#4B5563;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;">' + escapeHtml(_eff) + '</div>'
+            : '';
+        row = '<div onclick="_sfOpenFeaturedDetail()" style="border-radius:14px;padding:11px 12px;background:linear-gradient(135deg,#FFFBF3,#FFF2DF);border:1px solid #FDE7C8;cursor:pointer;">'
+            + '<div style="display:flex;align-items:center;gap:8px;">'
             + '<span style="flex:0 0 auto;font-size:11px;font-weight:700;color:#EA580C;background:#FEF3C7;padding:2px 6px;border-radius:4px;white-space:nowrap;">' + escapeHtml(_sfTermLabel(item)) + '</span>'
-            + '<div onclick="_sfOpenFeaturedDetail()" title="' + escapeAttr(item.title) + '" style="flex:1;min-width:0;font-size:15px;font-weight:800;color:#1F2937;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;">' + escapeHtml(item.title) + '</div>'
-            + btn
+            + '<div title="' + escapeAttr(item.title) + '" style="flex:1;min-width:0;font-size:14px;font-weight:600;color:#1F2937;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(item.title) + '</div>'
+            + '<span onclick="event.stopPropagation();">' + btn + '</span>'
+            + '</div>'
+            + _effHtml
             + '</div>';
     } else {
         row = '<div style="border-radius:14px;padding:11px 12px;background:#FFFBF3;border:1px dashed #FDE7C8;font-size:12px;color:#9CA3AF;">本期食方筹备中，稍后奉上</div>';
