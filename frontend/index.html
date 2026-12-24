@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V865-20261224-菜名绿色与tab切换高亮'
+        var APP_VER = 'V866-20261224-tab头并排菜名单行'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -38668,7 +38668,8 @@ function _qpConfirmedDishes(dateKey, mealKey) {
         var _qpDK = _qpGetDateKey();
         var _qpMeal = (typeof _qpState !== 'undefined' && _qpState) ? (_qpState.meal || 'lunch') : 'lunch';
         var _MEALS = [{ k: 'breakfast', n: '早餐' }, { k: 'lunch', n: '午餐' }, { k: 'dinner', n: '晚餐' }];
-        var _tabs = [];
+        var _heads = [];
+        var _curBody = '';
         var _any = false;
         _MEALS.forEach(function(m) {
             var _list = _qpConfirmedDishes(_qpDK, m.k);
@@ -38684,20 +38685,22 @@ function _qpConfirmedDishes(dateKey, mealKey) {
                 + '<span style="color:#059669;font-weight:700;">确认' + m.n + '</span>'
                 + '<button type="button" onclick="event.stopPropagation();_qpClearMeal(\'' + m.k + '\')" title="撤销' + m.n + '全部已确认的菜" style="flex:0 0 auto;width:15px;height:15px;line-height:13px;padding:0;border:none;border-radius:50%;background:transparent;color:#16A34A;font-size:11px;font-weight:700;cursor:pointer;">×</button>'
                 + '</div>';
-            // 菜 chips：绿色小字；去掉背景外框；单道「×」绿色
-            var _chips = _list.map(function(md) {
-                return '<span style="display:inline-flex;align-items:center;gap:2px;margin:0 8px 4px 0;font-size:13px;">'
-                     + '<a href="javascript:void(0)" onclick="showDishDetail(decodeURIComponent(\'' + encodeURIComponent(md.name) + '\'),\'' + _qpDK + '\',\'' + m.k + '\')" title="查看做法" style="color:#059669;font-weight:600;text-decoration:none;cursor:pointer;">' + escapeHtml(md.name) + '</a>'
-                     + '<button type="button" onclick="_qpRemoveAddedDish(\'' + md.src + '\',\'' + _qpDK + '\',\'' + m.k + '\',\'' + encodeURIComponent(md.name) + '\')" title="移除这道菜" style="flex:0 0 auto;width:15px;height:15px;line-height:13px;padding:0;border:none;border-radius:50%;background:transparent;color:#16A34A;font-size:12px;font-weight:700;cursor:pointer;">×</button>'
-                     + '</span>';
-            }).join('');
-            // 默认只展开当前选中餐次；其他餐次只显示 tab 头
-            var _body = _isCur ? ('<div style="display:flex;flex-wrap:wrap;align-items:center;margin-bottom:4px;">' + _chips + '</div>') : '';
-            _tabs.push(_head + _body);
+            _heads.push(_head);
+            // 当前选中餐次的菜名——绿色小字，单独一行
+            if (_isCur) {
+                var _chips = _list.map(function(md) {
+                    return '<span style="display:inline-flex;align-items:center;gap:2px;margin:0 8px 4px 0;font-size:13px;">'
+                         + '<a href="javascript:void(0)" onclick="showDishDetail(decodeURIComponent(\'' + encodeURIComponent(md.name) + '\'),\'' + _qpDK + '\',\'' + m.k + '\')" title="查看做法" style="color:#059669;font-weight:600;text-decoration:none;cursor:pointer;">' + escapeHtml(md.name) + '</a>'
+                         + '<button type="button" onclick="_qpRemoveAddedDish(\'' + md.src + '\',\'' + _qpDK + '\',\'' + m.k + '\',\'' + encodeURIComponent(md.name) + '\')" title="移除这道菜" style="flex:0 0 auto;width:15px;height:15px;line-height:13px;padding:0;border:none;border-radius:50%;background:transparent;color:#16A34A;font-size:12px;font-weight:700;cursor:pointer;">×</button>'
+                         + '</span>';
+                }).join('');
+                _curBody = '<div style="display:flex;flex-wrap:wrap;align-items:center;margin-bottom:4px;">' + _chips + '</div>';
+            }
         });
         if (_any) {
             userAddedHtml = '<div style="margin-top:8px;margin-bottom:4px;">'
-                + '<div style="display:flex;flex-wrap:wrap;align-items:flex-start;">' + _tabs.join('') + '</div>'
+                + '<div style="display:flex;flex-wrap:wrap;align-items:flex-start;">' + _heads.join('') + '</div>'
+                + _curBody
                 + '</div>';
             // V861: 常驻显示上次加入的扣冰箱明细 + 缺料（按当前选中餐次取）
             var _lastD = (window._qpLastDetail || {})[_qpDK + '|' + _qpMeal] || {};
