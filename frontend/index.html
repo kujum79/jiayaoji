@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V869-20261224-节气食方加功效摘要'
+        var APP_VER = 'V870-20261224-食方详情br转义修复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -41146,7 +41146,13 @@ function _sfOpenDetail(item) {
             + '<div style="font-size:13px;font-weight:800;color:#EA580C;margin-bottom:6px;">' + title + '</div>'
             + '<div style="font-size:14px;color:#374151;line-height:1.75;word-break:break-word;">' + inner + '</div></div>';
     }
-    var nl = function (s) { return escapeHtml(s).replace(/\n/g, '<br>'); };
+    // V869fix: content 字段本身含 <br> HTML，不能整体 escapeHtml（否则 <br> 变成字面文本显示）；
+    //   先把 <br> 占位保护 → escapeHtml 转义其它标签 → 还原 <br>；同时把 \n 也转成 <br>
+    var nl = function (s) {
+        var ph = String(s || '')
+            .replace(/<br\s*\/?>/gi, '\n');   // 先把已有 <br> 统一成 \n
+        return escapeHtml(ph).replace(/\n/g, '<br>');
+    };
     var body = '<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">'
         + '<span style="font-size:11px;font-weight:700;color:#EA580C;background:#FEF3C7;padding:2px 8px;border-radius:4px;">' + escapeHtml(_sfTermLabel(item)) + '</span>'
         + (item.isFeatured ? '<span style="font-size:11px;font-weight:600;color:#047857;background:#ECFDF5;padding:2px 8px;border-radius:4px;">当前首页精选</span>' : '')
