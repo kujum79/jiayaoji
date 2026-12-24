@@ -23,6 +23,7 @@ import json
 import os
 import random
 import re
+import subprocess
 import threading
 import time
 import uuid
@@ -269,6 +270,33 @@ def root(request: Request) -> RedirectResponse:
 @app.get("/health")
 def health() -> Dict[str, str]:
     return {"ping": "pong"}
+
+
+# ========== V879: 自动部署 webhook（Gitee push 触发）==========
+# 安全：必须带正确的 X-Deploy-Token 头；未设置环境变量则接口禁用
+# 用法：Gitee → 仓库 → 管理 → WebHook → 填 https://jiayaoji.cn/api/deploy + 密钥
+@app.post("/api/deploy")
+async def auto_deploy(request: Request) -> Dict[str, Any]:
+    secret = os.environ.get("DEPLOY_SECRET", "")
+    if not secret:
+        return {"ok": False, "error": "deploy disabled (DEPLOY_SECRET not set)"}
+    # 验证密钥
+    token = request.headers.get("X-Deploy-Token", "")
+    if token != secret:
+        return {"ok": False, "error": "unauthorized"}, 401
+    # 异步执行：立即返回，后台完成 git pull + 重启
+    def _do_deploy():
+        try:
+            repo_dir = "/var/www/jiayaoji"
+            subprocess.run(["git", "fetch", "--all"], cwd=repo_dir, timeout=30)
+            subprocess.run(["git", "reset", "--hard", "origin/main"], cwd=repo_dir, timeout=30)
+            # 重启服务（systemctl 需要 sudo）
+            subprocess.run(["sudo", "systemctl", "restart", "jiayaoji"], timeout=30)
+            print("[deploy] git pull + restart done")
+        except Exception as e:
+            print(f"[deploy] error: {e}")
+    threading.Thread(target=_do_deploy, daemon=True).start()
+    return {"ok": True, "message": "deploy started"}
 
 
 # ========== V740d5: 天气预报代理（服务器 fetch wttr.in，前端不受 CORS 限制）==========
