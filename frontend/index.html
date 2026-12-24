@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V871-20261224-加入此餐按钮浮标改确认加入此餐'
+        var APP_VER = 'V872-20261224-食方下季节食节点清理'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -55091,6 +55091,7 @@ function _kbAutoMigrateArchivesOnce() {
             .then(function () { try { _kbFixRenqunSub(); } catch (e) {} }) // V657: 修复被改写的「人群配餐」子分类名
             .then(function () { try { _kbPruneShiyangSubs(); } catch (e) {} }) // V658: 食养下旧子分类节点清理
             .then(function () { try { _kbFixShiyangSub(); } catch (e) {} }) // V661: 季节条目被误标食方→改回食养
+            .then(function () { try { _kbPruneShifangSeasonNode(); } catch (e) {} }) // V872: 食方下残留的「季节食」节点清理（已有「节气食方」替代）
             .then(function () { try { _kbRenameShiyangToShifang(); } catch (e) {} }) // V663: 顶级食养→食方改名同步
             .then(function () { try { _kbSetupShifangCats(); } catch (e) {} }) // V666: 食方子分类扩充
             .then(function () { try { renderShiyangContent(); } catch (e) {} })
@@ -65230,6 +65231,33 @@ function _kbPruneShiyangSubs() {
             try { renderCatalogManager(); } catch (e) {}
             try { if (document.body.classList.contains('kb-admin-lib')) renderLibTabView(); } catch (e) {}
             console.log('[V658 食养子分类瘦身] 移除 ' + removed + ' 个节点');
+        }
+        return removed;
+    } catch (e) { return 0; }
+}
+// V872: 食方下残留的「季节食」节点清理——V841 已把它改名「节气食方」，但 localStorage 旧缓存里可能还残留「季节食」节点，删掉避免重复显示
+function _kbPruneShifangSeasonNode() {
+    try {
+        if (typeof isSuperAdmin !== 'function' || !isSuperAdmin()) return 0;
+        var kc = getKnowledgeCategories();
+        var removed = 0;
+        ['public', 'family'].forEach(function (layer) {
+            var tree = (kc && kc[layer] && kc[layer].tree) || [];
+            tree.forEach(function (m) {
+                if (!m || (m.id !== 'shifang' && m.id !== 'shiyang' && m.name !== '食方') || !m.children) return;
+                var before = m.children.length;
+                m.children = m.children.filter(function (c) {
+                    return c && String(c.id || '') !== '季节食' && String(c.name || '') !== '季节食';
+                });
+                removed += before - m.children.length;
+            });
+        });
+        if (removed > 0) {
+            lsSet('knowledgeCategories', JSON.stringify(kc));
+            try { renderCategoryTree(); } catch (e) {}
+            try { renderCatalogManager(); } catch (e) {}
+            try { if (document.body.classList.contains('kb-admin-lib')) renderLibTabView(); } catch (e) {}
+            console.log('[V872 食方季节食节点清理] 移除 ' + removed + ' 个节点');
         }
         return removed;
     } catch (e) { return 0; }
