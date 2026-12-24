@@ -280,9 +280,14 @@ async def auto_deploy(request: Request) -> Dict[str, Any]:
     secret = os.environ.get("DEPLOY_SECRET", "")
     if not secret:
         return {"ok": False, "error": "deploy disabled (DEPLOY_SECRET not set)"}
-    # 验证密钥
+    # 验证密钥：支持三种方式——
+    # 1. Gitee WebHook 密码走请求头 X-Gitee-Token
+    # 2. 手动调用走请求头 X-Deploy-Token
+    # 3. URL 参数 ?password=xxx（兜底）
     token = request.headers.get("X-Deploy-Token", "")
-    if token != secret:
+    gitee_token = request.headers.get("X-Gitee-Token", "")
+    query_token = request.query_params.get("password", "")
+    if token != secret and gitee_token != secret and query_token != secret:
         return {"ok": False, "error": "unauthorized"}, 401
     # 异步执行：立即返回，后台完成 git pull + 重启
     def _do_deploy():
