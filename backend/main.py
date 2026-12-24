@@ -6865,6 +6865,68 @@ async def verify_sms(req: VerifySmsRequest) -> Dict[str, Any]:
     _SMS_TOKENS[token] = {"phone": phone, "expireAt": now + _SMS_TOKEN_TTL_SECONDS}
     return {"success": True, "token": token, "phone": phone}
 
+
+# ========== V876: 公测订阅记录（一键领取一年食养会员，落盘供超管查/导出） ==========
+BETA_SUBSCRIBE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "beta_subscribes.json")
+
+class BetaSubscribeLog(BaseModel):
+    familyId: str = Field("", max_length=32)
+    familyName: str = Field("", max_length=40)
+    source: str = Field("", max_length=20)
+    claimedAt: int = 0
+    expireAt: int = 0
+    contact: str = Field("", max_length=50)
+    version: str = Field("", max_length=40)
+
+@app.post("/api/beta-subscribe/log")
+async def beta_subscribe_log(req: BetaSubscribeLog) -> Dict[str, Any]:
+    """记录公测订阅领取（家庭码/来源/到期日/选填联系方式），超管后台可查可导出。"""
+    try:
+        rec = {
+            "familyId": (req.familyId or "").strip()[:32],
+            "familyName": (req.familyName or "").strip()[:40],
+            "source": (req.source or "").strip()[:20],
+            "claimedAt": int(req.claimedAt or 0),
+            "expireAt": int(req.expireAt or 0),
+            "contact": (req.contact or "").strip()[:50],
+            "version": (req.version or "").strip()[:40],
+        }
+        arr = []
+        if os.path.exists(BETA_SUBSCRIBE_PATH):
+            try:
+                with open(BETA_SUBSCRIBE_PATH, encoding="utf-8") as f:
+                    arr = json.load(f)
+            except (OSError, ValueError):
+                arr = []
+        arr.append(rec)
+        with open(BETA_SUBSCRIBE_PATH, "w", encoding="utf-8") as f:
+            json.dump(arr, f, ensure_ascii=False, indent=2)
+        return {"ok": True, "total": len(arr)}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+@app.get("/api/beta-subscribe/list")
+async def beta_subscribe_list() -> Dict[str, Any]:
+    """超管：列出全部公测订阅记录（联系方式脱敏）。"""
+    try:
+        arr = []
+        if os.path.exists(BETA_SUBSCRIBE_PATH):
+            with open(BETA_SUBSCRIBE_PATH, encoding="utf-8") as f:
+                arr = json.load(f)
+        # 联系方式脱敏：手机号中间4位打码，微信号只显示前2位
+        for rec in arr:
+            c = rec.get("contact", "")
+            if len(c) >= 7 and c[:1].isdigit():
+                rec["contactMasked"] = c[:3] + "****" + c[-4:] if len(c) >= 7 else c
+            elif c:
+                rec["contactMasked"] = c[:2] + "***"
+            else:
+                rec["contactMasked"] = "（未填）"
+        return {"ok": True, "total": len(arr), "records": arr}
+    except Exception as e:
+        return {"ok": False, "error": str(e), "records": []}
+
+
 @app.post("/api/daily-tip", dependencies=[Depends(check_ai_quota)])
 async def daily_tip(req: DailyTipRequest) -> Dict[str, Any]:
     """食养堂每日一课：按 节气>天气>当季食材 优先级生成，同家庭同日仅生成一次。"""

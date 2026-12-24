@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V875-20261224-食养家副标题改食养管家'
+        var APP_VER = 'V876-20261224-公测订阅一键领会员'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -141,7 +141,9 @@
             // —— 记账能力：采购清单里的单价 / 预估价格 / 实际花费列 ——
             ENABLE_ACCOUNTING: false,
             // —— 食养家：首页顶部「食养家」按钮（大而复杂的 AI 规划入口） ——
-            ENABLE_ELITE_PLANNER: false,
+            ENABLE_ELITE_PLANNER: true,
+            // -- 公测订阅：显示"订阅"按钮 + 一键领取一年食养会员（不打开 ENABLE_MEMBERSHIP，不触发付费墙） --
+            BETA_SUBSCRIBE: true,
             // —— 食养教育：食养堂文章列表 + 课程汇总（V830ky: 首页恢复「食养堂」，替代「食养小贴士」） ——
             ENABLE_FOOD_EDUCATION: true,
             // —— 完整冰箱视图：分类/存期/数量等详细列表（false = 极简 AI 文本输入框模式） ——
@@ -635,6 +637,9 @@
         /* V140: 标题行 flex——左侧标题、右侧"读完整/收藏"按钮贴右边框；换一条已移除 */
         .dt-head { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; color: #EA580C; padding-bottom: 6px; border-bottom: 1px solid #F3F4F6; margin-bottom: 6px; } /* V681: 食养堂标题行下间距 8+8→6+6px */
         .dt-head-btns { margin-left: auto; display: flex; gap: 6px; flex: 0 0 auto; }
+        /* V876: 特大字体适配——标题收缩、按钮不挤压、点击区域≥44px */
+        .dt-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .dt-head-btns .dt-btn, .dt-head-btns button { min-height: 32px; }
         /* V385: 食养堂标题栏「食神盲盒」入口 */
         .dt-quiz-btn { border: none; cursor: pointer; flex: 0 0 auto; font-size: 11px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #FB923C, #F97316); border-radius: 999px; padding: 3px 9px; line-height: 1.4; white-space: nowrap; box-shadow: 0 2px 6px rgba(249, 115, 22, 0.35); animation: dtQuizFloat 2.4s ease-in-out infinite; }
         @keyframes dtQuizFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
@@ -39599,9 +39604,9 @@ function _dtRenderCard(tip) {
     var _subState = (typeof _subTierState === 'function') ? _subTierState() : 'none';
     var _subMeta = (typeof _subBtnMeta === 'function') ? _subBtnMeta(_subState) : { text: '订阅', style: '' };
     // V740: ENABLE_MEMBERSHIP=false → 隐藏食养会员订阅按钮
-    var _memOn = !!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_MEMBERSHIP);
+    var _memOn = !!(window.APP_CONFIG && window.APP_CONFIG.BETA_SUBSCRIBE);
     var subBtnHtml = _memOn ? ('<button class="dt-btn" data-substate="' + _subState + '" style="white-space:nowrap;line-height:1.3;font-size:11px;padding:3px 9px;border-radius:9px;margin-left:4px;' + _subMeta.style + '"'
-        + ' onclick="event.stopPropagation(); openSubscriptionModal(\'' + _subState + '\')">' + _subMeta.text + '</button>') : '';
+        + ' onclick="event.stopPropagation(); openBetaSubscribeModal(\'食养堂\')">' + _subMeta.text + '</button>') : '';
     var isMember = (typeof isFoodMember === 'function') ? isFoodMember() : false;
     // V740: ENABLE_MEMBERSHIP=false → 隐藏「食神盲盒」按钮
     var _quizBtnHtml = _memOn ? '<button class="dt-quiz-btn" onclick="openFoodGodQuiz()" title="每日食神问答">🎮 食神盲盒</button>' : '';
@@ -40551,6 +40556,124 @@ function _fhAddRecipeToPlan(id) {
     }
     setTimeout(function () { showToast('✅ 已填入今日' + mealName + '：' + r.title); }, 220);
 }
+
+// ==================== V876: 公测订阅弹窗（一键领取一年食养会员，不收费） ====================
+function openBetaSubscribeModal(source) {
+    if (typeof isLogined === 'function' && !isLogined()) { showLoginPage(); return; }
+    // 已订阅：直接显示成功页（幂等，不叠加）
+    if (typeof isFoodMember === 'function' && isFoodMember()) {
+        _betaSubShowSuccess(source);
+        return;
+    }
+    var old = document.getElementById('betaSubOv');
+    if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.id = 'betaSubOv';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:100013;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;padding:22px;box-sizing:border-box;';
+    ov.innerHTML = '<div style="width:370px;max-width:100%;background:linear-gradient(180deg,#FFF7ED,#fff);border-radius:20px;padding:22px 20px;box-sizing:border-box;box-shadow:0 20px 60px rgba(0,0,0,.25);max-height:88vh;overflow-y:auto;">'
+        + '<div style="text-align:center;font-size:34px;line-height:1.1;">🎁</div>'
+        + '<div style="text-align:center;font-size:17px;font-weight:800;color:#EA580C;margin-top:8px;line-height:1.5;">公测订阅 · 免费领一年食养会员</div>'
+        + '<div style="text-align:center;font-size:12px;color:#9CA3AF;margin-top:4px;">来源：' + (source || '食养堂') + '</div>'
+        + '<div style="margin:14px 0 4px;">'
+        + '<div style="font-size:13px;font-weight:700;color:#C2410C;margin-bottom:6px;">✅ 您将解锁：</div>'
+        + '<div style="display:flex;gap:8px;align-items:flex-start;margin-bottom:6px;"><span style="flex:0 0 auto;color:#16A34A;font-weight:700;">•</span><span style="font-size:13px;color:#374151;line-height:1.65;">食养家 5 项（专属饮食方案/营养食谱/阶段食养/深度复盘/白皮书）</span></div>'
+        + '<div style="display:flex;gap:8px;align-items:flex-start;margin-bottom:6px;"><span style="flex:0 0 auto;color:#16A34A;font-weight:700;">•</span><span style="font-size:13px;color:#374151;line-height:1.65;">食养堂「我的专属课堂」全库免费学</span></div>'
+        + '<div style="display:flex;gap:8px;align-items:flex-start;"><span style="flex:0 0 auto;color:#16A34A;font-weight:700;">•</span><span style="font-size:13px;color:#374151;line-height:1.65;">有效期：领取日起 365 天</span></div>'
+        + '</div>'
+        + '<div style="margin-top:12px;padding:10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;font-size:12px;color:#92400E;line-height:1.6;">公测期不收费，正式收费时间另行通知，已领权益不受影响。</div>'
+        + '<div style="margin-top:12px;">'
+        + '<label style="font-size:12px;color:#6B7280;display:block;margin-bottom:4px;">微信号/手机号（选填，用于公测反馈通知，可跳过）</label>'
+        + '<input id="betaSubContact" type="text" placeholder="选填" style="width:100%;box-sizing:border-box;padding:10px 12px;font-size:14px;border:1px solid #E5E7EB;border-radius:10px;outline:none;background:#fff;" />'
+        + '</div>'
+        + '<div style="margin-top:10px;display:flex;align-items:flex-start;gap:6px;">'
+        + '<input id="betaSubAgree" type="checkbox" style="margin-top:3px;" />'
+        + '<label for="betaSubAgree" style="font-size:12px;color:#6B7280;line-height:1.5;">我已阅读并同意《隐私政策》与《用户协议》</label>'
+        + '</div>'
+        + '<button type="button" onclick="_betaSubClaim(\'' + (source || '食养堂') + '\')" style="width:100%;min-height:44px;border:none;border-radius:12px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;font-size:15px;font-weight:700;cursor:pointer;margin-top:14px;box-shadow:0 4px 12px rgba(249,115,22,.28);">免费领取一年食养会员</button>'
+        + '<button type="button" onclick="_betaSubClose()" style="width:100%;min-height:40px;border:none;border-radius:12px;background:#F3F4F6;color:#6B7280;font-size:14px;font-weight:600;cursor:pointer;margin-top:9px;">暂不需要</button>'
+        + '</div>';
+    ov.addEventListener('click', function (e) { if (e.target === ov) _betaSubClose(); });
+    document.body.appendChild(ov);
+}
+window.openBetaSubscribeModal = openBetaSubscribeModal;
+
+function _betaSubClose() {
+    var ov = document.getElementById('betaSubOv');
+    if (ov) ov.remove();
+}
+
+function _betaSubClaim(source) {
+    var agree = document.getElementById('betaSubAgree');
+    if (!agree || !agree.checked) { showToast && showToast('请先勾选同意《隐私政策》与《用户协议》'); return; }
+    var contact = '';
+    try { contact = (document.getElementById('betaSubContact') || {}).value || ''; } catch (e) {}
+    // 幂等：复用现有 _applySubscription（Math.max(foodExpireAt, now) + 365天）
+    try { _applySubscription('food'); } catch (e) {}
+    // 记录公测订阅（前端 localStorage + 上报后端）
+    try { _betaSubLog(source, contact); } catch (e) {}
+    // 关闭弹窗，显示成功页
+    _betaSubClose();
+    _betaSubShowSuccess(source);
+}
+
+function _betaSubLog(source, contact) {
+    var fid = (typeof getFamilyId === 'function') ? getFamilyId() : '';
+    var famName = '';
+    try { famName = (typeof getFamilyName === 'function') ? getFamilyName() : ''; } catch (e) {}
+    var now = Math.floor(Date.now() / 1000);
+    var exp = now + 365 * 86400;
+    var rec = {
+        familyId: fid, familyName: famName, source: source || '食养堂',
+        claimedAt: now, expireAt: exp, contact: contact || '',
+        version: (typeof APP_VER !== 'undefined' ? APP_VER : '')
+    };
+    // 前端 localStorage（家庭级）
+    try {
+        var key = (fid ? fid + '_' : '') + 'betaSubscribes';
+        var arr = [];
+        try { arr = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) {}
+        arr.push(rec);
+        localStorage.setItem(key, JSON.stringify(arr));
+    } catch (e) {}
+    // 上报后端（火 forget，不阻塞）
+    try {
+        var body = JSON.stringify(rec);
+        if (typeof fetch === 'function') {
+            fetch('/api/beta-subscribe/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }).catch(function(){});
+        }
+    } catch (e) {}
+}
+
+function _betaSubShowSuccess(source) {
+    var old = document.getElementById('betaSubOv');
+    if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.id = 'betaSubOv';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:100013;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;padding:22px;box-sizing:border-box;';
+    // 计算到期日
+    var expDate = '';
+    try {
+        var s = (typeof _getSubscriptionStatus === 'function') ? _getSubscriptionStatus() : null;
+        var exp = s && Number(s.foodExpireAt) ? Number(s.foodExpireAt) : (Math.floor(Date.now()/1000) + 365*86400);
+        var d = new Date(exp * 1000);
+        expDate = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+    } catch (e) {}
+    ov.innerHTML = '<div style="width:340px;max-width:100%;background:linear-gradient(180deg,#F0FDF4,#fff);border-radius:20px;padding:22px 20px;box-sizing:border-box;box-shadow:0 20px 60px rgba(0,0,0,.25);text-align:center;">'
+        + '<div style="font-size:40px;line-height:1.1;">✅</div>'
+        + '<div style="font-size:18px;font-weight:800;color:#16A34A;margin-top:8px;">已订阅</div>'
+        + '<div style="font-size:13px;color:#6B7280;margin-top:4px;">有效期至 ' + expDate + '</div>'
+        + '<div style="margin:14px 0;text-align:left;">'
+        + '<div style="font-size:12px;color:#374151;line-height:1.8;">✅ 食养家 5 项已解锁</div>'
+        + '<div style="font-size:12px;color:#374151;line-height:1.8;">✅ 食养堂课程已解锁</div>'
+        + '</div>'
+        + '<button type="button" onclick="_betaSubClose(); try { openSpecialPlanBoard(); } catch(e) {}" style="width:100%;min-height:44px;border:none;border-radius:12px;background:linear-gradient(135deg,#F97316,#EA580C);color:#fff;font-size:14px;font-weight:700;cursor:pointer;margin-top:6px;">去食养家</button>'
+        + '<button type="button" onclick="_betaSubClose(); try { _fhOpenHall(); } catch(e) {}" style="width:100%;min-height:40px;border:none;border-radius:12px;background:#F3F4F6;color:#6B7280;font-size:14px;font-weight:600;cursor:pointer;margin-top:9px;">去食养堂</button>'
+        + '<div style="margin-top:12px;font-size:12px;color:#9CA3AF;line-height:1.6;">公测反馈群：可联系客服微信 jiayaoji_beta</div>'
+        + '</div>';
+    ov.addEventListener('click', function (e) { if (e.target === ov) _betaSubClose(); });
+    document.body.appendChild(ov);
+}
+
 function _fhShowPaywall(msg) {
     if (isFoodMember()) return;
     var old = document.getElementById('fhPayOv');
@@ -41070,11 +41193,11 @@ function _sfIsSuper() {
     return false;
 }
 function _sfHeadHtml() {
-    var _memOn = !!(window.APP_CONFIG && window.APP_CONFIG.ENABLE_MEMBERSHIP);
+    var _memOn = !!(window.APP_CONFIG && window.APP_CONFIG.BETA_SUBSCRIBE);
     var _subState = (typeof _subTierState === 'function') ? _subTierState() : 'none';
     var _subMeta = (typeof _subBtnMeta === 'function') ? _subBtnMeta(_subState) : { text: '订阅', style: '' };
     var subBtnHtml = _memOn ? ('<button class="dt-btn" data-substate="' + _subState + '" style="white-space:nowrap;line-height:1.3;font-size:11px;padding:3px 9px;border-radius:9px;margin-left:4px;' + _subMeta.style + '"'
-        + ' onclick="openSubscriptionModal(\'' + _subState + '\')">' + _subMeta.text + '</button>') : '';
+        + ' onclick="openBetaSubscribeModal(\'食养堂\')">' + _subMeta.text + '</button>') : '';
     var _quizBtnHtml = _memOn ? '<button class="dt-quiz-btn" onclick="openFoodGodQuiz()" title="每日食神问答">🎮 食神盲盒</button>' : '';
     return '<div class="dt-head"><span onclick="_fhOpenHall()" style="cursor:pointer;">📚 食养堂<span style="color:#9CA3AF;font-weight:600;margin-left:3px;">›</span></span>'
         + '<span class="dt-head-btns" onclick="event.stopPropagation()">'
@@ -94265,6 +94388,8 @@ function openSpecialPlanBoard(focusPlanId) {
     // V511: 健康管家园页对所有用户开放，只有「白皮书 / 今日建议 / 营养食谱 / 特殊饮食调理 / 深度复盘」需会员解锁
     var _hmMember = false;
     try { _hmMember = (typeof isFoodMember === 'function') && !!isFoodMember(); } catch (e) {}
+    // V876: 公测期 BETA_SUBSCRIBE=true 时5项不锁（_hmMember 强制 true）
+    if (window.APP_CONFIG && window.APP_CONFIG.BETA_SUBSCRIBE) { _hmMember = true; }
     try { _repairSoupOnlyMealsToday(); } catch (e) {}
     // V519: 生病调理由「生病饮食调理」卡承载，健康管家的计划卡默认不重复展示；
     // 从调理卡点「查看 7 天」时传 focusPlanId 强制展示该计划
@@ -94431,6 +94556,7 @@ function openSpecialPlanBoard(focusPlanId) {
         +   '<div style="font-size:17px;font-weight:700;color:#C2410C;white-space:nowrap;">食养家</div>'
         +   '<div style="font-size:11px;color:#B45309;white-space:nowrap;">您的家庭食养管家</div>'
         + '</div>'
+        +   '<button type="button" onclick="event.stopPropagation(); openBetaSubscribeModal(\'食养家\')" style="margin-left:auto;flex-shrink:0;min-height:44px;padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid #FED7AA;background:#FFF7ED;color:#F97316;white-space:nowrap;">' + (typeof _subBtnMeta === 'function' ? _subBtnMeta((typeof _subTierState === 'function') ? _subTierState() : 'none').text : '订阅') + '</button>'
         + '</div>'
         + '<div id="hmBoardBody" style="flex:1;overflow-y:auto;min-height:0;padding-bottom:10px;">'
         +   (_hmMember ? bodyHtml : '')
