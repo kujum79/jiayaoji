@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V886-20261225-就餐人数用familyData校验修复'
+        var APP_VER = 'V887-20261225-就餐人数写入+读取双层校验修复历史servings=4'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -16807,7 +16807,12 @@ function updateMealPlan(date, mealType, planData) {
             if (dg && dg.groupId) {
                 planData.diningGroupId = dg.groupId;
                 // V382: 显式传入的份数（如团圆餐固定 6 人份）优先，不被当前就餐组人数覆盖
-                if (planData.servings === undefined || planData.servings === null) planData.servings = dg.members.length;
+                if (planData.servings === undefined || planData.servings === null) {
+                    // V887: servings = min(就餐组成员数, 家庭实际成员数)——防止就餐组混入亲友导致份量虚高
+                    var _famLen = (typeof familyData !== 'undefined' && Array.isArray(familyData)) ? familyData.length : 0;
+                    var _dgLen = dg.members.length;
+                    planData.servings = (_famLen > 0 && _dgLen > _famLen) ? _famLen : _dgLen;
+                }
                 // V387: 调用方显式传入就餐成员（如单人家庭）时保留，不再被就餐组覆盖
                 if (!Array.isArray(planData.diningMembers) || !planData.diningMembers.length) planData.diningMembers = [...dg.members];
             }
@@ -24618,8 +24623,17 @@ function getMealServings(dateKey, mealKey, fallback) {
             const plan = md && md.plan;
             if (plan) {
                 const s1 = Number(plan.servings);
-                if (!isNaN(s1) && s1 >= 1 && s1 <= 999) return Math.floor(s1);
-                if (Array.isArray(plan.diningMembers) && plan.diningMembers.length >= 1) return plan.diningMembers.length;
+                if (!isNaN(s1) && s1 >= 1 && s1 <= 999) {
+                    // V887: 读取端也校验——servings 不应超过家庭实际成员数（修复历史数据 servings=4 但家庭3人）
+                    var _famLen = (typeof familyData !== 'undefined' && Array.isArray(familyData)) ? familyData.length : 0;
+                    if (_famLen > 0 && s1 > _famLen) return _famLen;
+                    return Math.floor(s1);
+                }
+                if (Array.isArray(plan.diningMembers) && plan.diningMembers.length >= 1) {
+                    var _famLen2 = (typeof familyData !== 'undefined' && Array.isArray(familyData)) ? familyData.length : 0;
+                    if (_famLen2 > 0 && plan.diningMembers.length > _famLen2) return _famLen2;
+                    return plan.diningMembers.length;
+                }
             }
         }
     } catch(e) {}
