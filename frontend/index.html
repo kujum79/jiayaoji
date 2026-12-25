@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V889-20261225-特大档三餐tab高度44px适老化修复'
+        var APP_VER = 'V890-20261225-legalConsent迁移Cookie修复清缓存无法登录P0'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -7061,12 +7061,34 @@ function _legalCurrentVersion() {
     return String((d.terms && d.terms.version) || LEGAL_VERSION);
 }
 // 已同意且版本一致才算数；版本变化 → 清除同意记录
+// V890: legalConsent 迁移到 Cookie——清缓存(localStorage.clear)后不丢，用户可直接重新登录并触发云端数据恢复
+function _legalSetCookie(agree) {
+    try {
+        var val = agree ? JSON.stringify({ version: _legalCurrentVersion(), agreedAt: Date.now() }) : '';
+        document.cookie = 'legalConsent=' + encodeURIComponent(val) + ';path=/;max-age=31536000;SameSite=Lax';
+    } catch (e) {}
+}
+function _legalGetCookie() {
+    try {
+        var m = document.cookie.match(/(?:^|;\s*)legalConsent=([^;]*)/);
+        if (!m) return null;
+        var raw = decodeURIComponent(m[1] || '');
+        if (!raw) return null;
+        return JSON.parse(raw);
+    } catch (e) { return null; }
+}
 function _legalAgreed() {
-    var raw = null;
-    try { raw = JSON.parse(localStorage.getItem('legalConsent') || 'null'); } catch (e) { raw = null; }
+    // V890: 先查 Cookie（清缓存后保留），再查 localStorage（兼容旧数据）
+    var raw = _legalGetCookie();
+    if (!raw) {
+        try { raw = JSON.parse(localStorage.getItem('legalConsent') || 'null'); } catch (e) { raw = null; }
+    }
     var cur = _legalCurrentVersion();
     if (!raw || String(raw.version) !== cur) {
-        if (raw) { try { localStorage.removeItem('legalConsent'); } catch (e) {} }
+        if (raw) {
+            try { localStorage.removeItem('legalConsent'); } catch (e) {}
+            _legalSetCookie(false);
+        }
         return false;
     }
     return true;
@@ -7094,9 +7116,12 @@ function _legalSyncConsentUI() {
 window._legalToggleConsent = function (cb) {
     try {
         if (cb && cb.checked) {
-            localStorage.setItem('legalConsent', JSON.stringify({ version: _legalCurrentVersion(), agreedAt: Date.now() }));
+            var val = JSON.stringify({ version: _legalCurrentVersion(), agreedAt: Date.now() });
+            localStorage.setItem('legalConsent', val);
+            _legalSetCookie(true); // V890: 同步写 Cookie
         } else {
             localStorage.removeItem('legalConsent');
+            _legalSetCookie(false); // V890: 清 Cookie
         }
     } catch (e) {}
     _legalSyncConsentUI();
