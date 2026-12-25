@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V887-20261225-就餐人数写入+读取双层校验修复历史servings=4'
+        var APP_VER = 'V888-20261225-首页就餐人数显示用min(就餐组,家庭)修复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -75240,7 +75240,13 @@ function updateDiaryDiningLabel() {
     let label = document.getElementById('diaryDiningLabel');
     if (label) label.textContent = labelText;
     let readonlyLabel = document.getElementById('homeDiaryDiningReadonly');
-    if (readonlyLabel) readonlyLabel.textContent = current.members.length > 0 ? (current.members.length + '人') : '';
+    if (readonlyLabel) {
+        // V888: 显示人数 = min(就餐组成员数, 家庭实际成员数)——防止就餐组混入亲友导致显示虚高
+        var _dispLen = current.members.length;
+        var _famLen = (typeof familyData !== 'undefined' && Array.isArray(familyData)) ? familyData.length : 0;
+        if (_famLen > 0 && _dispLen > _famLen) _dispLen = _famLen;
+        readonlyLabel.textContent = _dispLen > 0 ? (_dispLen + '人') : '';
+    }
 }
 
 // 点击外部关闭下拉
