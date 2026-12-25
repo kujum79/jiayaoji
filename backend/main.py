@@ -6401,16 +6401,7 @@ async def shared_knowledge_status(ids: str = "") -> Dict[str, Any]:
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
 
-if FRONTEND_DIR.exists():
-    @app.get("/app", include_in_schema=False)
-    async def serve_app_home():
-        """APP 首页入口：在 TRAE 中间预览栏直接访问即可打开家肴记 APP。"""
-        index_path = FRONTEND_DIR / "index.html"
-        if not index_path.exists():
-            raise HTTPException(status_code=404, detail="前端文件不存在")
-        return FileResponse(index_path, media_type="text/html", headers={"Cache-Control": "no-store"})
-
-# V892: 公测订阅记录 GET 路由必须注册在 catch-all 之前，否则被 /{path:path} 抢先 404
+# V892: 公测订阅 GET 路由必须注册在 catch-all 之前，否则被 /{path:path} 抢先 404
 BETA_SUBSCRIBE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "beta_subscribes.json")
 
 @app.get("/api/beta-subscribe/list")
@@ -6432,6 +6423,15 @@ async def beta_subscribe_list() -> Dict[str, Any]:
         return {"ok": True, "total": len(arr), "records": arr}
     except Exception as e:
         return {"ok": False, "error": str(e), "records": []}
+
+if FRONTEND_DIR.exists():
+    @app.get("/app", include_in_schema=False)
+    async def serve_app_home():
+        """APP 首页入口：在 TRAE 中间预览栏直接访问即可打开家肴记 APP。"""
+        index_path = FRONTEND_DIR / "index.html"
+        if not index_path.exists():
+            raise HTTPException(status_code=404, detail="前端文件不存在")
+        return FileResponse(index_path, media_type="text/html", headers={"Cache-Control": "no-store"})
 
     # 前端静态文件：用 catch-all GET 而非 app.mount("/")，避免 mount 抢掉所有 API 路由
     @app.get("/{path:path}", include_in_schema=False)
