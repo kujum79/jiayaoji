@@ -133,8 +133,8 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         # 兼容旧环境变量名 ALIYUN_API_KEY（main.py 历史用法）
         "api_key": os.getenv("DASHSCOPE_API_KEY", "") or os.getenv("ALIYUN_API_KEY", ""),
         "models": {
-            "text": "qwen-turbo",
-            "vision": "qwen3-vl-plus",  # V740d5o5: DashScope compatible-mode 新版视觉模型（旧 qwen-vl-plus 已被移除）
+            "text": "qwen-flash",  # V883: qwen-turbo 已废弃，换成 qwen-flash（快速低成本）
+            "vision": "qwen3-vl-plus",  # V740d5o5: DashScope compatible-mode 新版视觉模型
         },
         # V374: 未配置 Key 时彻底禁用——不进入路由、不发起任何请求、不再产生 AI 失败日志；
         # 配置 Key 后才自动启用，且优先级排到最后（仅作显式配置后的兜底）。
