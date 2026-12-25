@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V885-20261225-就餐人数校验修复3口2口家庭显示4人'
+        var APP_VER = 'V886-20261225-就餐人数用familyData校验修复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -24584,17 +24584,15 @@ function normalizePrepQuantityUnit(name, rawQty, rawUnit) {
 
 // ====== 食材准备：逐餐人数唯一可信入口（永远返回 ≥1） ======
 // 优先级：plan.servings → plan.diningMembers?.length → 当前"小家"就餐组人数 → fallback 参数 → 1
-// V885: 就餐组人数不应超过家庭实际成员数（修复 D3-02：3口/2口家庭就餐组硬编码4人）
+// V886: 就餐组人数校验——用 familyData.length（纯家庭成员），不是 getAllPeople（含亲友联系人）
 function getCurrentServings() {
     try {
         if (typeof getDefaultDiningGroup === 'function') {
             const g = getDefaultDiningGroup();
             if (g && Array.isArray(g.members) && g.members.length > 0) {
-                // V885: 校验——就餐组成员数不应超过家庭实际成员数
-                var famCount = 0;
-                try { famCount = (typeof getAllPeople === 'function') ? getAllPeople().length : 0; } catch(e) {}
+                // V886: 校验——就餐组人数不应超过纯家庭成员数（familyData）
+                var famCount = (typeof familyData !== 'undefined' && Array.isArray(familyData)) ? familyData.length : 0;
                 if (famCount > 0 && g.members.length > famCount) {
-                    // 就餐组人数字典比家庭实际成员多——用实际成员数
                     return famCount;
                 }
                 return g.members.length;
@@ -24605,8 +24603,7 @@ function getCurrentServings() {
         if (typeof diningGroups !== 'undefined' && Array.isArray(diningGroups)) {
             const xj = diningGroups.find(g => g && g.name === '小家');
             if (xj && Array.isArray(xj.members) && xj.members.length > 0) {
-                var famCount2 = 0;
-                try { famCount2 = (typeof getAllPeople === 'function') ? getAllPeople().length : 0; } catch(e) {}
+                var famCount2 = (typeof familyData !== 'undefined' && Array.isArray(familyData)) ? familyData.length : 0;
                 if (famCount2 > 0 && xj.members.length > famCount2) return famCount2;
                 return xj.members.length;
             }
