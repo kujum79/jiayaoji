@@ -295,9 +295,16 @@ async def auto_deploy(request: Request) -> Dict[str, Any]:
             repo_dir = "/var/www/jiayaoji"
             subprocess.run(["git", "fetch", "--all"], cwd=repo_dir, timeout=30)
             subprocess.run(["git", "reset", "--hard", "origin/main"], cwd=repo_dir, timeout=30)
-            # 重启服务（systemctl 需要 sudo）
-            subprocess.run(["sudo", "systemctl", "restart", "jiayaoji"], timeout=30)
-            print("[deploy] git pull + restart done")
+            # 重启服务：优先用 systemctl（需免密 sudo），失败则用 kill 自重启
+            # 方案A：sudo systemctl restart（需要 admin 免密 sudo）
+            r1 = subprocess.run(["sudo", "-n", "systemctl", "restart", "jiayaoji"], timeout=30, capture_output=True, text=True)
+            if r1.returncode == 0:
+                print("[deploy] systemctl restart ok")
+                return
+            print(f"[deploy] sudo systemctl failed (rc={r1.returncode}): {r1.stderr}")
+            # 方案B：kill 自己，systemd 会自动拉起（需 systemd 配置 Restart=always）
+            print("[deploy] falling back to kill self for auto-restart")
+            os.kill(os.getpid(), 15)  # SIGTERM，systemd 自动拉起
         except Exception as e:
             print(f"[deploy] error: {e}")
     threading.Thread(target=_do_deploy, daemon=True).start()
