@@ -6410,6 +6410,29 @@ if FRONTEND_DIR.exists():
             raise HTTPException(status_code=404, detail="前端文件不存在")
         return FileResponse(index_path, media_type="text/html", headers={"Cache-Control": "no-store"})
 
+# V892: 公测订阅记录 GET 路由必须注册在 catch-all 之前，否则被 /{path:path} 抢先 404
+BETA_SUBSCRIBE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "beta_subscribes.json")
+
+@app.get("/api/beta-subscribe/list")
+async def beta_subscribe_list() -> Dict[str, Any]:
+    """超管：列出全部公测订阅记录（联系方式脱敏）。"""
+    try:
+        arr = []
+        if os.path.exists(BETA_SUBSCRIBE_PATH):
+            with open(BETA_SUBSCRIBE_PATH, encoding="utf-8") as f:
+                arr = json.load(f)
+        for rec in arr:
+            c = rec.get("contact", "")
+            if len(c) >= 7 and c[:1].isdigit():
+                rec["contactMasked"] = c[:3] + "****" + c[-4:] if len(c) >= 7 else c
+            elif c:
+                rec["contactMasked"] = c[:2] + "***"
+            else:
+                rec["contactMasked"] = "（未填）"
+        return {"ok": True, "total": len(arr), "records": arr}
+    except Exception as e:
+        return {"ok": False, "error": str(e), "records": []}
+
     # 前端静态文件：用 catch-all GET 而非 app.mount("/")，避免 mount 抢掉所有 API 路由
     @app.get("/{path:path}", include_in_schema=False)
     async def serve_frontend(path: str):
@@ -6944,27 +6967,6 @@ async def beta_subscribe_log(req: BetaSubscribeLog) -> Dict[str, Any]:
         return {"ok": True, "total": len(arr)}
     except Exception as e:
         return {"ok": False, "error": str(e)}
-
-@app.get("/api/beta-subscribe/list")
-async def beta_subscribe_list() -> Dict[str, Any]:
-    """超管：列出全部公测订阅记录（联系方式脱敏）。"""
-    try:
-        arr = []
-        if os.path.exists(BETA_SUBSCRIBE_PATH):
-            with open(BETA_SUBSCRIBE_PATH, encoding="utf-8") as f:
-                arr = json.load(f)
-        # 联系方式脱敏：手机号中间4位打码，微信号只显示前2位
-        for rec in arr:
-            c = rec.get("contact", "")
-            if len(c) >= 7 and c[:1].isdigit():
-                rec["contactMasked"] = c[:3] + "****" + c[-4:] if len(c) >= 7 else c
-            elif c:
-                rec["contactMasked"] = c[:2] + "***"
-            else:
-                rec["contactMasked"] = "（未填）"
-        return {"ok": True, "total": len(arr), "records": arr}
-    except Exception as e:
-        return {"ok": False, "error": str(e), "records": []}
 
 
 @app.post("/api/daily-tip", dependencies=[Depends(check_ai_quota)])
