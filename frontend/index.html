@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V895-20261226-特大档字体引擎性能优化(批量idle回调去style监听)'
+        var APP_VER = 'V896-20261226-部署修复+拍照按钮换行+云端拉取提前+审核静默'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -10700,7 +10700,7 @@ function auditContentLocally(item) {
     return { passed: true, warning: '', reason: '' };
 }
 
-function finalizeAudit(item, result) {
+function finalizeAudit(item, result, silent) {
     if (result.passed) {
         item.auditStatus = 'passed';
         item.auditReason = result.warning || null; // 通过时 warning 作为提示
@@ -10722,7 +10722,8 @@ function finalizeAudit(item, result) {
     syncPoolRecordWithAudit(item);
     // 刷新视图
     renderDietKnowledge();
-    showToast(result.passed ? '✅ 审核通过，已进入共享文库' : '❌ 未通过审核：' + (result.reason || ''));
+    // V896: silent=true（启动批量审核）不弹 toast——避免每次启动反复弹"未通过审核"打扰用户
+    if (!silent) showToast(result.passed ? '✅ 审核通过，已进入共享文库' : '❌ 未通过审核：' + (result.reason || ''));
 }
 
 // 将条目克隆成共享池记录（含匿名化处理）
@@ -10784,12 +10785,13 @@ function syncPoolRecordWithAudit(item) {
 }
 
 // 页面加载后（或登录后）触发：跑 pending 队列（新建条目带 auto-share 时已 pending）
+// V896: silent=true——启动批量审核不弹 toast，避免每次打开首页反复弹"未通过审核"
 function processPendingAudits() {
     var pendingList = dietKnowledge.filter(function(k) { return k.auditStatus === 'pending'; });
     var changed = false;
     pendingList.forEach(function(item) {
         var result = auditContentLocally(item);
-        finalizeAudit(item, result);
+        finalizeAudit(item, result, true);
         changed = true;
     });
     if (changed) saveDietKnowledge();
@@ -15372,8 +15374,10 @@ function _unionById(arr1, arr2) {
     return out;
 }
 
-// V710bw: 页面就绪后触发云拉取（在启动 2min 推送之前执行，先拉再推）
-setTimeout(function () { try { _tryCloudPullOnStart(); } catch(e) {} }, 5000);
+// V710bw: 页面就绪后触发云拉取（在启动推送之前执行，先拉再推）
+// V896: 拉取延迟从 5s 提前到 1.5s——推送在 2s 触发，必须在推送前先合并云端数据，
+//       否则清缓存场景下本地空 fridgeItems 会先把云端铺底数据覆盖掉
+setTimeout(function () { try { _tryCloudPullOnStart(); } catch(e) {} }, 1500);
 
 async function cloudBackupRestoreIfNeeded() {
     try {
@@ -88366,12 +88370,12 @@ function openMealRecordModal(mealKey, opts) {
         +         '<button id="umrFDishAdd" type="button" style="padding:0 14px;border:1px solid #FED7AA;background:#FFFBEB;color:#F97316;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">添加</button>'
         +       '</div>'
         +       '<div id="umrFPlanHint"></div>'
-        +       '<div style="display:flex;align-items:center;gap:10px;margin-top:14px;">'
+        +       '<div class="umr-f-score-row" style="display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap;">'
         +         '<span style="font-size:13px;font-weight:600;color:#374151;white-space:nowrap;">总体评分</span>'
         +         '<span id="umrFStars" style="font-size:24px;line-height:1;letter-spacing:2px;user-select:none;"></span>'
-        +         '<span style="margin-left:auto;display:flex;gap:6px;">'
-        +           '<button id="umrFCameraBtn" type="button" style="padding:6px 9px;border:1px solid #FDBA74;background:#FFFBF5;color:#C2410C;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">📷 拍照</button>'
-        +           '<button id="umrFAlbumBtn" type="button" style="padding:6px 9px;border:1px solid #E5E7EB;background:white;color:#4B5563;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">🖼️ 上传图片</button>'
+        +         '<span style="margin-left:auto;display:flex;gap:6px;flex-shrink:0;">'
+        +           '<button id="umrFCameraBtn" type="button" style="padding:6px 12px;min-width:64px;border:1px solid #FDBA74;background:#FFFBF5;color:#C2410C;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">📷 拍照</button>'
+        +           '<button id="umrFAlbumBtn" type="button" style="padding:6px 12px;min-width:72px;border:1px solid #E5E7EB;background:white;color:#4B5563;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">🖼️ 上传图片</button>'
         +         '</span>'
         +       '</div>'
         +       '<div id="umrFPhotos" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>'
