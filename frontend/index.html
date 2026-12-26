@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V891-20261225-legalConsent自动迁移Cookie修复'
+        var APP_VER = 'V893-20261226-WorkBuddy真机巡检4项修复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -733,6 +733,13 @@
         /* V889: 大档/特大档三餐tab高度放大到44px——老人点击区域无障碍 */
         html[data-ef="large"] .qp-meal-btn { height: 36px; font-size: 14px; }
         html[data-ef="xlarge"] .qp-meal-btn { height: 44px; font-size: 16px; }
+        /* V893: 特大档弹窗内文字取消截断，允许换行 */
+        html[data-ef="xlarge"] [id*="diary"] [style*="white-space:nowrap"],
+        html[data-ef="xlarge"] [id*="diary"] [style*="overflow:hidden"] {
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+        }
         .qp-meal-btn.active { background: #F97316; border-color: #F97316; color: #fff; font-weight: 700; }
         .qp-meal-btn.passed { border-color: #F3F4F6; background: #FFFBEB; color: #C2410C; font-weight: 500; }   /* V818: 时间已过 — 浅棕文字+极淡橙底（棕系统一 #C2410C） */
         .qp-meal-btn.skipped { border-color: #F3F4F6; background: #FFFBEB; color: #C2410C; font-weight: 500; cursor: default; }  /* V818: 主动跳过 — 同浅棕 */
@@ -21563,7 +21570,12 @@ function _fcStartVoice() {
         showToast(n ? '✅ 已补充：' + txt : '识别到「' + txt + '」，已在清单中');
     };
     rec.onerror = function (ev) {
-        if (ev && ev.error === 'not-allowed') showToast('麦克风权限被拒绝，请手动输入');
+        if (ev && ev.error === 'not-allowed') {
+            var isPWA = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+            showToast(isPWA
+                ? '🔇 PWA内麦克风被拒：请到 系统设置→应用→家肴记→权限→麦克风 允许'
+                : '麦克风权限被拒绝，请点地址栏🔒图标允许');
+        }
         else if (ev && ev.error !== 'aborted') showToast('语音识别失败，请手动输入');
     };
     rec.onend = function () { if (btn) btn.textContent = '🎤'; _fcVoiceRec = null; };
@@ -38577,7 +38589,7 @@ function _qpLoadPlans(isRefresh) {
 
     // 调后端 API（fetch with 60s timeout）
     var controller = new AbortController();
-    var timeoutId = setTimeout(function(){ controller.abort(); }, 30000);
+    var timeoutId = setTimeout(function(){ controller.abort(); }, 60000);
     fetch('/api/quick_meal_plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -87538,7 +87550,7 @@ function openDiaryRecordModal(mealKey) {
                 <button type="button" id="diaryPhotoBtn2" style="padding:6px 10px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;font-size:13px;color:#6B7280;cursor:pointer;white-space:nowrap;height:34px;box-sizing:border-box;">传图片</button>
                 <button type="button" id="diaryDishReviewBtn" style="padding:6px 10px;border:none;border-radius:8px;background:#3B82F6;font-size:13px;color:white;cursor:pointer;white-space:nowrap;height:34px;box-sizing:border-box;">记一下</button>
                 <button type="button" id="diaryAddDishBtn" style="padding:6px 12px;border:1px dashed #FED7AA;border-radius:8px;background:#FFFBEB;color:#F97316;font-size:14px;cursor:pointer;white-space:nowrap;height:34px;box-sizing:border-box;">＋ 添加</button>
-                <input type="file" id="diaryPhotoInput" accept="image/*" multiple style="display:none;">
+                <input type="file" id="diaryPhotoInput" accept="image/*" capture="environment" style="display:none;">
             </div>
             <div id="diaryPhotoPreview" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"></div>
         </div>
@@ -87923,6 +87935,7 @@ function openDiaryRecordModal(mealKey) {
     };
     renderPhotoPreview();
     document.getElementById('diaryPhotoBtn2').addEventListener('click', function() {
+        showToast('📷 请选择拍照或相册');
         document.getElementById('diaryPhotoInput').click();
     });
     document.getElementById('diaryPhotoInput').addEventListener('change', function(e) {
