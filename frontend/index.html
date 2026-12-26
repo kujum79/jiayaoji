@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V894-20261226-特大档文字换行精准覆盖+拍照去掉capture强制定向'
+        var APP_VER = 'V895-20261226-特大档字体引擎性能优化(批量idle回调去style监听)'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -262,19 +262,46 @@
         }
         document.documentElement.setAttribute('data-ef', mode);
         document.querySelectorAll('style').forEach(scaleStyleEl);
+        /* V895: 特大档性能优化——MutationObserver 批量异步处理，去掉 style 属性监听
+           原问题：attributes:true+attributeFilter:['style'] 导致业务代码每次改 style 都触发回调（高频空转）；
+           childList 同步 TreeWalker 逐节点阻塞渲染主线程
+           优化：1) 不监听 style 属性（注释本就说不重复放大，监听无意义）；
+                 2) 新增节点先去重（已打 data-ef 的跳过）；
+                 3) 用 requestIdleCallback/setTimeout(0) 批量入队，避免连续 DOM 操作时反复同步遍历 */
+        var _efPending = [];
+        var _efScheduled = false;
+        function _efFlush() {
+            _efScheduled = false;
+            var batch = _efPending; _efPending = [];
+            for (var i = 0; i < batch.length; i++) {
+                var root = batch[i];
+                if (!root || root.nodeType !== 1) continue;
+                if (root.hasAttribute && root.hasAttribute('data-ef')) continue;  // 幂等跳过
+                scaleSubtree(root);
+            }
+        }
+        function _efEnqueue(root) {
+            _efPending.push(root);
+            if (_efScheduled) return;
+            _efScheduled = true;
+            /* 优先 idle 回调，降级 setTimeout(0)，让浏览器先完成渲染再做字体缩放 */
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(_efFlush, { timeout: 200 });
+            } else {
+                setTimeout(_efFlush, 0);
+            }
+        }
         var mo = new MutationObserver(function (mrs) {
             for (var i = 0; i < mrs.length; i++) {
                 var r = mrs[i];
                 if (r.type === 'childList') {
-                    for (var j = 0; j < r.addedNodes.length; j++) scaleSubtree(r.addedNodes[j]);
-                } else if (r.type === 'attributes') {
-                    var t = r.target;
-                    if (t.tagName === 'STYLE') { t.removeAttribute('data-ef'); scaleStyleEl(t); }
-                    /* 已处理元素被业务再次改 style：不重复放大（新写入的 font-size 保持原值） */
+                    for (var j = 0; j < r.addedNodes.length; j++) _efEnqueue(r.addedNodes[j]);
                 }
+                /* V895: 去掉 attributes 分支——style 属性变更不触发重新缩放（新写入的 font-size 保持原值，
+                   与原注释语义一致，但避免高频空转回调） */
             }
         });
-        mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+        mo.observe(document.documentElement, { childList: true, subtree: true });
     })();
     /* V710bg: standalone 模式 UI 强制修正 — 关键是动态缩字体，无视浏览器字体缩放 */
     (function(){
