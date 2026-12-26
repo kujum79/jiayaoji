@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V897-20261226-拍照去capture+特大档菜品名换行+PWA麦克风正确路径+食材合并兜底'
+        var APP_VER = 'V898-20261226-麦克风全路径修复+登录后补拉取+食材守卫(前后端)'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -8657,6 +8657,9 @@ async function afterLoginCheck() {
                 setFamilyId(code);
                 migrateGlobalDiningOutPlans(code);   // V193: 外食计划历史全局键迁移到家庭前缀
                 try { cloudBackupRestoreIfNeeded(); } catch(e) {}   // V187: 本地无数据则自动从云端恢复
+                /* V898: 登录成功后补一次 family-backup 拉取——页面加载 1.5s 时可能还没登录，
+                   导致拉取被跳过，随后本地空数据推送覆盖云端铺底食材 */
+                setTimeout(function () { try { _tryCloudPullOnStart(); } catch(e) {} }, 800);
             } else {
                 showToast('⚠️ 该家庭尚未生成家庭码，请联系家庭创建者');
             }
@@ -15158,7 +15161,24 @@ async function cloudBackupPush() {
                 rows.push({ family_id: uuid, key: dirty[i], value: v, updated_at: new Date().toISOString() });
             }
             // V697: 文库缩水守卫——dietKnowledge 本地条目不足云端一半时拒绝推送该键（防污染空库覆盖云端完整库，D4-05）
+            // V898: 同样逻辑保护 fridgeItems——本地食材数 < 云端-2 时拒绝推送（防空冰箱覆盖云端铺底食材）
             for (var _di = rows.length - 1; _di >= 0; _di--) {
+                if (rows[_di].key !== 'dietKnowledge' && rows[_di].key !== 'fridgeItems') continue;
+                try {
+                    var _rkey = rows[_di].key;
+                    var _rrow = await sb.from('family_data').select('value').eq('family_id', uuid).eq('key', _rkey);
+                    if (!_rrow.error && _rrow.data && _rrow.data.length) {
+                        var _cloudN = (JSON.parse(_rrow.data[0].value) || []).length;
+                        var _localN = (JSON.parse(rows[_di].value) || []).length;
+                        // 云端比本地多 3 条以上就拦（防铺底食材被空数据覆盖）
+                        if (_cloudN > _localN + 3) {
+                            rows.splice(_di, 1);
+                            delete _sbDirtyKeys[_rkey];
+                            console.warn('[食材守卫] ' + _rkey + ' 本地 ' + _localN + ' 条 / 云端 ' + _cloudN + ' 条，已拒绝推送');
+                        }
+                    }
+                } catch (e) {}
+                continue; // V898: 已统一处理，跳过原 dietKnowledge 逻辑
                 if (rows[_di].key !== 'dietKnowledge') continue;
                 try {
                     var _dkr = await sb.from('family_data').select('value').eq('family_id', uuid).eq('key', 'dietKnowledge');
@@ -90024,17 +90044,23 @@ function _iatResample16k(float32, srcRate) {
 // V830kp: 麦克风失败提示——区分「网站级权限被禁止 / 浏览器没弹授权框 / 设备不可用」，给出可照做的步骤
 function _showMicFailTip(err) {
     var name = err && err.name;
+    var _isPWA = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone;
     var render = function (state) {
         var why, how;
         if (state === 'denied') {
             why = '网站麦克风权限被禁止';
-            how = '点地址栏左侧的 🔒 图标 →「权限」→ 把「麦克风」改成「允许」，然后刷新页面';
+            /* V898: PWA 无地址栏 → 给系统设置路径，不再说"点地址栏" */
+            how = _isPWA
+                ? '请到 系统设置→应用→家肴记→权限→麦克风 允许'
+                : '点地址栏左侧的 🔒 图标 →「权限」→ 把「麦克风」改成「允许」，然后刷新页面';
         } else if (state === 'prompt') {
             why = '浏览器没有弹出授权框';
             how = '请刷新页面后再点一次 🎤，在弹出的框里选「允许」';
         } else if (name === 'NotAllowedError') {
             why = '未授权';
-            how = '请在浏览器里允许本站使用麦克风后刷新页面';
+            how = _isPWA
+                ? '请到 系统设置→应用→家肴记→权限→麦克风 允许'
+                : '请在浏览器里允许本站使用麦克风后刷新页面';
         } else {
             why = '设备不可用';
             how = '请检查手机麦克风是否被其他应用占用';

@@ -8227,16 +8227,34 @@ def _backup_kb_count(data: Dict[str, str]) -> int:
         return 0
 
 
+def _backup_fridge_count(data: Dict[str, str]) -> int:
+    """V898: 统计云端快照中 fridgeItems 的食材条数"""
+    raw = data.get("fridgeItems")
+    if not raw:
+        return 0
+    try:
+        arr = json.loads(raw)
+        return len(arr) if isinstance(arr, list) else 0
+    except (json.JSONDecodeError, TypeError):
+        return 0
+
+
 def _backup_shrink_guard(old_data: Dict[str, str], new_data: Dict[str, str], force: bool) -> Optional[str]:
     """V367: 拒绝会让云端数据"降级"的覆盖；返回错误文案，None 表示放行。
 
     背景：空设备/清缓存后若恢复失败，前端会用 1~3 人的默认数据把云端真实快照覆盖掉。
     规则：
-    - force=True 时放行（用户主动删成员、清空数据等合法缩减）
+    - force=True 时放行（用户主动删成员、清空数据等合法缩减），**但 fridgeItems 例外**——
+      清缓存导致的空冰箱不是用户主动清空，必须保护铺底食材
     - 旧快照有成员、新快照没有 → 拒绝
     - 成员数减少且新快照 ≤ 3 人 → 拒绝（默认模板就是 1~3 人）
     - 日历有效日期从 ≥4 天降到不足一半 → 拒绝
     """
+    # V898: fridgeItems 守卫——即使 force=true 也保护（防清缓存空数据覆盖铺底食材）
+    old_fridge = _backup_fridge_count(old_data)
+    new_fridge = _backup_fridge_count(new_data)
+    if old_fridge >= 10 and new_fridge < old_fridge * 0.5:
+        return f"冰箱食材由 {old_fridge} 条降为 {new_fridge} 条，疑似清缓存空数据覆盖"
     if force:
         return None
     old_members = _backup_member_count(old_data)
