@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V896-20261226-部署修复+拍照按钮换行+云端拉取提前+审核静默'
+        var APP_VER = 'V897-20261226-拍照去capture+特大档菜品名换行+PWA麦克风正确路径+食材合并兜底'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -772,7 +772,12 @@
         html[data-ef="xlarge"] .diary-dish-name { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; line-height: 1.4; word-break: break-all; }
         /* V894: 特大档-统一记录弹窗(umrF)菜品评价行允许换行，避免 placeholder 被截断 */
         html[data-ef="xlarge"] .umr-f-dish-row2 { flex-wrap: wrap !important; }
-        html[data-ef="xlarge"] .umr-f-dish-cmt { min-width: 120px !important; }
+/* V897: 特大档下菜品名 span 取消固定 84px 宽度 + ellipsis，允许换行完整显示 */
+html[data-ef="xlarge"] .umr-f-dish-name { width: auto !important; max-width: 100% !important; overflow: visible !important; text-overflow: clip !important; white-space: normal !important; word-break: break-all !important; }
+/* V897: 特大档下食材 span 取消 ellipsis，允许换行 */
+html[data-ef="xlarge"] .umr-f-dish-ing { overflow: visible !important; text-overflow: clip !important; white-space: normal !important; word-break: break-all !important; }
+        /* V897: 特大档下评价 input 占满整行，placeholder 完整显示不截断 */
+        html[data-ef="xlarge"] .umr-f-dish-cmt { flex: 1 1 100% !important; min-width: 200px !important; order: -1 !important; }
         /* V894: 特大档-食养堂课程简介取消单行省略，允许多行显示 */
         html[data-ef="xlarge"] .sf-featured-eff { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; line-height: 1.5; }
         .qp-meal-btn.active { background: #F97316; border-color: #F97316; color: #fff; font-weight: 700; }
@@ -15272,7 +15277,21 @@ async function _tryCloudPullOnStart() {
         // 本地最近一次推到云端的时间（_lastServerBackupAt 秒级；cloudUpdatedAt 也是秒级）
         var localLastPush = parseInt(localStorage.getItem('_lastServerBackupAt') || '0', 10);
         // 云端比本地新才合并（差值 ≥ 5 秒防时钟抖动）；localLastPush=0 表示本机从未推过 → 只要云端有就合并
-        if (localLastPush > 0 && cloudUpdatedAt <= localLastPush + 5) { console.log('[云同步] 云端与本地同步 ✓'); return; }
+        // V897: 兜底——如果云端 fridgeItems 比本地多（铺底场景），即使本地时间更新也强制合并
+        if (localLastPush > 0 && cloudUpdatedAt <= localLastPush + 5) {
+            // 快速检查：云端食材数 > 本地食材数 → 强制合并（铺底/恢复场景）
+            try {
+                var cloudFridge = j.data.fridgeItems ? JSON.parse(j.data.fridgeItems) : [];
+                var localFridgeRaw = localStorage.getItem(fid + '_fridgeItems');
+                var localFridge = localFridgeRaw ? JSON.parse(localFridgeRaw) : [];
+                if (Array.isArray(cloudFridge) && Array.isArray(localFridge) && cloudFridge.length > localFridge.length + 2) {
+                    console.log('[云同步] 检测到云端食材多于本地 (' + cloudFridge.length + '>' + localFridge.length + ')，强制合并');
+                } else {
+                    console.log('[云同步] 云端与本地同步 ✓');
+                    return;
+                }
+            } catch (e) { console.log('[云同步] 云端与本地同步 ✓'); return; }
+        }
         var merged = _mergeCloudData(j.data, fid);
         if (!merged) return;
         // 合并成功 → 把本地"最后同步时间"更新为云端 updatedAt
@@ -57257,7 +57276,8 @@ function _pickImageDataUrl(useCamera, cb) {
     var input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    if (useCamera) input.setAttribute('capture', 'environment');
+    /* V897: 去掉 capture='environment'——capture 会强制调起系统相机，用户无法选相册。
+       只保留 accept='image/*'，让 Android 弹「相机/文件/相册」选择框 */
     input.style.display = 'none';
     document.body.appendChild(input);
     input.onchange = function () {
@@ -90186,9 +90206,14 @@ async function startVoiceRecognition(scope, _skipIat) {
         const error = event?.error || 'unknown';
         console.error('语音识别错误:', error);
         if (error === 'not-allowed' || error === 'service-not-allowed') {
-            /* V830kp: 明确指向「网站级」权限——浏览器 App 的系统权限已开，站点仍可能被禁止 */
-            showVoiceTip('❌ 网站未获麦克风权限：点地址栏左侧 🔒 →「权限」→「麦克风」改为「允许」，再刷新页面');
-            alert('请允许本站使用麦克风：点地址栏左侧的 🔒 图标 →「权限」→ 把「麦克风」改成「允许」，然后刷新页面');
+            /* V897: PWA 模式下无地址栏，alert 旧提示不可执行——改为系统设置路径提示 */
+            var _isPWA = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone;
+            if (_isPWA) {
+                showVoiceTip('❌ PWA内麦克风被拒：请到 系统设置→应用→家肴记→权限→麦克风 允许');
+                try { showToast('PWA内麦克风被拒：请到 系统设置→应用→家肴记→权限→麦克风 允许', 5000); } catch(e) {}
+            } else {
+                showVoiceTip('❌ 网站未获麦克风权限：点地址栏左侧 🔒 →「权限」→「麦克风」改为「允许」，再刷新页面');
+            }
         } else if (error === 'no-speech') {
             showVoiceTip('🔇 没有检测到语音，请重试');
         } else if (error === 'network') {
