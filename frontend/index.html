@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V908-20261227-SW升v908+自动刷新+清旧缓存'
+        var APP_VER = 'V909-20261227-PWA特大档生效+麦克风toast不被覆盖'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -220,10 +220,13 @@
             var saved = localStorage.getItem('elderFontMode');
             mode = (localStorage.getItem('elderFontUserSet') && saved) ? saved : 'large';
         } catch (e) {}
-        // V710bc: standalone/fullscreen 模式强制 normal — 屏宽只有 360px，大字号放不下
+        // V909: 去掉 V710bc 的"PWA(standalone)强制normal"——用户在 PWA 里手动选了特大档就应生效，
+        // 否则 html[data-ef="xlarge"] CSS 全不匹配，导致 PWA 内特大档截断而浏览器正常（复测报告V908发现）
+        // 只在用户从未手动选过档时（elderFontUserSet 未设），standalone 才保守降级为 normal
         try {
             var isStandalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches;
-            if (isStandalone) { mode = 'normal'; }
+            var userSet = localStorage.getItem('elderFontUserSet');
+            if (isStandalone && !userSet) { mode = 'normal'; }
         } catch(e) {}
         if (mode !== 'normal' && mode !== 'xlarge') mode = 'large';
         if (mode === 'normal') return;
@@ -90253,12 +90256,14 @@ async function startVoiceRecognition(scope, _skipIat) {
     recognition.onerror = (event) => {
         const error = event?.error || 'unknown';
         console.error('语音识别错误:', error);
+        var _isPWA = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone;
         if (error === 'not-allowed' || error === 'service-not-allowed') {
-            /* V897: PWA 模式下无地址栏，alert 旧提示不可执行——改为系统设置路径提示 */
-            var _isPWA = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone;
+            /* V897/V909: PWA 被拒——显示系统设置路径，不再调 fallback（否则 toast 被"语音识别暂时不可用"覆盖 + 弹键盘遮住） */
             if (_isPWA) {
                 showVoiceTip('❌ PWA内麦克风被拒：请到 系统设置→应用→家肴记→权限→麦克风 允许');
-                try { showToast('PWA内麦克风被拒：请到 系统设置→应用→家肴记→权限→麦克风 允许', 5000); } catch(e) {}
+                try { showToast('PWA内麦克风被拒：系统设置→应用→家肴记→权限→麦克风 允许', 6000); } catch(e) {}
+                resetVoiceMode(scope);
+                return; /* 关键：不弹键盘、不弹 fallback */
             } else {
                 showVoiceTip('❌ 网站未获麦克风权限：点地址栏左侧 🔒 →「权限」→「麦克风」改为「允许」，再刷新页面');
             }
@@ -90272,7 +90277,7 @@ async function startVoiceRecognition(scope, _skipIat) {
             showVoiceTip(`❌ 语音识别失败：${error}`);
         }
         resetVoiceMode(scope);
-        if (error === 'not-allowed' || error === 'service-not-allowed' || error === 'audio-capture' || error === 'network') {
+        if (error === 'audio-capture' || error === 'network') {
             openVoiceTextFallback(scope, '语音识别暂时不可用');
         }
     };
