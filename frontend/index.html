@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V917-20261228-生食谱按钮只留图标悬停提示'
+        var APP_VER = 'V918-20261228-勾选食材少自动调AI兜底生成'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -33952,13 +33952,67 @@ function generateFridgeMealPlan() {
         var schemes = buildExistingIngredientSchemes(ingNames, servings, meal);
         // 直接渲染到 fridgeResultContent（跳过配置面板时没有 existingSchemesResult）
         var result = document.getElementById('existingSchemesResult') || document.getElementById('fridgeResultContent');
+
+        // V918: 勾选食材<3个且本地库方案不足3个时，自动调AI兜底创造性生成
+        var needAI = (checkedNames.length > 0 && checkedNames.length < 3 && schemes.length < 3);
+
         if (result && schemes && schemes.length > 0) {
             result.innerHTML = '';
             renderExistingSchemesInto(result, schemes, meal);
-        } else if (result) {
+        }
+
+        if (needAI) {
+            // 追加 AI 生成区域
+            if (result) {
+                result.innerHTML += '<div id="fridgeAiFallback" style="text-align:center;color:#9CA3AF;font-size:13px;padding:16px;">🧑‍🍳 正在让AI用「' + checkedNames.join('、') + '」发挥创造力…</div>';
+            }
+            _aiFallbackForFridge(checkedNames, servings, meal, result, schemes);
+        } else if (!needAI && result && (!schemes || schemes.length === 0)) {
             result.innerHTML = '<div style="padding:16px;text-align:center;color:#9CA3AF;font-size:14px;">暂无匹配的推荐方案，试试添加更多食材</div>';
         }
     }, 50);
+}
+
+// V918: 本地菜谱库不足时，调AI创造性生成兜底
+async function _aiFallbackForFridge(checkedNames, servings, meal, result, existingSchemes) {
+    var mealLabel = {breakfast:'早餐',lunch:'午餐',dinner:'晚餐'}[meal] || '晚餐';
+    var sys = '你是家肴记的家庭厨师。用户冰箱里有特定食材，你需要基于这些食材创造性推荐3道家常菜。食材少也能做菜——可以搭配冰箱外常见调料/配料发挥。只返回JSON，无Markdown：{dishes:[{dish:"菜名",reason:"15字内说明怎么用这些食材",need:["需采购的配料"]}]}';
+    var usr = '家中现有勾选食材：' + checkedNames.join('、') + '。家庭' + servings + '人，做' + mealLabel + '。请推荐3道能用这些食材做的家常菜。';
+    try {
+        var res = await callAliyunQwenApi(sys, usr, { mode: 'preference' });
+        var fallbackEl = document.getElementById('fridgeAiFallback');
+        if (fallbackEl) fallbackEl.remove();
+        if (res && res.dishes && Array.isArray(res.dishes) && res.dishes.length > 0) {
+            // 把AI返回的菜构造成scheme格式，追加渲染
+            var aiDishes = res.dishes.slice(0, 3);
+            var scheme = {
+                letter: 'AI',
+                dishes: aiDishes.map(function(d){ return d.dish; }),
+                have: checkedNames,
+                need: _uniqueStrArr(aiDishes.reduce(function(a,d){ return a.concat(d.need||[]); }, [])),
+                priority: [],
+                cookTime: aiDishes.length * 20,
+                condimentIssues: [],
+                aiReasons: aiDishes.map(function(d){ return d.reason; })
+            };
+            // 追加到现有schemes后面
+            var combined = (existingSchemes || []).concat([scheme]);
+            result.innerHTML = '';
+            renderExistingSchemesInto(result, combined, meal);
+            // 标注AI来源
+            var aiNote = document.createElement('div');
+            aiNote.style.cssText = 'padding:8px 12px;font-size:11px;color:#9CA3AF;text-align:center;';
+            aiNote.textContent = '🧑‍🍳 AI创造性推荐：本地菜谱库匹配不足，已自动用AI补全';
+            result.appendChild(aiNote);
+        } else if (fallbackEl) {
+            fallbackEl.innerHTML = '<div style="padding:16px;text-align:center;color:#DC2626;font-size:13px;">AI暂未返回有效结果，请稍后再试或增加勾选食材</div>';
+        }
+    } catch(e) {
+        var fallbackEl2 = document.getElementById('fridgeAiFallback');
+        if (fallbackEl2) {
+            fallbackEl2.innerHTML = '<div style="padding:16px;text-align:center;color:#DC2626;font-size:13px;">AI调用失败：' + (e.message || '网络问题') + '</div>';
+        }
+    }
 }
 
 // 渲染配置面板：食材来源单选 + 手动标签输入 + 用餐人数/餐次 + 生成推荐
