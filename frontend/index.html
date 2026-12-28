@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V913-20261228-食材勾选圆圈缩小28到22px'
+        var APP_VER = 'V914-20261228-食品分类tab直接显示编辑删除按钮'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -30861,13 +30861,15 @@ function renderFridge() {
             grouped[cat].forEach(item => {
                 // V912: 食品分类 tab 精简——去食材emoji、去存储方式、去过期/已存放天数（这些信息在"将过期"和"存储式"tab 已有）
                 // 只保留业务状态标签（已预留/已预扣/已用完/不足）
+                // V914: 食品分类 tab 直接显示 ✏️编辑 + ❌删除（不再用 ⋯ 弹出菜单）；其他 tab 不动
                 html += `<div class="fridge-item">
                     <div class="fridge-item-dot" onclick="event.stopPropagation();toggleFridgeItemCheck(${item.id})" title="勾选/取消">${item._checked ? '✓' : ''}</div>
                     <div class="fridge-item-left" onclick="showFoodDetail(${item.id})">
                         <div class="fridge-item-name">${escapeHtml(item.name)} <span style="font-weight:400; font-size:13px; color:#6B7280;">${escapeHtml(item.quantity)}</span>${item.reserved > 0 ? `<span style="font-size:11px; background:#FFF7ED; color:#9A3412; padding:1px 5px; border-radius:4px; margin-left:4px;">已预留${item.reserved}个</span>` : ''}${item.reservedBy && item.reservedBy.length > 0 ? `<span style="font-size:11px; background:#FEF3C7; color:#92400E; padding:1px 5px; border-radius:4px; margin-left:4px;">📌 已预扣</span>` : ''}${item.status === 'used_up' ? `<span style="font-size:11px; background:#F3F4F6; color:#9CA3AF; padding:1px 5px; border-radius:4px; margin-left:4px;">已用完</span>` : ''}${item.status === 'low' ? `<span style="font-size:11px; background:#FEF2F2; color:#DC2626; padding:1px 5px; border-radius:4px; margin-left:4px;">不足</span>` : ''}</div>
                     </div>
-                    <div style="display:flex; gap:6px; align-items:center;">
-                        <button class="btn-icon" style="width:28px;height:28px;font-size:16px;border:1px solid #e5e7eb;border-radius:8px;color:#6B7280;" onclick="event.stopPropagation();showFridgeItemMoreMenu(${item.id})" title="更多">⋯</button>
+                    <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
+                        <button class="btn-icon" style="width:26px;height:26px;font-size:14px;border:1px solid #e5e7eb;border-radius:6px;color:#6B7280;" onclick="event.stopPropagation();openEditFridgeModal(${item.id})" title="编辑">✏️</button>
+                        <button class="btn-icon" style="width:26px;height:26px;font-size:14px;border:1px solid #e5e7eb;border-radius:6px;color:#DC2626;" onclick="event.stopPropagation();deleteFridgeItem(${item.id})" title="删除">❌</button>
                     </div>
                 </div>`;
             });
