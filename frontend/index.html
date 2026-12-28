@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V918-20261228-勾选食材少自动调AI兜底生成'
+        var APP_VER = 'V919-20261228-勾选食材没被用上也调AI兜底'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -33953,8 +33953,12 @@ function generateFridgeMealPlan() {
         // 直接渲染到 fridgeResultContent（跳过配置面板时没有 existingSchemesResult）
         var result = document.getElementById('existingSchemesResult') || document.getElementById('fridgeResultContent');
 
-        // V918: 勾选食材<3个且本地库方案不足3个时，自动调AI兜底创造性生成
-        var needAI = (checkedNames.length > 0 && checkedNames.length < 3 && schemes.length < 3);
+        // V919: 判断勾选的食材是否都被用上——有勾选食材没在任何方案的have里出现，就说明本地库漏了
+        var usedByLocal = {};
+        (schemes || []).forEach(function(s){ (s.have||[]).forEach(function(n){ usedByLocal[n] = true; }); });
+        var unusedChecked = checkedNames.filter(function(n){ return !usedByLocal[n]; });
+        // V918: 勾选食材<3个时自动调AI兜底；V919: 只要有勾选食材没被用上也调AI（哪怕方案凑够3个）
+        var needAI = (checkedNames.length > 0 && checkedNames.length < 3 && (schemes.length < 3 || unusedChecked.length > 0));
 
         if (result && schemes && schemes.length > 0) {
             result.innerHTML = '';
@@ -33964,7 +33968,10 @@ function generateFridgeMealPlan() {
         if (needAI) {
             // 追加 AI 生成区域
             if (result) {
-                result.innerHTML += '<div id="fridgeAiFallback" style="text-align:center;color:#9CA3AF;font-size:13px;padding:16px;">🧑‍🍳 正在让AI用「' + checkedNames.join('、') + '」发挥创造力…</div>';
+                var aiTip = unusedChecked.length > 0
+                    ? '🧑‍🍳 本地库没用上「' + unusedChecked.join('、') + '」，AI正在创造性搭配…'
+                    : '🧑‍🍳 正在让AI用「' + checkedNames.join('、') + '」发挥创造力…';
+                result.innerHTML += '<div id="fridgeAiFallback" style="text-align:center;color:#9CA3AF;font-size:13px;padding:16px;">' + aiTip + '</div>';
             }
             _aiFallbackForFridge(checkedNames, servings, meal, result, schemes);
         } else if (!needAI && result && (!schemes || schemes.length === 0)) {
