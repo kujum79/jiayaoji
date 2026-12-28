@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V920-20261228-生食谱标题改为勾选食材生食谱'
+        var APP_VER = 'V921-20261228-云端同步三修复'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -15260,6 +15260,29 @@ async function _tryServerBackup(force) {
             } catch(e) { continue; }
         }
         if (Object.keys(data).length === 0) return;
+        // V921: 推送前快速守卫——如果云端 fridgeItems 比本地多，拒绝旧本地覆盖云端铺底
+        try {
+            var localFridgeRaw = data.fridgeItems;
+            var localFridgeCount = 0;
+            if (localFridgeRaw) {
+                var lf = JSON.parse(localFridgeRaw);
+                if (Array.isArray(lf)) localFridgeCount = lf.length;
+            }
+            var peek = await fetch('/api/family-backup/get', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ familyId: code })
+            });
+            if (peek.ok) {
+                var pj = await peek.json();
+                if (pj && pj.ok && pj.data && pj.data.fridgeItems) {
+                    var cf = JSON.parse(pj.data.fridgeItems);
+                    if (Array.isArray(cf) && cf.length > localFridgeCount + 1) {
+                        console.warn('[服务器备份] ⛔ 拒绝推送：云端食材' + cf.length + ' > 本地' + localFridgeCount + '，保护铺底数据');
+                        return;
+                    }
+                }
+            }
+        } catch(e) { /* peek失败不阻塞推送 */ }
         // POST 给后端 save 端点（V698c: force=true 绕过缩水守卫——自动备份是正常存快照，不应被"默认数据覆盖"拦截）
         var resp = await fetch('/api/family-backup', {
             method: 'POST',
@@ -15268,7 +15291,8 @@ async function _tryServerBackup(force) {
         });
         var j = await resp.json();
         if (j && j.ok) {
-            localStorage.setItem('_lastServerBackupAt', String(now));
+            // V921: 统一秒级（原 String(now) 是毫秒，拉取侧当秒用永远走快路径跳过合并）
+            localStorage.setItem('_lastServerBackupAt', String(Math.floor(Date.now() / 1000)));
             console.log('[服务器备份] ✓ ' + code + ' 已保存 ' + Object.keys(data).length + ' 键 ' + bytes + ' 字节');
         } else {
             console.warn('[服务器备份] 后端拒绝：', j && j.error);
@@ -15310,7 +15334,7 @@ async function _tryCloudPullOnStart() {
                 var cloudFridge = j.data.fridgeItems ? JSON.parse(j.data.fridgeItems) : [];
                 var localFridgeRaw = localStorage.getItem(fid + '_fridgeItems');
                 var localFridge = localFridgeRaw ? JSON.parse(localFridgeRaw) : [];
-                if (Array.isArray(cloudFridge) && Array.isArray(localFridge) && cloudFridge.length > localFridge.length + 2) {
+                if (Array.isArray(cloudFridge) && Array.isArray(localFridge) && cloudFridge.length > localFridge.length + 1) {
                     console.log('[云同步] 检测到云端食材多于本地 (' + cloudFridge.length + '>' + localFridge.length + ')，强制合并');
                 } else {
                     console.log('[云同步] 云端与本地同步 ✓');
