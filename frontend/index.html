@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V922-20261228-首页查看全部改全部'
+        var APP_VER = 'V923-20261228-家庭名查重与同名登录选码'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -7703,6 +7703,64 @@ function setFamilyPassword(fid, fname, pwd) {
     });
     _saveFamilyCreds(out);
 }
+
+// V923: 家庭名称查重——注册/创建家庭前调用。
+// 返回 true = 已被占用（调用方应中止），false = 可用，null = 查询失败（不阻塞创建，由后端 RLS/唯一索引兜底）
+async function _checkFamilyNameTaken(name) {
+    if (!sb || !name) return null;
+    try {
+        // 优先走 RPC（与登录路径 get_family_email 一致，绕过 RLS）
+        try {
+            var rpcR = await withTimeout(sb.rpc('get_family_email', { family_name_input: name }), 8000, '家庭名查重');
+            if (!rpcR.error && rpcR.data) {
+                var rows = Array.isArray(rpcR.data) ? rpcR.data : [rpcR.data];
+                return rows.length > 0;
+            }
+        } catch (eRpc) { /* RPC 不可用 → 走 REST */ }
+        var q = await withTimeout(sb.from('families').select('id').eq('family_name', name).limit(5), 8000, '家庭名查重');
+        if (q && q.data) return q.data.length > 0;
+        return null;
+    } catch (e) { return null; }
+}
+
+// V923: 同名家庭选择弹窗——列出所有同名家庭的家庭码，让用户确认要进哪一个。
+// 返回 Promise<fam|null>，用户取消返回 null；调用方拿到 fam 后继续走原有密码登录流程。
+function _pickDuplicateFamily(rows, famName) {
+    return new Promise(function (resolve) {
+        var overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:100099;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;';
+        var box = document.createElement('div');
+        box.style.cssText = 'background:#fff;border-radius:14px;padding:18px;width:100%;max-width:340px;box-shadow:0 8px 30px rgba(0,0,0,0.18);';
+        var title = document.createElement('div');
+        title.style.cssText = 'font-size:15px;font-weight:700;color:#1F2937;margin-bottom:6px;';
+        title.textContent = '「' + famName + '」存在多个家庭';
+        var sub = document.createElement('div');
+        sub.style.cssText = 'font-size:12px;color:#6B7280;margin-bottom:12px;line-height:1.6;';
+        sub.textContent = '请选择要登录的家庭（凭下方家庭码和家庭密码继续）：';
+        box.appendChild(title); box.appendChild(sub);
+        rows.forEach(function (f) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.style.cssText = 'width:100%;padding:12px 14px;margin-bottom:8px;text-align:left;background:#FFFBEB;border:1px solid #FED7AA;border-radius:10px;cursor:pointer;font-size:14px;color:#1F2937;box-sizing:border-box;';
+            var code = String(f.family_code || '（未生成）');
+            var owner = String(f.owner_email || '');
+            btn.innerHTML = '<div style="font-weight:700;color:#EA580C;">家庭码 ' + code + '</div>'
+                + '<div style="font-size:11px;color:#9CA3AF;margin-top:3px;">' + (owner ? '创建者：' + owner : '创建者：—') + '</div>';
+            btn.onclick = function () { cleanup(); resolve(f); };
+            box.appendChild(btn);
+        });
+        var cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.textContent = '取消';
+        cancel.style.cssText = 'width:100%;padding:10px;margin-top:4px;background:#F3F4F6;border:none;border-radius:10px;cursor:pointer;font-size:13px;color:#6B7280;';
+        cancel.onclick = function () { cleanup(); resolve(null); };
+        box.appendChild(cancel);
+        overlay.appendChild(box);
+        function cleanup() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+        document.body.appendChild(overlay);
+    });
+}
+
 function toggleFamilyLoginPanel(show) {
     var p = document.getElementById('loginPanelPhone');
     var f = document.getElementById('loginPanelFamily');
@@ -7880,6 +7938,12 @@ async function submitRegisterFamily() {
     var inp = document.getElementById('regFamilyNameOnly');
     var name = String((inp && inp.value) || '').trim();
     if (!name) { showErr('请输入家庭名称'); return; }
+
+    // V923: 创建前查重——同名已存在直接拦下，不进入后端
+    try {
+        var taken = await _checkFamilyNameTaken(name);
+        if (taken === true) { showErr('家庭名称「' + name + '」已被占用，请换一个（或联系已有家庭的创建者）'); return; }
+    } catch (eTaken) { /* 查询失败不阻塞，交给后端 */ }
 
     // 1) 真实 Supabase Auth（虚拟邮箱），首次自动注册
     var sbUser = null;
@@ -8318,6 +8382,15 @@ async function doCombinedRegister() {
     if (fPass1 !== fPass2) { showErr('两次输入的家庭密码不一致'); return; }
     var btn = document.getElementById('regCombinedBtn');
     if (btn) { btn.disabled = true; btn.textContent = '注册中…'; }
+    // V923: 创建前查重——同名直接拦下，不再静默加 "(2)" 后缀（用户应知情改名）
+    try {
+        var taken = await _checkFamilyNameTaken(fName);
+        if (taken === true) {
+            if (btn) { btn.disabled = false; btn.textContent = '注册并创建家庭'; }
+            showErr('家庭名称「' + fName + '」已被占用，请换一个（或联系已有家庭的创建者）');
+            return;
+        }
+    } catch (eTaken) { /* 查询失败不阻塞 */ }
     try {
         // 1) Supabase Auth signUp
         var res = await sb.auth.signUp({ email: email, password: ePass });
@@ -8347,20 +8420,9 @@ async function doCombinedRegister() {
                 owner_email: email,        // 关键：存 owner 邮箱，供后续家庭名称登录用
                 created_at: new Date().toISOString()
             };
-            // 防重名：同名已存在则加后缀
-            var insertData = { ...famData };
-            r = await sb.from('families').insert(insertData).select().single();
-            if (r && r.error) {
-                // 重名 → 自动加 "(2)" 后缀再试
-                if (r.error.code === '23505' || (r.error.message || '').indexOf('duplicate') > -1) {
-                    insertData.family_name = fName + '(2)';
-                    r = await sb.from('families').insert(insertData).select().single();
-                    if (r && r.error) throw r.error;
-                    fName = insertData.family_name;
-                } else {
-                    throw r.error;
-                }
-            }
+            // V923: 查重已前置，不再静默加 "(2)" 后缀
+            r = await sb.from('families').insert(famData).select().single();
+            if (r && r.error) throw r.error;
         }
         if (r && r.data) {
             // 合并注册即创建家庭者 → 一定是 admin（familySession=true，ownerEmail 就是自己邮箱）
@@ -8691,6 +8753,11 @@ async function doCreateFamily() {
     if (p1 !== p2) { showToast('两次输入的密码不一致'); return; }
     var u = getLoginUser();
     if (!u || !u.id) { showToast('请先注册'); showLoginPage(); return; }
+    // V923: 创建前查重
+    try {
+        var taken = await _checkFamilyNameTaken(name);
+        if (taken === true) { showToast('家庭名称「' + name + '」已被占用，请换一个'); return; }
+    } catch (eTaken) { /* 查询失败不阻塞 */ }
     try {
         var btn = document.getElementById('createFamilyBtn');
         if (btn) { btn.disabled = true; btn.textContent = '创建中…'; }
@@ -9160,8 +9227,14 @@ async function doFamilyLogin(aName, aPass, aQuiet) {
                 queriedVia = 'rpc';
                 var rows = Array.isArray(rpcR.data) ? rpcR.data : [rpcR.data];
                 if (rows.length === 0) { showErr('家庭名称不存在，请检查拼写或先注册'); return; }
-                if (rows.length > 1) { showErr('存在多个同名家庭，请联系创建者确认具体名称'); return; }
-                fam = rows[0];
+                if (rows.length > 1) {
+                    // V923: 同名不直接拒绝，弹窗让用户用家庭码二次确认
+                    var picked = await _pickDuplicateFamily(rows, name);
+                    if (!picked) { if (btn) { btn.disabled = false; btn.textContent = '进入家庭'; } return; }
+                    fam = picked;
+                } else {
+                    fam = rows[0];
+                }
                 // RPC 函数可能只返回部分字段（历史上曾缺 family_name）→ 缺 family_code 时按 id REST 补查
                 if (!fam.family_code && fam.id) {
                     try {
@@ -9180,9 +9253,16 @@ async function doFamilyLogin(aName, aPass, aQuiet) {
             if (q && q.data) {
                 queriedVia = 'rest';
                 if (q.data.length === 0) { showErr('家庭名称不存在，请检查拼写或先注册'); return; }
-                if (q.data.length > 1) { showErr('存在多个同名家庭，请联系创建者确认具体名称'); return; }
+                if (q.data.length > 1) {
+                    // V923: 同名不直接拒绝，弹窗让用户用家庭码二次确认
+                    var picked2 = await _pickDuplicateFamily(q.data, name);
+                    if (!picked2) { if (btn) { btn.disabled = false; btn.textContent = '进入家庭'; } return; }
+                    fam = picked2;
+                } else {
+                    fam = q.data[0];
+                }
             }
-            fam = q && q.data && q.data[0];
+            if (!fam && q && q.data && q.data.length === 1) fam = q.data[0];
         }
         if (!fam) {
             // RPC 和 REST 都没拿到数据 —— 多半是 RLS 拦截或 RPC 未创建且 RLS 不放行
