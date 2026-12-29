@@ -8407,20 +8407,25 @@ class InviteGenerateRequest(BaseModel):
     count: int = Field(default=1, ge=1, le=100)
     source: str = Field(default='', max_length=50)
     note: str = Field(default='', max_length=200)
+    family_name: str = Field(default='', max_length=50)  # V930: 预建家庭名
+    admin_name: str = Field(default='', max_length=50)   # V930: 邀请人姓名
 
 @app.post("/api/admin/invite/generate")
 async def admin_invite_generate(req: InviteGenerateRequest) -> Dict[str, Any]:
-    """批量生成邀请码（超管后台）。"""
+    """批量生成邀请码（超管后台）。预建家庭名+邀请人时直接绑定并标记'已发放'。"""
     conn = _beta_db()
     codes = []
+    now_str = _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S")
+    expire_str = (_dt_cls.now() + _dt_cls.timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
     for _ in range(req.count):
         code = _gen_invite_code()
-        # 防重复
         while conn.execute("SELECT 1 FROM invite_codes WHERE code=?", (code,)).fetchone():
             code = _gen_invite_code()
+        # 有预建家庭名 → 直接绑定，状态"已发放"；否则"未发放"
+        status = '已发放' if req.family_name else '未发放'
         conn.execute(
-            "INSERT INTO invite_codes (code, status, source, note, created_at) VALUES (?, '未发放', ?, ?, ?)",
-            (code, req.source, req.note, _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S"))
+            "INSERT INTO invite_codes (code, status, bound_family, bound_admin, source, note, created_at, issued_at, expire_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (code, status, req.family_name, req.admin_name, req.source, req.note, now_str, now_str if req.family_name else '', expire_str if req.family_name else '')
         )
         codes.append(code)
     conn.commit()
