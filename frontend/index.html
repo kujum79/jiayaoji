@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V938-20261229-话术改手机浏览器打开'
+        var APP_VER = 'V939-20261229-深链接邀请码'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -14295,7 +14295,7 @@ function _loadInviteList() {
                     + '<span style="font-weight:700;color:#7C3AED;font-size:13px;min-width:40px;">' + admin + '</span>'
                     + '<span style="font-weight:700;color:#1F2937;font-size:13px;font-family:monospace;">' + it.code + '</span>'
                     + '<span style="font-size:11px;font-weight:400;color:#9CA3AF;">' + it.status + '</span>'
-                    + '<button onclick="_copyInviteCode(\'' + it.code + '\',\'' + source.replace(/'/g, "\\'") + '\')" style="margin-left:auto;padding:3px 10px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;font-size:11px;color:#1E40AF;cursor:pointer;white-space:nowrap;">复制</button>'
+                    + '<button onclick="_copyInviteCode(\'' + it.code + '\',\'' + source.replace(/'/g, "\\'") + '\',\'' + (it.bound_family || '').replace(/'/g, "\\'") + '\')" style="margin-left:auto;padding:3px 10px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;font-size:11px;color:#1E40AF;cursor:pointer;white-space:nowrap;">复制</button>'
                     + '</div>'
                     + '<div style="color:#9CA3AF;font-size:11px;padding:0 0 6px 46px;">'
                     + (it.bound_family ? '家庭：' + it.bound_family + ' · ' : '')
@@ -14309,21 +14309,23 @@ function _loadInviteList() {
         .catch(function() { var el = document.getElementById('invList'); if (el) el.innerHTML = '<div style="color:#DC2626;">网络错误</div>'; });
 }
 
-function _copyInviteCode(code, source) {
-    // 按来源选话术模板，码自动填入
+function _copyInviteCode(code, source, fam) {
+    // 深链接：亲友点链接就自动打开邀请码页，不用输英文字母
+    var link = 'https://jiayaoji.cn/?invite=' + code + (fam ? '&family=' + encodeURIComponent(fam) : '');
+    // 按来源选话术模板，链接自动填入（亲友直接点链接即可）
     var templates = {
-        '亲戚': '【长辈亲戚】\nXX阿姨/叔叔，我做了个家庭做饭的小工具，记冰箱剩菜、看快过期的菜、今天吃啥都有。您直接用就行，不用注册不用设密码。\n\n你的专属邀请码：' + code + '\n用手机浏览器打开 https://jiayaoji.cn ，点首页紫色按钮「我有邀请码」，输这个码就进了。\n\n不会弄就视频我，我一步步教您。',
-        '亲戚-平辈': '【平辈亲戚】\n哥/姐，我做了个家庭做饭的小工具——记冰箱剩菜、看快过期、今天吃啥都有。给你个码直接进，不用注册。\n\n你的专属邀请码：' + code + '\n用手机浏览器打开 https://jiayaoji.cn ，点紫色按钮「我有邀请码」，输码就进。\n\n用几天有问题直接说。',
-        '同学': '【同龄同学/宝妈】\n姐妹，我做了个家庭做饭的 APP——今天吃啥、冰箱还剩啥、宝宝辅食能吃啥都有。免费内测，第一批找了 10 户。\n\n你的专属邀请码：' + code + '\n用手机浏览器打开 https://jiayaoji.cn ，点紫色按钮「我有邀请码」，输码直接进，自动开通 365 天会员。\n\n用 3 天，有 bug 随时吐槽我 😄',
-        '同事': '【同事】\n在做一个家庭膳食小工具内测，第一批找了 10 户。你的专属码：' + code + '\n\n用手机浏览器打开 https://jiayaoji.cn ，点紫色按钮「我有邀请码」，输码直接进。免费 365 天会员。\n\n用 3 天反馈下卡在哪就行，不收费不公开。',
-        '朋友': '【朋友】\n兄弟，帮我测个东西——家庭做饭小工具。码：' + code + '\n\n用手机浏览器打开 https://jiayaoji.cn ，点紫色按钮「我有邀请码」，输码进。免费、不公开，用几天有问题直接骂我。'
+        '亲戚': '【长辈亲戚】\nXX阿姨/叔叔，我做了个家庭做饭的小工具，记冰箱剩菜、看快过期的菜、今天吃啥都有。您直接点下面这个链接就行，不用注册不用设密码。\n\n👉 点这里直接进：' + link + '\n\n不会弄就视频我，我一步步教您。',
+        '亲戚-平辈': '【平辈亲戚】\n哥/姐，我做了个家庭做饭的小工具——记冰箱剩菜、看快过期、今天吃啥都有。点下面链接直接进，不用注册。\n\n👉 点这里直接进：' + link + '\n\n用几天有问题直接说。',
+        '同学': '【同龄同学/宝妈】\n姐妹，我做了个家庭做饭的 APP——今天吃啥、冰箱还剩啥、宝宝辅食能吃啥都有。免费内测，第一批找了 10 户。\n\n👉 点这个链接直接进：' + link + '\n（自动开通 365 天会员，不用输码）\n\n用 3 天，有 bug 随时吐槽我 😄',
+        '同事': '【同事】\n在做一个家庭膳食小工具内测，第一批找了 10 户。\n\n👉 点这个链接直接进：' + link + '\n免费 365 天会员，不用注册。\n\n用 3 天反馈下卡在哪就行，不收费不公开。',
+        '朋友': '【朋友】\n兄弟，帮我测个东西——家庭做饭小工具。\n\n👉 点这个链接直接进：' + link + '\n免费、不公开，用几天有问题直接骂我。'
     };
     var text = templates[source] || templates['朋友'];  // 默认用朋友模板
     if (navigator.clipboard) {
-        navigator.clipboard.writeText(text).then(function() { showToast('已复制话术+邀请码，直接粘贴微信'); });
+        navigator.clipboard.writeText(text).then(function() { showToast('已复制话术+深链接，直接粘贴微信'); });
     } else {
         var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
-        try { document.execCommand('copy'); showToast('已复制话术+邀请码'); } catch(e) { showToast('复制失败，请长按手动复制'); }
+        try { document.execCommand('copy'); showToast('已复制话术+深链接'); } catch(e) { showToast('复制失败，请长按手动复制'); }
         document.body.removeChild(ta);
     }
 }
@@ -14352,14 +14354,14 @@ function _genInvite() {
 }
 
 // V930: 用户领取邀请码弹窗——输码后自动登录预建家庭
-function _openInviteClaimModal() {
+function _openInviteClaimModal(autoCode, autoFam) {
     var overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:100010;display:flex;align-items:center;justify-content:center;padding:24px;';
     overlay.innerHTML = '<div style="background:#fff;border-radius:20px;padding:24px 20px;width:100%;max-width:340px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,0.2);box-sizing:border-box;">'
         + '<div style="font-size:18px;font-weight:800;color:#7C3AED;margin-bottom:4px;">🎫 公测快速通道</div>'
         + '<div style="font-size:13px;color:#9CA3AF;margin-bottom:16px;">输入您的专属邀请码，直接进入</div>'
-        + '<input id="claimInvCode" type="text" maxlength="20" placeholder="JY-XXXX-YYYY" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:12px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
-        + '<input id="claimFamName" type="text" maxlength="20" placeholder="家庭名称（超管预建）" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:14px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
+        + '<input id="claimInvCode" type="text" maxlength="20" placeholder="JY-XXXX-YYYY" value="' + (autoCode || '') + '" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:12px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
+        + '<input id="claimFamName" type="text" maxlength="20" placeholder="家庭名称（超管预建）" value="' + (autoFam || '') + '" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:14px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
         + '<button onclick="_doClaimInvite()" style="width:100%;padding:14px;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(135deg,#7C3AED,#6D28D9);border:none;border-radius:12px;cursor:pointer;">领取并进入</button>'
         + '<div id="claimErr" style="display:none;margin-top:10px;padding:8px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;font-size:13px;color:#DC2626;text-align:center;"></div>'
         + '<div onclick="this.closest(\'div[style*=fixed]\').remove()" style="font-size:13px;color:#9CA3AF;margin-top:12px;cursor:pointer;text-decoration:underline;">返回</div>'
@@ -14391,7 +14393,34 @@ function _doClaimInvite() {
     .catch(function() { errEl.textContent = '网络错误'; errEl.style.display = 'block'; });
 }
 
-// V932: 用户登录与使用看板——4 Tab
+// V939: 深链接自动识别——URL 带 ?invite=JY-XXXX-YYYY&family=小莉家 时自动弹窗并填好
+(function() {
+    function _checkDeepLink() {
+        try {
+            var params = new URLSearchParams(window.location.search);
+            var invite = params.get('invite');
+            var fam = params.get('family') || '';
+            if (invite) {
+                // 等页面加载完成后弹窗
+                var doOpen = function() {
+                    _openInviteClaimModal(invite.toUpperCase(), fam);
+                    // 清理 URL 参数，避免刷新重复弹窗
+                    history.replaceState({}, '', window.location.pathname);
+                };
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', doOpen, { once: true });
+                } else {
+                    setTimeout(doOpen, 500);  // 延迟 500ms 等主界面渲染
+                }
+            }
+        } catch(e) {}
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', _checkDeepLink, { once: true });
+    } else {
+        _checkDeepLink();
+    }
+})();
 function _openUsageDashboard() {
     var overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
