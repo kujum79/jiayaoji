@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V935-20261229-来源改下拉选择'
+        var APP_VER = 'V936-20261229-复制按钮带话术'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -14289,15 +14289,16 @@ function _loadInviteList() {
             var html = '<div style="margin-bottom:8px;color:#9CA3AF;">共 ' + j.total + ' 个</div>';
             j.items.forEach(function(it) {
                 var admin = it.bound_admin || '—';
+                var source = it.source || '';
                 html += '<div style="padding:8px 0;border-bottom:1px solid #F3F4F6;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
                     + '<span style="font-weight:700;color:#7C3AED;font-size:13px;min-width:40px;">' + admin + '</span>'
                     + '<span style="font-weight:700;color:#1F2937;font-size:13px;font-family:monospace;">' + it.code + '</span>'
                     + '<span style="font-size:11px;font-weight:400;color:#9CA3AF;">' + it.status + '</span>'
-                    + '<button onclick="_copyInviteCode(\'' + it.code + '\')" style="margin-left:auto;padding:3px 10px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;font-size:11px;color:#1E40AF;cursor:pointer;white-space:nowrap;">复制</button>'
+                    + '<button onclick="_copyInviteCode(\'' + it.code + '\',\'' + source.replace(/'/g, "\\'") + '\')" style="margin-left:auto;padding:3px 10px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;font-size:11px;color:#1E40AF;cursor:pointer;white-space:nowrap;">复制</button>'
                     + '</div>'
                     + '<div style="color:#9CA3AF;font-size:11px;padding:0 0 6px 46px;">'
                     + (it.bound_family ? '家庭：' + it.bound_family + ' · ' : '')
-                    + (it.source ? '来源：' + it.source + ' · ' : '')
+                    + (source ? '来源：' + source + ' · ' : '')
                     + (it.claimed_at ? '领取：' + it.claimed_at : '')
                     + (it.vip_expire_at ? 'VIP到期：' + it.vip_expire_at : '')
                     + '</div>';
@@ -14307,12 +14308,20 @@ function _loadInviteList() {
         .catch(function() { var el = document.getElementById('invList'); if (el) el.innerHTML = '<div style="color:#DC2626;">网络错误</div>'; });
 }
 
-function _copyInviteCode(code) {
+function _copyInviteCode(code, source) {
+    // 按来源选话术模板，码自动填入
+    var templates = {
+        '亲戚': '【长辈亲戚】\nXX阿姨/叔叔，我做了个家庭做饭的小工具，记冰箱剩菜、看快过期的菜、今天吃啥都有。您直接用就行，不用注册不用设密码。\n\n你的专属邀请码：' + code + '\n打开 https://jiayaoji.cn ，点首页紫色按钮「我有邀请码」，输这个码就进了。\n\n不会弄就视频我，我一步步教您。',
+        '同学': '【同龄同学/宝妈】\n姐妹，我做了个家庭做饭的 APP——今天吃啥、冰箱还剩啥、宝宝辅食能吃啥都有。免费内测，第一批找了 10 户。\n\n你的专属邀请码：' + code + '\n打开 https://jiayaoji.cn ，点紫色按钮「我有邀请码」，输码直接进，自动开通 365 天会员。\n\n用 3 天，有 bug 随时吐槽我 😄',
+        '同事': '【同事】\n在做一个家庭膳食小工具内测，第一批找了 10 户。你的专属码：' + code + '\n\n打开 https://jiayaoji.cn ，点紫色按钮「我有邀请码」，输码直接进。免费 365 天会员。\n\n用 3 天反馈下卡在哪就行，不收费不公开。',
+        '朋友': '【朋友】\n兄弟，帮我测个东西——家庭做饭小工具。码：' + code + '\n\n打开 https://jiayaoji.cn ，点紫色按钮「我有邀请码」，输码进。免费、不公开，用几天有问题直接骂我。'
+    };
+    var text = templates[source] || templates['朋友'];  // 默认用朋友模板
     if (navigator.clipboard) {
-        navigator.clipboard.writeText(code).then(function() { showToast('已复制：' + code); });
+        navigator.clipboard.writeText(text).then(function() { showToast('已复制话术+邀请码，直接粘贴微信'); });
     } else {
-        var ta = document.createElement('textarea'); ta.value = code; document.body.appendChild(ta); ta.select();
-        try { document.execCommand('copy'); showToast('已复制：' + code); } catch(e) { showToast('复制失败，请手动长按复制'); }
+        var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); showToast('已复制话术+邀请码'); } catch(e) { showToast('复制失败，请长按手动复制'); }
         document.body.removeChild(ta);
     }
 }
