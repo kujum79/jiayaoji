@@ -8416,7 +8416,7 @@ async def admin_invite_generate(req: InviteGenerateRequest) -> Dict[str, Any]:
     conn = _beta_db()
     codes = []
     now_str = _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S")
-    expire_str = (_dt_cls.now() + _dt_cls.timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    expire_str = (_dt_cls.now() + _td_cls(days=7)).strftime("%Y-%m-%d %H:%M:%S")
     for _ in range(req.count):
         code = _gen_invite_code()
         while conn.execute("SELECT 1 FROM invite_codes WHERE code=?", (code,)).fetchone():
@@ -8471,7 +8471,7 @@ async def beta_claim_invite(req: InviteClaimRequest) -> Dict[str, Any]:
         return {"ok": False, "error": "邀请码已过期"}
     # 领取：绑定家庭 + 开通 vip 365 天
     now = _dt_cls.now()
-    vip_expire = now + _dt_cls.timedelta(days=365)
+    vip_expire = now + _td_cls(days=365)
     conn.execute(
         "UPDATE invite_codes SET status='已领取', bound_family=?, bound_admin=?, claimed_at=?, vip_expire_at=? WHERE code=?",
         (req.family_name, req.admin_name, now.strftime("%Y-%m-%d %H:%M:%S"), vip_expire.strftime("%Y-%m-%d %H:%M:%S"), code)
@@ -8519,7 +8519,7 @@ async def usage_overview() -> Dict[str, Any]:
     """今日概览：6 张卡片数据。"""
     conn = _beta_db()
     today = _dt_cls.now().strftime("%Y-%m-%d")
-    week_ago = (_dt_cls.now() - _dt_cls.timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    week_ago = (_dt_cls.now() - _td_cls(days=7)).strftime("%Y-%m-%d %H:%M:%S")
     today_families = conn.execute(
         "SELECT COUNT(DISTINCT family_code) FROM login_events WHERE event='login' AND result='success' AND ts LIKE ?", (today + "%",)
     ).fetchone()[0]
