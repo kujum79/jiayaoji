@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V940-20261229-复制后预览话术'
+        var APP_VER = 'V941-20261229-来源5类+预览醒目'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -14259,13 +14259,13 @@ function _openInviteManager() {
         + '<div style="font-size:18px;font-weight:800;color:#1F2937;margin-bottom:12px;">邀请管理</div>'
         + '<div style="display:flex;gap:8px;margin-bottom:8px;">'
         + '<input id="invAdmin" type="text" placeholder="邀请人姓名（如：小莉）" style="flex:1;padding:8px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;box-sizing:border-box;">'
-        + '<select id="invSource" style="width:90px;padding:8px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;box-sizing:border-box;background:#fff;cursor:pointer;">'
+        + '<select id="invSource" style="width:100px;padding:8px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;box-sizing:border-box;background:#fff;cursor:pointer;">'
         + '<option value="">来源</option>'
-        + '<option value="亲戚">亲戚(长辈)</option>'
-        + '<option value="亲戚-平辈">亲戚(平辈)</option>'
+        + '<option value="亲戚长辈">亲戚长辈</option>'
+        + '<option value="亲戚平辈">亲戚平辈</option>'
+        + '<option value="亲戚小辈">亲戚小辈</option>'
         + '<option value="同学">同学</option>'
-        + '<option value="同事">同事</option>'
-        + '<option value="朋友">朋友</option>'
+        + '<option value="同事朋友">同事朋友</option>'
         + '</select>'
         + '</div>'
         + '<div style="display:flex;gap:8px;margin-bottom:12px;">'
@@ -14273,7 +14273,7 @@ function _openInviteManager() {
         + '<button onclick="_genInvite()" style="width:90px;padding:8px 0;background:#F97316;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;">生成</button>'
         + '</div>'
         + '<div id="invList" style="font-size:12px;color:#4B5563;"></div>'
-        + '<div id="invPreview" style="display:none;margin-top:12px;padding:10px;background:#F9FAFB;border:1px solid #E5E7EB;border-radius:8px;font-size:12px;color:#4B5563;white-space:pre-wrap;word-break:break-all;line-height:1.6;max-height:200px;overflow-y:auto;"></div>'
+        + '<div id="invPreview" style="display:none;margin-top:12px;padding:12px;background:#F5F3FF;border:2px solid #C4B5FD;border-radius:10px;font-size:12px;color:#4B5563;white-space:pre-wrap;word-break:break-all;line-height:1.6;max-height:240px;overflow-y:auto;"></div>'
         + '<button onclick="this.closest(\'div[style*=fixed]\').remove()" style="margin-top:16px;width:100%;padding:10px;background:#F3F4F6;border:none;border-radius:10px;font-size:14px;font-weight:600;color:#4B5563;cursor:pointer;">关闭</button>'
         + '</div>';
     document.body.appendChild(overlay);
@@ -14313,26 +14313,28 @@ function _loadInviteList() {
 function _copyInviteCode(code, source, fam) {
     // 深链接：亲友点链接就自动打开邀请码页，不用输英文字母
     var link = 'https://jiayaoji.cn/?invite=' + code + (fam ? '&family=' + encodeURIComponent(fam) : '');
-    // 按来源选话术模板，链接自动填入（亲友直接点链接即可）
+    // 按来源选话术模板（5 类），链接自动填入
     var templates = {
-        '亲戚': '【长辈亲戚】\nXX阿姨/叔叔，我做了个家庭做饭的小工具，记冰箱剩菜、看快过期的菜、今天吃啥都有。您直接点下面这个链接就行，不用注册不用设密码。\n\n👉 点这里直接进：' + link + '\n\n不会弄就视频我，我一步步教您。',
-        '亲戚-平辈': '【平辈亲戚】\n哥/姐，我做了个家庭做饭的小工具——记冰箱剩菜、看快过期、今天吃啥都有。点下面链接直接进，不用注册。\n\n👉 点这里直接进：' + link + '\n\n用几天有问题直接说。',
-        '同学': '【同龄同学/宝妈】\n姐妹，我做了个家庭做饭的 APP——今天吃啥、冰箱还剩啥、宝宝辅食能吃啥都有。免费内测，第一批找了 10 户。\n\n👉 点这个链接直接进：' + link + '\n（自动开通 365 天会员，不用输码）\n\n用 3 天，有 bug 随时吐槽我 😄',
-        '同事': '【同事】\n在做一个家庭膳食小工具内测，第一批找了 10 户。\n\n👉 点这个链接直接进：' + link + '\n免费 365 天会员，不用注册。\n\n用 3 天反馈下卡在哪就行，不收费不公开。',
-        '朋友': '【朋友】\n兄弟，帮我测个东西——家庭做饭小工具。\n\n👉 点这个链接直接进：' + link + '\n免费、不公开，用几天有问题直接骂我。'
+        '亲戚长辈': '【长辈亲戚】\nXX阿姨/叔叔，我做了个家庭做饭的小工具，记冰箱剩菜、看快过期的菜、今天吃啥都有。您直接点下面这个链接就行，不用注册不用设密码。\n\n👉 点这里直接进：' + link + '\n\n不会弄就视频我，我一步步教您。',
+        '亲戚平辈': '【平辈亲戚】\n哥/姐，我做了个家庭做饭的小工具——记冰箱剩菜、看快过期、今天吃啥都有。点下面链接直接进，不用注册。\n\n👉 点这里直接进：' + link + '\n\n用几天有问题直接说。',
+        '亲戚小辈': '【小辈亲戚】\n哥/姐/老弟，我做了个家庭做饭的小工具——记冰箱剩菜、看快过期、今天吃啥都有。点下面链接直接进，不用注册。\n\n👉 点这里直接进：' + link + '\n\n用几天有问题直接说。',
+        '同学': '【同学/宝妈】\n姐妹，我做了个家庭做饭的 APP——今天吃啥、冰箱还剩啥、宝宝辅食能吃啥都有。免费内测，第一批找了 10 户。\n\n👉 点这个链接直接进：' + link + '\n（自动开通 365 天会员，不用输码）\n\n用 3 天，有 bug 随时吐槽我 😄',
+        '同事朋友': '【同事/朋友】\n兄弟，帮我测个东西——家庭做饭小工具。\n\n👉 点这个链接直接进：' + link + '\n免费、不公开，365 天会员。\n\n用几天有问题直接骂我。'
     };
-    var text = templates[source] || templates['朋友'];  // 默认用朋友模板
-    // 显示预览区（让用户看到复制了什么）
+    var text = templates[source] || templates['同事朋友'];  // 默认用同事朋友模板
+    // 显示预览区（让用户看到复制了什么）——放在弹窗顶部，更醒目
     var previewEl = document.getElementById('invPreview');
     if (previewEl) {
         previewEl.style.display = 'block';
-        previewEl.textContent = text;
+        previewEl.textContent = '📋 即将复制的话术（核对后打开微信粘贴）：\n\n' + text;
+        // 滚动到预览区
+        previewEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     if (navigator.clipboard) {
-        navigator.clipboard.writeText(text).then(function() { showToast('已复制，下方预览可核对'); });
+        navigator.clipboard.writeText(text).then(function() { showToast('已复制！下方预览可核对'); });
     } else {
         var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
-        try { document.execCommand('copy'); showToast('已复制，下方预览可核对'); } catch(e) { showToast('复制失败，请长按预览区手动复制'); }
+        try { document.execCommand('copy'); showToast('已复制！下方预览可核对'); } catch(e) { showToast('复制失败，请长按预览区手动复制'); }
         document.body.removeChild(ta);
     }
 }
