@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V929-20261229-所有页脚统一加版本号'
+        var APP_VER = 'V930-20261229-邀请码体系+登录事件采集+备份限流'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -4817,7 +4817,8 @@ body.demo-mode .phone-frame { height: 100%; }
             <div id="loginFamErr" style="display:none;margin-top:10px;padding:8px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;font-size:13px;color:#DC2626;text-align:center;line-height:1.6;"></div>
             <div onclick="openForgotPasswordFromLogin()" style="font-size:12px;color:#EA580C;margin-top:10px;text-align:center;cursor:pointer;text-decoration:underline;">忘记家庭密码？点此用家庭码重置</div>
             <div style="margin-top:14px;padding-top:12px;border-top:1px solid #F3F4F6;">
-                <button type="button" onclick="startCreateFamilyFlow()" style="width:100%;padding:11px;font-size:14px;font-weight:700;color:#fff;background:linear-gradient(135deg,#F97316,#EA580C);border:none;border-radius:10px;cursor:pointer;">➕ 新用户：创建家庭（邮箱注册）</button>
+                <button type="button" onclick="_openInviteClaimModal()" style="width:100%;padding:11px;font-size:14px;font-weight:700;color:#fff;background:linear-gradient(135deg,#7C3AED,#6D28D9);border:none;border-radius:10px;cursor:pointer;">🎫 我有邀请码（公测快速通道）</button>
+                <button type="button" onclick="startCreateFamilyFlow()" style="width:100%;margin-top:8px;padding:11px;font-size:14px;font-weight:700;color:#fff;background:linear-gradient(135deg,#F97316,#EA580C);border:none;border-radius:10px;cursor:pointer;">➕ 新用户：创建家庭（邮箱注册）</button>
                 <button type="button" onclick="openEmailAccountModal()" style="width:100%;margin-top:8px;padding:10px;font-size:13px;font-weight:600;color:#C2410C;background:#fff;border:1px solid #FED7AA;border-radius:10px;cursor:pointer;">📧 邮箱 + 密码登录</button>
                 <button type="button" onclick="toggleFamilyLoginPanel(0)" style="width:100%;margin-top:8px;padding:8px;font-size:12px;color:#9CA3AF;background:#fff;border:1px solid #E5E7EB;border-radius:10px;cursor:pointer;">📱 手机号登录（短信开通中，暂不推荐）</button>
             </div>
@@ -9213,6 +9214,13 @@ async function doFamilyLogin(aName, aPass, aQuiet) {
             showToast('⚠️ 该家庭尚未生成家庭码，请联系家庭创建者');
         }
         showToast('登录成功');
+        // V930: 上报登录事件（成功）
+        try {
+            fetch('/api/login-event', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ family_code: code || '', event: 'login', method: '家庭名密码', result: 'success', app_version: (typeof APP_VER !== 'undefined' ? APP_VER : '') })
+            }).catch(function(){});
+        } catch(e) {}
         // 与登录前家庭不同（含游客/退出后/换号）→ 整页重载，杜绝上一家庭内存残留
         if (code && _prevCode !== code) { setTimeout(function () { location.reload(); }, 350); return; }
         showAppRoot();
@@ -14240,6 +14248,105 @@ function _closeSystemMonitor() {
     var ov = document.getElementById('systemMonitorOverlay');
     if (ov) ov.remove();
     document.body.style.overflow = '';
+}
+
+// V930: 邀请管理面板——批量生成/列表/作废邀请码
+function _openInviteManager() {
+    var overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    overlay.innerHTML = '<div style="background:#fff;border-radius:16px;width:100%;max-width:420px;max-height:80vh;overflow-y:auto;padding:20px;">'
+        + '<div style="font-size:18px;font-weight:800;color:#1F2937;margin-bottom:12px;">邀请管理</div>'
+        + '<div style="display:flex;gap:8px;margin-bottom:12px;">'
+        + '<input id="invCount" type="number" value="10" min="1" max="100" style="width:60px;padding:8px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;">'
+        + '<input id="invSource" type="text" placeholder="来源（亲友/邻居/小红书）" style="flex:1;padding:8px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;">'
+        + '<button onclick="_genInvite()" style="padding:8px 16px;background:#F97316;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;">生成</button>'
+        + '</div>'
+        + '<div id="invList" style="font-size:12px;color:#4B5563;"></div>'
+        + '<button onclick="this.closest(\'div[style*=fixed]\').remove()" style="margin-top:16px;width:100%;padding:10px;background:#F3F4F6;border:none;border-radius:10px;font-size:14px;font-weight:600;color:#4B5563;cursor:pointer;">关闭</button>'
+        + '</div>';
+    document.body.appendChild(overlay);
+    _loadInviteList();
+}
+
+function _loadInviteList() {
+    fetch('/api/admin/invite/list?page=1&page_size=50')
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+            var el = document.getElementById('invList');
+            if (!el) return;
+            if (!j.ok) { el.innerHTML = '<div style="color:#DC2626;">加载失败</div>'; return; }
+            if (!j.items || j.items.length === 0) { el.innerHTML = '<div style="color:#9CA3AF;">暂无邀请码</div>'; return; }
+            var html = '<div style="margin-bottom:8px;color:#9CA3AF;">共 ' + j.total + ' 个</div>';
+            j.items.forEach(function(it) {
+                html += '<div style="padding:8px;border-bottom:1px solid #F3F4F6;">'
+                    + '<div style="font-weight:700;color:#1F2937;">' + it.code + '</div>'
+                    + '<div style="color:#9CA3AF;font-size:11px;">状态：' + it.status + (it.bound_family ? '｜绑定：' + it.bound_family : '') + '</div>'
+                    + (it.claimed_at ? '<div style="color:#9CA3AF;font-size:11px;">领取：' + it.claimed_at + '</div>' : '')
+                    + (it.vip_expire_at ? '<div style="color:#C2410C;font-size:11px;">VIP到期：' + it.vip_expire_at + '</div>' : '')
+                    + '</div>';
+            });
+            el.innerHTML = html;
+        })
+        .catch(function() { var el = document.getElementById('invList'); if (el) el.innerHTML = '<div style="color:#DC2626;">网络错误</div>'; });
+}
+
+function _genInvite() {
+    var count = parseInt(document.getElementById('invCount').value || '10', 10);
+    var source = document.getElementById('invSource').value || '';
+    fetch('/api/admin/invite/generate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ count: count, source: source, note: '' })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(j) {
+        if (j.ok) {
+            showToast('已生成 ' + j.count + ' 个邀请码');
+            _loadInviteList();
+        } else {
+            showToast(j.error || '生成失败');
+        }
+    })
+    .catch(function() { showToast('网络错误'); });
+}
+
+// V930: 用户领取邀请码弹窗——输码后自动登录预建家庭
+function _openInviteClaimModal() {
+    var overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:100010;display:flex;align-items:center;justify-content:center;padding:24px;';
+    overlay.innerHTML = '<div style="background:#fff;border-radius:20px;padding:24px 20px;width:100%;max-width:340px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,0.2);box-sizing:border-box;">'
+        + '<div style="font-size:18px;font-weight:800;color:#7C3AED;margin-bottom:4px;">🎫 公测快速通道</div>'
+        + '<div style="font-size:13px;color:#9CA3AF;margin-bottom:16px;">输入您的专属邀请码，直接进入</div>'
+        + '<input id="claimInvCode" type="text" maxlength="20" placeholder="JY-XXXX-YYYY" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:12px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
+        + '<input id="claimFamName" type="text" maxlength="20" placeholder="家庭名称（超管预建）" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:14px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
+        + '<button onclick="_doClaimInvite()" style="width:100%;padding:14px;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(135deg,#7C3AED,#6D28D9);border:none;border-radius:12px;cursor:pointer;">领取并进入</button>'
+        + '<div id="claimErr" style="display:none;margin-top:10px;padding:8px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;font-size:13px;color:#DC2626;text-align:center;"></div>'
+        + '<div onclick="this.closest(\'div[style*=fixed]\').remove()" style="font-size:13px;color:#9CA3AF;margin-top:12px;cursor:pointer;text-decoration:underline;">返回</div>'
+        + '</div>';
+    document.body.appendChild(overlay);
+}
+
+function _doClaimInvite() {
+    var code = (document.getElementById('claimInvCode').value || '').trim().toUpperCase();
+    var famName = (document.getElementById('claimFamName').value || '').trim();
+    var errEl = document.getElementById('claimErr');
+    if (!code || !famName) { errEl.textContent = '请输入邀请码和家庭名称'; errEl.style.display = 'block'; return; }
+    fetch('/api/beta/claim-invite', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: code, family_name: famName, admin_name: '' })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(j) {
+        if (j.ok) {
+            showToast('✅ 已开通 365 天会员，到期 ' + j.vip_expire_at);
+            // 关闭弹窗，走正常登录流程
+            var ov = document.querySelector('div[style*="z-index: 100010"]');
+            if (ov) ov.remove();
+        } else {
+            errEl.textContent = j.error || '领取失败';
+            errEl.style.display = 'block';
+        }
+    })
+    .catch(function() { errEl.textContent = '网络错误'; errEl.style.display = 'block'; });
 }
 
 // V709j8: 超管扫码面板——把首页 URL 生成二维码，手机微信扫即开
@@ -48826,6 +48933,9 @@ function renderFamily() {
                     </button>
                 </div>
                 <div style="display:flex;gap:8px;margin-bottom:12px;">
+                    <button type="button" onclick="_openInviteManager()" style="flex:1;box-sizing:border-box;padding:9px 6px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;font-size:12px;font-weight:600;color:#9A3412;cursor:pointer;">
+                        邀请管理
+                    </button>
                     <button type="button" onclick="_openCommunityAuditConsole()" style="flex:1;box-sizing:border-box;padding:9px 6px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;font-size:12px;font-weight:600;color:#9A3412;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;">
                         社区服务审核<span id="communityAuditBadge" style="display:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;background:#DC2626;color:#fff;border-radius:9px;font-size:11px;font-weight:700;line-height:18px;text-align:center;">0</span>
                     </button>

@@ -8280,6 +8280,12 @@ async def save_family_backup(req: FamilyBackupRequest) -> Dict[str, Any]:
     fid = (req.familyId or "").strip().upper()
     if not _FAMILY_BACKUP_ID_SAFE_RE.match(fid):
         return {"ok": False, "error": "家庭码格式不正确"}
+    # V930: 频率限制——同家庭码 60 秒内只允许 1 次写
+    now_ts = time.time()
+    last_ts = _backup_last_write.get(fid, 0)
+    if now_ts - last_ts < 60:
+        return {"ok": False, "code": "RATE_LIMITED", "error": f"操作太频繁，请 {int(60 - (now_ts - last_ts))} 秒后再试"}
+    _backup_last_write[fid] = now_ts
     clean: Dict[str, str] = {}
     total = 0
     for k, v in (req.data or {}).items():
@@ -8333,6 +8339,172 @@ async def get_family_backup(req: FamilyBackupGetRequest) -> Dict[str, Any]:
     except (OSError, json.JSONDecodeError):
         return {"ok": False, "error": "备份文件损坏"}
     return {"ok": True, "updatedAt": payload.get("updatedAt", 0), "data": payload.get("data", {})}
+
+
+# ========== V930: 邀请码体系 + 登录事件采集 + 备份频率限制 ==========
+import secrets as _secrets
+import string as _string
+
+def _beta_db():
+    """公测期 SQLite 连接（邀请码 + 登录事件）。"""
+    _FH_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = _sqlite3.connect(str(_FH_DB_PATH), timeout=10)
+    conn.row_factory = _sqlite3.Row
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS invite_codes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT UNIQUE NOT NULL,
+            status TEXT NOT NULL DEFAULT '未发放',
+            bound_family TEXT DEFAULT '',
+            bound_admin TEXT DEFAULT '',
+            source TEXT DEFAULT '',
+            note TEXT DEFAULT '',
+            created_at TEXT DEFAULT '',
+            issued_at TEXT DEFAULT '',
+            claimed_at TEXT DEFAULT '',
+            expire_at TEXT DEFAULT '',
+            vip_expire_at TEXT DEFAULT ''
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS login_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT DEFAULT '',
+            family_code TEXT DEFAULT '',
+            user_mask TEXT DEFAULT '',
+            event TEXT NOT NULL,
+            method TEXT DEFAULT '',
+            result TEXT NOT NULL,
+            reason TEXT DEFAULT '',
+            ip_city TEXT DEFAULT '',
+            device_type TEXT DEFAULT '',
+            browser TEXT DEFAULT '',
+            app_version TEXT DEFAULT '',
+            invite_code_mask TEXT DEFAULT ''
+        )
+    """)
+    conn.commit()
+    return conn
+
+def _gen_invite_code():
+    """生成 JY-XXXX-YYYY 随机 8 位邀请码。"""
+    alphabet = _string.ascii_uppercase + _string.digits
+    return 'JY-' + ''.join(_secrets.choice(alphabet) for _ in range(4)) + '-' + ''.join(_secrets.choice(alphabet) for _ in range(4))
+
+def _mask_family(fid):
+    """家庭码脱敏：BHDV****WN36"""
+    if len(fid) <= 8: return fid[:2] + '****' + fid[-2:] if len(fid) > 4 else '****'
+    return fid[:4] + '****' + fid[-4:]
+
+def _mask_user(name):
+    """用户名脱敏：张**"""
+    if not name: return ''
+    if len(name) <= 1: return name + '**'
+    return name[0] + '**'
+
+
+class InviteGenerateRequest(BaseModel):
+    count: int = Field(default=1, ge=1, le=100)
+    source: str = Field(default='', max_length=50)
+    note: str = Field(default='', max_length=200)
+
+@app.post("/api/admin/invite/generate")
+async def admin_invite_generate(req: InviteGenerateRequest) -> Dict[str, Any]:
+    """批量生成邀请码（超管后台）。"""
+    conn = _beta_db()
+    codes = []
+    for _ in range(req.count):
+        code = _gen_invite_code()
+        # 防重复
+        while conn.execute("SELECT 1 FROM invite_codes WHERE code=?", (code,)).fetchone():
+            code = _gen_invite_code()
+        conn.execute(
+            "INSERT INTO invite_codes (code, status, source, note, created_at) VALUES (?, '未发放', ?, ?, ?)",
+            (code, req.source, req.note, _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S"))
+        )
+        codes.append(code)
+    conn.commit()
+    conn.close()
+    return {"ok": True, "codes": codes, "count": len(codes)}
+
+@app.get("/api/admin/invite/list")
+async def admin_invite_list(status: str = "", page: int = 1, page_size: int = 50) -> Dict[str, Any]:
+    """邀请码列表（超管后台）。"""
+    conn = _beta_db()
+    where = "WHERE status LIKE ?" if status else ""
+    params = [f"%{status}%"] if status else []
+    total = conn.execute(f"SELECT COUNT(*) FROM invite_codes {where}", params).fetchone()[0]
+    rows = conn.execute(
+        f"SELECT * FROM invite_codes {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+        params + [page_size, (page-1)*page_size]
+    ).fetchall()
+    conn.close()
+    return {"ok": True, "total": total, "page": page, "page_size": page_size, "items": [dict(r) for r in rows]}
+
+class InviteClaimRequest(BaseModel):
+    code: str = Field(..., min_length=8, max_length=20)
+    family_name: str = Field(..., min_length=1, max_length=50)
+    admin_name: str = Field(default="", max_length=50)
+
+@app.post("/api/beta/claim-invite")
+async def beta_claim_invite(req: InviteClaimRequest) -> Dict[str, Any]:
+    """用户领取邀请码——自动开通 beta_vip 365 天。"""
+    code = req.code.strip().upper()
+    conn = _beta_db()
+    row = conn.execute("SELECT * FROM invite_codes WHERE code=?", (code,)).fetchone()
+    if not row:
+        conn.close()
+        return {"ok": False, "error": "邀请码不存在"}
+    if row["status"] == "已作废":
+        conn.close()
+        return {"ok": False, "error": "邀请码已作废"}
+    if row["status"] == "已领取":
+        conn.close()
+        return {"ok": False, "error": "邀请码已被领取", "vip_expire_at": row["vip_expire_at"]}
+    if row["status"] == "已过期":
+        conn.close()
+        return {"ok": False, "error": "邀请码已过期"}
+    # 领取：绑定家庭 + 开通 vip 365 天
+    now = _dt_cls.now()
+    vip_expire = now + _dt_cls.timedelta(days=365)
+    conn.execute(
+        "UPDATE invite_codes SET status='已领取', bound_family=?, bound_admin=?, claimed_at=?, vip_expire_at=? WHERE code=?",
+        (req.family_name, req.admin_name, now.strftime("%Y-%m-%d %H:%M:%S"), vip_expire.strftime("%Y-%m-%d %H:%M:%S"), code)
+    )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "vip_expire_at": vip_expire.strftime("%Y-%m-%d %H:%M:%S")}
+
+
+class LoginEventRequest(BaseModel):
+    family_code: str = Field(default="", max_length=32)
+    event: str = Field(..., max_length=20)  # login/logout/fail/lock
+    method: str = Field(default="", max_length=20)
+    result: str = Field(..., max_length=20)  # success/fail
+    reason: str = Field(default="", max_length=50)
+    app_version: str = Field(default="", max_length=40)
+    invite_code_mask: str = Field(default="", max_length=20)
+
+@app.post("/api/login-event")
+async def login_event(req: LoginEventRequest) -> Dict[str, Any]:
+    """前端上报登录事件（成功/失败/锁定）。"""
+    conn = _beta_db()
+    # IP 城市解析（一期简化：不解析，留空；二期接 IP2Region）
+    ip_city = ""
+    conn.execute(
+        "INSERT INTO login_events (ts, family_code, user_mask, event, method, result, reason, ip_city, device_type, browser, app_version, invite_code_mask) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (_dt_cls.now().strftime("%Y-%m-%d %H:%M:%S"),
+         _mask_family(req.family_code), _mask_user(req.admin_name if hasattr(req, 'admin_name') else ''),
+         req.event, req.method, req.result, req.reason,
+         ip_city, "mobile", "PWA", req.app_version, req.invite_code_mask)
+    )
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+# 备份频率限制：同家庭码 60 秒内只允许 1 次写（在 save_family_backup 内使用）
+_backup_last_write = {}  # fid -> timestamp
 
 
 # ========== V188: 意见反馈收集（测试期轻量方案，追加写 jsonl） ==========
