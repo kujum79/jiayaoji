@@ -8383,6 +8383,16 @@ def _beta_db():
             invite_code_mask TEXT DEFAULT ''
         )
     """)
+    # V932: 导出日志表——每次导出 CSV 写一行，审计用
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS export_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT DEFAULT '',
+            export_type TEXT DEFAULT '',
+            rows_count INTEGER DEFAULT 0,
+            note TEXT DEFAULT ''
+        )
+    """)
     conn.commit()
     return conn
 
@@ -8585,12 +8595,18 @@ async def usage_export() -> Dict[str, Any]:
     import csv as _csv, io as _io
     conn = _beta_db()
     rows = conn.execute("SELECT * FROM login_events ORDER BY id DESC LIMIT 500").fetchall()
-    conn.close()
     buf = _io.StringIO()
     w = _csv.writer(buf)
     w.writerow(["时间","家庭(脱敏)","事件","方式","结果","原因","城市","版本","水印"])
     for r in rows:
         w.writerow([r["ts"],r["family_code"],r["event"],r["method"],r["result"],r["reason"],r["ip_city"],r["app_version"],"#内部使用"])
+    # V932: 写导出日志（审计用）
+    conn.execute(
+        "INSERT INTO export_logs (ts, export_type, rows_count, note) VALUES (?, ?, ?, ?)",
+        (_dt_cls.now().strftime("%Y-%m-%d %H:%M:%S"), "login_events_csv", len(rows), "#内部使用")
+    )
+    conn.commit()
+    conn.close()
     return {"ok": True, "csv": buf.getvalue()}
 
 
