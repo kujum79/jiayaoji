@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V931-20261229-邀请码绑定预建家庭与邀请人'
+        var APP_VER = 'V932-20261229-二期用户登录与使用看板'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -14356,6 +14356,111 @@ function _doClaimInvite() {
         }
     })
     .catch(function() { errEl.textContent = '网络错误'; errEl.style.display = 'block'; });
+}
+
+// V932: 用户登录与使用看板——4 Tab
+function _openUsageDashboard() {
+    var overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    overlay.innerHTML = '<div style="background:#fff;border-radius:16px;width:100%;max-width:480px;max-height:85vh;overflow-y:auto;padding:20px;">'
+        + '<div style="font-size:18px;font-weight:800;color:#1F2937;margin-bottom:12px;">用户登录与使用</div>'
+        + '<div style="display:flex;gap:4px;margin-bottom:16px;border-bottom:2px solid #E5E7EB;">'
+        + '<button onclick="_usageTab(\'overview\',this)" style="flex:1;padding:8px 4px;border:none;background:none;font-size:13px;font-weight:600;color:#1E40AF;border-bottom:2px solid #1E40AF;cursor:pointer;">今日概览</button>'
+        + '<button onclick="_usageTab(\'regions\',this)" style="flex:1;padding:8px 4px;border:none;background:none;font-size:13px;font-weight:600;color:#9CA3AF;border-bottom:2px solid transparent;cursor:pointer;">地区分布</button>'
+        + '<button onclick="_usageTab(\'logins\',this)" style="flex:1;padding:8px 4px;border:none;background:none;font-size:13px;font-weight:600;color:#9CA3AF;border-bottom:2px solid transparent;cursor:pointer;">登录明细</button>'
+        + '<button onclick="_usageTab(\'security\',this)" style="flex:1;padding:8px 4px;border:none;background:none;font-size:13px;font-weight:600;color:#9CA3AF;border-bottom:2px solid transparent;cursor:pointer;">异常安全</button>'
+        + '</div>'
+        + '<div id="usageBody" style="font-size:12px;color:#4B5563;">加载中...</div>'
+        + '<button onclick="this.closest(\'div[style*=fixed]\').remove()" style="margin-top:16px;width:100%;padding:10px;background:#F3F4F6;border:none;border-radius:10px;font-size:14px;font-weight:600;color:#4B5563;cursor:pointer;">关闭</button>'
+        + '</div>';
+    document.body.appendChild(overlay);
+    _usageTab('overview', overlay.querySelector('button'));
+}
+
+function _usageTab(tab, btn) {
+    // tab 下划线高亮
+    var btns = btn.parentElement.querySelectorAll('button');
+    btns.forEach(function(b) { b.style.color = '#9CA3AF'; b.style.borderBottom = '2px solid transparent'; });
+    btn.style.color = '#1E40AF'; btn.style.borderBottom = '2px solid #1E40AF';
+    var body = document.getElementById('usageBody');
+    if (tab === 'overview') {
+        body.innerHTML = '<div style="color:#9CA3AF;">加载中...</div>';
+        fetch('/api/admin/usage/overview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(function(r){return r.json();}).then(function(j) {
+            if (!j.ok) { body.innerHTML = '<div style="color:#DC2626;">加载失败</div>'; return; }
+            var html = ''
+                + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px;">'
+                + '<div style="background:#F0FDF4;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:24px;font-weight:800;color:#16A34A;">'+j.today_families+'</div><div style="font-size:10px;color:#9CA3AF;">今日登录家庭</div></div>'
+                + '<div style="background:#EFF6FF;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:24px;font-weight:800;color:#2563EB;">'+j.today_logins+'</div><div style="font-size:10px;color:#9CA3AF;">今日登录次数</div></div>'
+                + '<div style="background:#FFF7ED;padding:10px;border-radius:8px;text-align:center;"><div style="font-size:24px;font-weight:800;color:#EA580C;">'+j.today_new+'</div><div style="font-size:10px;color:#9CA3AF;">今日新增家庭</div></div>'
+                + '</div>'
+                + '<div style="background:#FEF2F2;padding:10px;border-radius:8px;margin-bottom:12px;text-align:center;"><div style="font-size:24px;font-weight:800;color:#DC2626;">'+j.success_rate+'%</div><div style="font-size:10px;color:#9CA3AF;">今日登录成功率</div></div>'
+                + '<div style="font-weight:700;margin-bottom:4px;">近7日活跃家庭趋势</div>';
+            if (j.trend.length === 0) { html += '<div style="color:#9CA3AF;font-size:11px;">暂无数据（登录事件采集需V930+）</div>'; }
+            else { j.trend.forEach(function(t) { html += '<div style="padding:4px 0;border-bottom:1px solid #F3F4F6;"><span style="color:#9CA3AF;">'+t.day+'</span>：'+t.fams+' 家庭</div>'; }); }
+            html += '<div style="font-weight:700;margin:8px 0 4px;">Top5 城市</div>';
+            if (j.top_cities.length === 0) { html += '<div style="color:#9CA3AF;font-size:11px;">暂无数据（IP解析二期接入）</div>'; }
+            else { j.top_cities.forEach(function(c) { html += '<div style="padding:4px 0;border-bottom:1px solid #F3F4F6;">'+c.city+'：'+c.fams+' 家庭</div>'; }); }
+            body.innerHTML = html;
+        }).catch(function(){ body.innerHTML = '<div style="color:#DC2626;">网络错误</div>'; });
+    }
+    else if (tab === 'regions') {
+        body.innerHTML = '<div style="color:#9CA3AF;">加载中...</div>';
+        fetch('/api/admin/usage/regions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(function(r){return r.json();}).then(function(j) {
+            if (!j.ok || !j.items || j.items.length === 0) { body.innerHTML = '<div style="color:#9CA3AF;">暂无数据（IP2Region 二期接入）</div>'; return; }
+            var html = '';
+            j.items.forEach(function(it) { html += '<div style="padding:6px 0;border-bottom:1px solid #F3F4F6;"><b>'+it.city+'</b>：'+it.fams+' 家庭 / '+it.logins+' 次登录</div>'; });
+            body.innerHTML = html;
+        }).catch(function(){ body.innerHTML = '<div style="color:#DC2626;">网络错误</div>'; });
+    }
+    else if (tab === 'logins') {
+        body.innerHTML = '<div style="color:#9CA3AF;">加载中...</div>';
+        fetch('/api/admin/usage/logins', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({result:'',page:1,page_size:20}) })
+        .then(function(r){return r.json();}).then(function(j) {
+            if (!j.ok || !j.items || j.items.length === 0) { body.innerHTML = '<div style="color:#9CA3AF;">暂无登录事件（V930+开始采集）</div>'; return; }
+            var html = '<div style="color:#9CA3AF;margin-bottom:8px;">共 '+j.total+' 条</div>';
+            j.items.forEach(function(it) {
+                var color = it.result === 'success' ? '#16A34A' : '#DC2626';
+                html += '<div style="padding:6px 0;border-bottom:1px solid #F3F4F6;">'
+                    + '<div style="font-size:11px;color:#9CA3AF;">'+it.ts+'</div>'
+                    + '<div><span style="color:'+color+';font-weight:700;">'+it.result+'</span> '+(it.family_code||'未知')+' '+(it.event||'')+' '+(it.method||'')+'</div>'
+                    + (it.reason ? '<div style="color:#DC2626;font-size:11px;">原因：'+it.reason+'</div>' : '')
+                    + '<div style="color:#9CA3AF;font-size:10px;">'+(it.app_version||'')+' '+(it.ip_city||'')+'</div>'
+                    + '</div>';
+            });
+            body.innerHTML = html;
+        }).catch(function(){ body.innerHTML = '<div style="color:#DC2626;">网络错误</div>'; });
+    }
+    else if (tab === 'security') {
+        body.innerHTML = '<div style="color:#9CA3AF;">加载中...</div>';
+        fetch('/api/admin/usage/security', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(function(r){return r.json();}).then(function(j) {
+            var html = '';
+            html += '<div style="font-weight:700;margin-bottom:4px;">今日锁定事件</div>';
+            if (!j.locks || j.locks.length === 0) { html += '<div style="color:#9CA3AF;font-size:11px;">无锁定 ✅</div>'; }
+            else { j.locks.forEach(function(l) { html += '<div style="padding:4px 0;color:#DC2626;">'+l.ts+' '+l.family_code+'</div>'; }); }
+            html += '<div style="font-weight:700;margin:8px 0 4px;">今日重复失败（>3次）</div>';
+            if (!j.repeated_fails || j.repeated_fails.length === 0) { html += '<div style="color:#9CA3AF;font-size:11px;">无异常 ✅</div>'; }
+            else { j.repeated_fails.forEach(function(r) { html += '<div style="padding:4px 0;color:#DC2626;">'+r.family+'：'+r.fails+' 次失败</div>'; }); }
+            html += '<button onclick="_exportCsv()" style="margin-top:12px;padding:8px 16px;background:#1E40AF;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">导出 CSV（带水印）</button>';
+            body.innerHTML = html;
+        }).catch(function(){ body.innerHTML = '<div style="color:#DC2626;">网络错误</div>'; });
+    }
+}
+
+function _exportCsv() {
+    if (!confirm('确定导出登录明细 CSV？文件带 #内部使用 水印。')) return;
+    fetch('/api/admin/usage/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .then(function(r){return r.json();}).then(function(j) {
+        if (!j.ok) { showToast('导出失败'); return; }
+        var blob = new Blob(['﻿'+j.csv], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'login_events_' + new Date().toISOString().slice(0,10) + '.csv';
+        a.click();
+        showToast('已导出');
+    });
 }
 
 // V709j8: 超管扫码面板——把首页 URL 生成二维码，手机微信扫即开
@@ -48941,9 +49046,12 @@ function renderFamily() {
                         系统监控<span id="monitorBadge" style="display:none;position:absolute;top:-6px;right:-4px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;background:#DC2626;color:#fff;border-radius:9px;font-size:11px;font-weight:700;line-height:18px;text-align:center;">0</span>
                     </button>
                 </div>
-                <div style="display:flex;gap:8px;margin-bottom:12px;">
+                <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
                     <button type="button" onclick="_openInviteManager()" style="flex:1;box-sizing:border-box;padding:9px 6px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;font-size:12px;font-weight:600;color:#9A3412;cursor:pointer;">
                         邀请管理
+                    </button>
+                    <button type="button" onclick="_openUsageDashboard()" style="flex:1;box-sizing:border-box;padding:9px 6px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;font-size:12px;font-weight:600;color:#1E40AF;cursor:pointer;">
+                        用户登录与使用
                     </button>
                     <button type="button" onclick="_openCommunityAuditConsole()" style="flex:1;box-sizing:border-box;padding:9px 6px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;font-size:12px;font-weight:600;color:#9A3412;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;">
                         社区服务审核<span id="communityAuditBadge" style="display:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;background:#DC2626;color:#fff;border-radius:9px;font-size:11px;font-weight:700;line-height:18px;text-align:center;">0</span>

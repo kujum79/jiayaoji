@@ -8512,6 +8512,88 @@ async def login_event(req: LoginEventRequest) -> Dict[str, Any]:
 _backup_last_write = {}  # fid -> timestamp
 
 
+# ========== V932: 二期——用户登录与使用看板 ==========
+
+@app.post("/api/admin/usage/overview")
+async def usage_overview() -> Dict[str, Any]:
+    """今日概览：6 张卡片数据。"""
+    conn = _beta_db()
+    today = _dt_cls.now().strftime("%Y-%m-%d")
+    week_ago = (_dt_cls.now() - _dt_cls.timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    today_families = conn.execute(
+        "SELECT COUNT(DISTINCT family_code) FROM login_events WHERE event='login' AND result='success' AND ts LIKE ?", (today + "%",)
+    ).fetchone()[0]
+    today_logins = conn.execute(
+        "SELECT COUNT(*) FROM login_events WHERE event='login' AND result='success' AND ts LIKE ?", (today + "%",)
+    ).fetchone()[0]
+    today_new = conn.execute(
+        "SELECT COUNT(*) FROM invite_codes WHERE status='已领取' AND claimed_at LIKE ?", (today + "%",)
+    ).fetchone()[0]
+    success = conn.execute("SELECT COUNT(*) FROM login_events WHERE result='success' AND ts LIKE ?", (today + "%",)).fetchone()[0]
+    fail_pwd = conn.execute("SELECT COUNT(*) FROM login_events WHERE result='fail' AND reason='密码错' AND ts LIKE ?", (today + "%",)).fetchone()[0]
+    fail_lock = conn.execute("SELECT COUNT(*) FROM login_events WHERE event='lock' AND ts LIKE ?", (today + "%",)).fetchone()[0]
+    total = success + fail_pwd + fail_lock
+    success_rate = round(success * 100.0 / total, 1) if total > 0 else 100.0
+    trend = conn.execute(
+        "SELECT substr(ts,1,10) as day, COUNT(DISTINCT family_code) as fams FROM login_events WHERE result='success' AND ts >= ? GROUP BY day ORDER BY day", (week_ago,)
+    ).fetchall()
+    top_cities = conn.execute(
+        "SELECT COALESCE(ip_city,'未知') as city, COUNT(DISTINCT family_code) as fams FROM login_events WHERE result='success' AND ip_city != '' GROUP BY city ORDER BY fams DESC LIMIT 5"
+    ).fetchall()
+    conn.close()
+    return {"ok": True, "today_families": today_families, "today_logins": today_logins, "today_new": today_new,
+            "success_rate": success_rate,
+            "trend": [{"day": r["day"], "fams": r["fams"]} for r in trend],
+            "top_cities": [{"city": r["city"], "fams": r["fams"]} for r in top_cities]}
+
+@app.post("/api/admin/usage/regions")
+async def usage_regions() -> Dict[str, Any]:
+    """地区分布。"""
+    conn = _beta_db()
+    rows = conn.execute(
+        "SELECT COALESCE(ip_city,'未知') as city, COUNT(DISTINCT family_code) as fams, COUNT(*) as logins FROM login_events WHERE result='success' GROUP BY city ORDER BY logins DESC"
+    ).fetchall()
+    conn.close()
+    return {"ok": True, "items": [{"city": r["city"], "fams": r["fams"], "logins": r["logins"]} for r in rows]}
+
+@app.post("/api/admin/usage/logins")
+async def usage_logins(result: str = "", page: int = 1, page_size: int = 20) -> Dict[str, Any]:
+    """登录明细分页表格。"""
+    conn = _beta_db()
+    where = "WHERE result LIKE ?" if result else ""
+    params = [f"%{result}%"] if result else []
+    total = conn.execute(f"SELECT COUNT(*) FROM login_events {where}", params).fetchone()[0]
+    rows = conn.execute(f"SELECT * FROM login_events {where} ORDER BY id DESC LIMIT ? OFFSET ?", params + [page_size, (page-1)*page_size]).fetchall()
+    conn.close()
+    return {"ok": True, "total": total, "page": page, "page_size": page_size, "items": [dict(r) for r in rows]}
+
+@app.post("/api/admin/usage/security")
+async def usage_security() -> Dict[str, Any]:
+    """异常检测：锁定/重复失败。"""
+    conn = _beta_db()
+    today = _dt_cls.now().strftime("%Y-%m-%d")
+    locks = conn.execute("SELECT * FROM login_events WHERE event='lock' AND ts LIKE ? ORDER BY id DESC LIMIT 20", (today + "%",)).fetchall()
+    repeated = conn.execute(
+        "SELECT family_code, COUNT(*) as fails FROM login_events WHERE result='fail' AND ts LIKE ? GROUP BY family_code HAVING fails > 3 ORDER BY fails DESC LIMIT 20", (today + "%",)
+    ).fetchall()
+    conn.close()
+    return {"ok": True, "locks": [dict(r) for r in locks], "repeated_fails": [{"family": r["family_code"], "fails": r["fails"]} for r in repeated]}
+
+@app.post("/api/admin/usage/export")
+async def usage_export() -> Dict[str, Any]:
+    """导出登录明细 CSV（带水印）。"""
+    import csv as _csv, io as _io
+    conn = _beta_db()
+    rows = conn.execute("SELECT * FROM login_events ORDER BY id DESC LIMIT 500").fetchall()
+    conn.close()
+    buf = _io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(["时间","家庭(脱敏)","事件","方式","结果","原因","城市","版本","水印"])
+    for r in rows:
+        w.writerow([r["ts"],r["family_code"],r["event"],r["method"],r["result"],r["reason"],r["ip_city"],r["app_version"],"#内部使用"])
+    return {"ok": True, "csv": buf.getvalue()}
+
+
 # ========== V188: 意见反馈收集（测试期轻量方案，追加写 jsonl） ==========
 _FEEDBACK_PATH = Path(__file__).resolve().parent / "data" / "feedback.jsonl"
 
