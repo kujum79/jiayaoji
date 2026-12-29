@@ -8427,7 +8427,7 @@ async def admin_invite_generate(req: InviteGenerateRequest) -> Dict[str, Any]:
     conn.close()
     return {"ok": True, "codes": codes, "count": len(codes)}
 
-@app.get("/api/admin/invite/list")
+@app.post("/api/admin/invite/list")
 async def admin_invite_list(status: str = "", page: int = 1, page_size: int = 50) -> Dict[str, Any]:
     """邀请码列表（超管后台）。"""
     conn = _beta_db()
