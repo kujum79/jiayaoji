@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V960-20261230-PWA首启默认大档'
+        var APP_VER = 'V961-20261230-首页视频卡加图文版教程弹窗'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -5398,13 +5398,110 @@ async function _submitFeedback() {
             <div style="padding:10px 12px;display:flex;align-items:center;gap:8px;">
                 <span style="font-size:13px;font-weight:700;color:#9A3412;" translate="no">🎬 家肴记</span>
                 <span style="font-size:12px;color:#7C2D12;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" translate="no">让每天吃饭都很温暖 · 15秒快速了解</span>
-                <button onclick="_openVideoPlayer(0)" style="flex-shrink:0;border:1px solid #F97316;background:#FFF;color:#EA580C;font-size:11px;font-weight:700;border-radius:999px;padding:3px 10px;cursor:pointer;">看完整版</button>
+                <button onclick="openTutorialModal()" style="flex-shrink:0;border:1px solid #10B981;background:#FFF;color:#059669;font-size:11px;font-weight:700;border-radius:999px;padding:3px 10px;cursor:pointer;white-space:nowrap;">📖 图文版</button>
+                <button onclick="_openVideoPlayer(0)" style="flex-shrink:0;border:1px solid #F97316;background:#FFF;color:#EA580C;font-size:11px;font-weight:700;border-radius:999px;padding:3px 10px;cursor:pointer;white-space:nowrap;">看完整版</button>
             </div>
         </div>
         <!-- V740d5oJ: 去掉原来的 80px spacer → tabbar 改成 fixed 后，page-home 用 padding-bottom 安全区 -->
         <!-- V364: 页脚备案号（V927: 左边加版本号） -->
         <div style="text-align:center;font-size:11px;color:#9CA3AF;padding:4px 0 2px;flex:0 0 auto;">家肴记 V1.0 | <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" style="color:#9CA3AF;text-decoration:none;">鄂ICP备2026046980号-1</a></div>
     </div>
+
+    <!-- V961: 图文教程弹窗（老人看图识字版，5 步操作） -->
+    <div id="tutorialOverlay" style="display:none;position:fixed;inset:0;z-index:99998;background:rgba(31,41,55,0.5);align-items:flex-end;justify-content:center;" onclick="if(event.target===this)closeTutorialModal()">
+        <div style="background:#FFFBEB;border-radius:16px 16px 0 0;width:430px;max-width:100%;max-height:88vh;overflow-y:auto;padding:16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                <h2 style="font-size:18px;font-weight:700;color:#9A3412;margin:0;">📖 家肴记 · 5 步上手</h2>
+                <button onclick="closeTutorialModal()" style="background:none;border:none;font-size:22px;color:#9CA3AF;cursor:pointer;padding:0 4px;">✕</button>
+            </div>
+            <div style="font-size:13px;color:#78350F;margin-bottom:14px;line-height:1.6;">跟着下面 5 步做一遍，5 分钟就会用了。</div>
+
+            <!-- Step 1 -->
+            <div style="background:#fff;border:1px solid #FDE68A;border-radius:12px;padding:12px;margin-bottom:10px;">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                    <span style="background:#F97316;color:#fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;">1</span>
+                    <span style="font-size:15px;font-weight:700;color:#9A3412;">打开 APP</span>
+                </div>
+                <div style="font-size:14px;color:#374151;line-height:1.7;">
+                    桌面点<span style="background:#FEF3C7;padding:1px 6px;border-radius:4px;font-weight:600;">家肴记图标</span>，自动进入首页。<br>
+                    首页顶部显示<strong>今天日期</strong>和<strong>三餐切换</strong>（早餐 / 午餐 / 晚餐）。
+                </div>
+            </div>
+
+            <!-- Step 2 -->
+            <div style="background:#fff;border:1px solid #FDE68A;border-radius:12px;padding:12px;margin-bottom:10px;">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                    <span style="background:#F97316;color:#fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;">2</span>
+                    <span style="font-size:15px;font-weight:700;color:#9A3412;">记一顿饭</span>
+                </div>
+                <div style="font-size:14px;color:#374151;line-height:1.7;">
+                    ① 首页点<strong>午餐</strong>（或早餐 / 晚餐）<br>
+                    ② 点<span style="background:#FEF3C7;padding:1px 6px;border-radius:4px;font-weight:600;">记一顿</span>按钮<br>
+                    ③ 选今天吃的菜（如"番茄炒蛋"）<br>
+                    ④ 点<strong>保存</strong>，这顿饭就记好了
+                </div>
+            </div>
+
+            <!-- Step 3 -->
+            <div style="background:#fff;border:1px solid #FDE68A;border-radius:12px;padding:12px;margin-bottom:10px;">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                    <span style="background:#F97316;color:#fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;">3</span>
+                    <span style="font-size:15px;font-weight:700;color:#9A3412;">看食方（已按你家人数换算）</span>
+                </div>
+                <div style="font-size:14px;color:#374151;line-height:1.7;">
+                    ① 底部导航点 📚 <strong>食知</strong><br>
+                    ② 选 <strong>食养</strong> → 节气食方<br>
+                    ③ 点开一道食方（如"大补养藏汤"）<br>
+                    ④ 看 🥕 食材用量：栗子 9-12 个、莲子 18 粒——<strong>已自动按你家 3 人乘过</strong>（在"我家"页可改人数 1-6 人）
+                </div>
+            </div>
+
+            <!-- Step 4 -->
+            <div style="background:#fff;border:1px solid #FDE68A;border-radius:12px;padding:12px;margin-bottom:10px;">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                    <span style="background:#F97316;color:#fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;">4</span>
+                    <span style="font-size:15px;font-weight:700;color:#9A3412;">加冰箱食材</span>
+                </div>
+                <div style="font-size:14px;color:#374151;line-height:1.7;">
+                    ① 底部导航点 🧊 <strong>食材</strong><br>
+                    ② 点右上角 <span style="background:#FEF3C7;padding:1px 6px;border-radius:4px;font-weight:600;">+</span> 按钮<br>
+                    ③ 选食材（如"番茄"）、填数量（3 个）、选过期日期、选存储方式（冷藏 / 常温 / 冷冻）<br>
+                    ④ 保存——家人立刻能看到
+                </div>
+            </div>
+
+            <!-- Step 5 -->
+            <div style="background:#fff;border:1px solid #FDE68A;border-radius:12px;padding:12px;margin-bottom:14px;">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                    <span style="background:#F97316;color:#fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;">5</span>
+                    <span style="font-size:15px;font-weight:700;color:#9A3412;">外出就餐规划</span>
+                </div>
+                <div style="font-size:14px;color:#374151;line-height:1.7;">
+                    ① 食知页 → 点 <strong>外出就餐</strong><br>
+                    ② 选日期、餐次（午餐）、人数（4 人）、预算<br>
+                    ③ 点橙色 <span style="background:#FFEDD5;padding:1px 6px;border-radius:4px;font-weight:700;color:#EA580C;">AI 推荐</span> 按钮<br>
+                    ④ 从推荐里选一家（左边圆圈打勾）<br>
+                    ⑤ 点右上角 <strong>✅ 确认规划</strong>，自动写入当天食记
+                </div>
+            </div>
+
+            <div style="text-align:center;font-size:12px;color:#92400E;line-height:1.6;padding-bottom:6px;">
+                有问题随时问家人 · 或在首页底部输入框问 AI
+            </div>
+        </div>
+    </div>
+    <script>
+    function openTutorialModal() {
+        var o = document.getElementById('tutorialOverlay');
+        if (!o) return;
+        o.style.display = 'flex';
+        o.scrollTop = 0;
+    }
+    function closeTutorialModal() {
+        var o = document.getElementById('tutorialOverlay');
+        if (o) o.style.display = 'none';
+    }
+    </script>
 
     <!-- V740e4: home-tabbar 从 page-home 移到 phone-frame 平级 —— 防止 page-home 的 overflow/transform 影响 fixed 定位 -->
     <!-- 首页底部导航：食知/食材/食记/我家（V37，56px 固定底部） -->
