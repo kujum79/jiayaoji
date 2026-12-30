@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V968-20261231-邀请码自动分配递增密码jiayaojiXXX'
+        var APP_VER = 'V969-20261231-邀请码7天过期提示+beta用户免VIP到期提示'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -14518,7 +14518,8 @@ function _openInviteClaimModal(autoCode, autoFam) {
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:100010;display:flex;align-items:center;justify-content:center;padding:24px;';
     overlay.innerHTML = '<div style="background:#fff;border-radius:20px;padding:24px 20px;width:100%;max-width:340px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,0.2);box-sizing:border-box;">'
         + '<div style="font-size:18px;font-weight:800;color:#7C3AED;margin-bottom:4px;">🎫 公测快速通道</div>'
-        + '<div style="font-size:13px;color:#9CA3AF;margin-bottom:16px;">输入您的专属邀请码，直接进入</div>'
+        + '<div style="font-size:13px;color:#9CA3AF;margin-bottom:6px;">输入您的专属邀请码，直接进入</div>'
+        + '<div style="font-size:12px;color:#B45309;background:#FEF3C7;border:1px solid #FCD34D;border-radius:8px;padding:6px 10px;margin-bottom:14px;">⏰ 邀请码 7 天后过期，请尽快领取</div>'
         + '<input id="claimInvCode" type="text" maxlength="20" placeholder="JY-XXXX-YYYY" value="' + (autoCode || '') + '" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:12px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
         + '<input id="claimFamName" type="text" maxlength="20" placeholder="家庭名称（超管预建）" value="' + (autoFam || '') + '" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:12px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
         + '<input id="claimFamPass" type="password" maxlength="30" placeholder="家庭密码（默认已填好，无需修改）" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:14px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
@@ -14543,6 +14544,8 @@ function _doClaimInvite() {
     .then(function(j) {
         if (j.ok) {
             showToast('✅ 已开通 365 天会员，到期 ' + j.vip_expire_at);
+            // V969: 标记为邀请码用户——跳过 VIP 到期提示
+            try { localStorage.setItem('_betaInviteClaimed', '1'); } catch(e) {}
             // V968: 用后端返回的递增密码（或用户填的密码）自动登录
             var pwdToUse = j.assigned_password || famPass;
             if (!pwdToUse) {
@@ -96139,6 +96142,10 @@ window._ybRenew = function () {
 // 会员到期前 30 天提醒一次（20 天内不重复弹）
 window._ybMaybeRemind = function () {
     try {
+        // V969: 邀请码开通的 beta 用户跳过到期提示
+        var _betaClaimed = false;
+        try { _betaClaimed = (localStorage.getItem('_betaInviteClaimed') === '1'); } catch(e) {}
+        if (_betaClaimed) return;
         if (typeof isFoodMember !== 'function' || !isFoodMember()) return;
         var left = _subFoodDaysLeft();
         if (!(left > 0 && left <= 30)) return;
