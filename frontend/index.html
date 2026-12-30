@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V949-20261230-食材用量标题通用化(3/4/5人换算)'
+        var APP_VER = 'V950-20261230-家庭人数设置+食材用量自动换算'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -4860,6 +4860,16 @@ body.demo-mode .phone-frame { height: 100%; }
         <div style="font-size:18px;font-weight:800;color:#EA580C;margin-bottom:14px;text-align:center;">🏠 家庭信息</div>
         <div style="font-size:12px;color:#9A3412;font-weight:600;margin-bottom:4px;">家庭名称</div>
         <input id="famInfoName" type="text" maxlength="20" placeholder="家庭名称" style="width:100%;padding:11px 14px;font-size:15px;border:1px solid #FED7AA;border-radius:10px;margin-bottom:10px;outline:none;background:#FFFBEB;color:#1F2937;box-sizing:border-box;" />
+        <!-- V950: 家庭人数（食材用量按此自动换算，1人份基准） -->
+        <div style="font-size:12px;color:#9A3412;font-weight:600;margin-bottom:4px;">家庭人数 <span style="font-weight:400;color:#9CA3AF;">（食方食材用量按此自动换算）</span></div>
+        <select id="famInfoSize" style="width:100%;padding:11px 14px;font-size:15px;border:1px solid #FED7AA;border-radius:10px;margin-bottom:10px;outline:none;background:#FFFBEB;color:#1F2937;box-sizing:border-box;">
+            <option value="1">1 人（单身）</option>
+            <option value="2">2 人（老两口/小两口）</option>
+            <option value="3">3 人（三口之家）</option>
+            <option value="4">4 人（四口之家）</option>
+            <option value="5">5 人（三代同堂）</option>
+            <option value="6">6 人以上</option>
+        </select>
         <div style="font-size:12px;color:#9A3412;font-weight:600;margin-bottom:4px;">家庭住址</div>
         <input id="famInfoAddress" type="text" maxlength="60" placeholder="省市区街道（用于城市饮食匹配）" style="width:100%;padding:11px 14px;font-size:15px;border:1px solid #FED7AA;border-radius:10px;margin-bottom:6px;outline:none;background:#FFFBEB;color:#1F2937;box-sizing:border-box;" />
         <div id="famInfoAddrHint" style="display:none;font-size:11px;color:#9CA3AF;margin-bottom:10px;line-height:1.5;">🔒 家庭住址仅家庭创建者或超级管理员可修改</div>
@@ -8164,6 +8174,13 @@ function openFamilyInfoModal() {
     m.style.display = 'flex';
     var n = document.getElementById('famInfoName');
     if (n) n.value = _curFamilyName();
+    // V950: 加载家庭人数（默认2人）
+    var sz = document.getElementById('famInfoSize');
+    if (sz) {
+        var _sz = parseInt(lsGet('familySize') || '2', 10);
+        if (isNaN(_sz) || _sz < 1 || _sz > 6) _sz = 2;
+        sz.value = String(_sz);
+    }
     var a = document.getElementById('famInfoAddress');
     var canAddr = _canEditFamilyAddress();
     if (a) {
@@ -8258,6 +8275,14 @@ function saveFamilyInfo() {
     function showErr(msg) { showToast(msg); if (eb) { eb.textContent = msg; eb.style.display = 'block'; } }
     var name = String(((document.getElementById('famInfoName') || {}).value || '').trim());
     if (!name) { showErr('家庭名称不能为空'); return; }
+    // V950: 保存家庭人数
+    var szEl = document.getElementById('famInfoSize');
+    if (szEl) {
+        var _sz = parseInt(szEl.value, 10);
+        if (!isNaN(_sz) && _sz >= 1 && _sz <= 6) {
+            try { localStorage.setItem('familySize', String(_sz)); } catch(e) {}
+        }
+    }
     var addr = String(((document.getElementById('famInfoAddress') || {}).value || '').trim());
     var newPass = String(((document.getElementById('famInfoPass') || {}).value || ''));
     var fid = getFamilyId();
@@ -41960,9 +41985,50 @@ function _sfOpenDetail(item) {
         + (item.isFeatured ? '<span style="font-size:11px;font-weight:600;color:#047857;background:#ECFDF5;padding:2px 8px;border-radius:4px;">当前首页精选</span>' : '')
         + '</div>'
         + '<div style="font-size:19px;font-weight:800;color:#1F2937;line-height:1.5;margin-bottom:12px;">' + escapeHtml(item.title) + '</div>';
+    // V950: 食材用量按家庭人数自动换算（1人份基准，主食材线性×N，调料不乘）
+    var _famSize = 2;
+    try {
+        var _szRaw = parseInt(lsGet('familySize') || '2', 10);
+        if (!isNaN(_szRaw) && _szRaw >= 1 && _szRaw <= 6) _famSize = _szRaw;
+    } catch(e) {}
+    function _scaleIngredientLine(line) {
+        if (!line || _famSize <= 1) return line;
+        // 调料类不乘（油盐酱醋糖料酒），保持原味
+        if (/^(油|盐|酱|醋|糖|料酒|生抽|老抽|蚝油|鸡精|味精|花椒|八角|桂皮|陈皮)/.test(line)) return line;
+        // 水不严格乘（煮汤锅容量），按比例但封顶
+        var m = line.match(/(\d+(?:\.\d+)?)\s*ml/);
+        if (m && /水|汤/.test(line)) {
+            var v = parseFloat(m[1]);
+            var nv = Math.round(v * (0.6 + _famSize * 0.2)); // 2人×1.0, 3人×1.2, 4人×1.4
+            return line.replace(m[1], String(nv));
+        }
+        // 主食材：g 数线性乘 N
+        var gm = line.match(/(\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?)\s*g/);
+        if (gm) {
+            var range = gm[1].split('-');
+            var scaled = range.map(function (x) { return String(Math.round(parseFloat(x) * _famSize)); });
+            return line.replace(gm[1], scaled.join('-'));
+        }
+        // 个数（鸡蛋/栗子/核桃）线性乘 N
+        var cm = line.match(/(\d+(?:-\d+)?)\s*个/);
+        if (cm) {
+            var r2 = cm[1].split('-');
+            var sc2 = r2.map(function (x) { return String(Math.round(parseInt(x, 10) * _famSize)); });
+            return line.replace(cm[1], sc2.join('-'));
+        }
+        // 粒（莲子/枸杞）线性乘 N
+        var pm = line.match(/(\d+(?:-\d+)?)\s*粒/);
+        if (pm) {
+            var r3 = pm[1].split('-');
+            var sc3 = r3.map(function (x) { return String(Math.round(parseInt(x, 10) * _famSize)); });
+            return line.replace(pm[1], sc3.join('-'));
+        }
+        return line;
+    }
     var ings = item.ingredients || [];
-    // V948: 食材用量标题加人数提示（AI返回1人份基准，按家庭人数×N换算）
-    if (ings.length) body += sec('🥕 食材用量（1人份基准，3人×3、4人×4、5人×5）', ings.map(function (x) { return '· ' + escapeHtml(x); }).join('<br>'));
+    var _ingsScaled = ings.map(_scaleIngredientLine);
+    var _titleSuffix = (_famSize > 1) ? ('（已按' + _famSize + '人换算）') : '';
+    if (ings.length) body += sec('🥕 食材用量' + _titleSuffix, _ingsScaled.map(function (x) { return '· ' + escapeHtml(x); }).join('<br>'));
     var steps = item.steps || [];
     if (steps.length) body += sec('🍲 做法', steps.map(function (x, i) { return (i + 1) + '. ' + escapeHtml(x); }).join('<br>'));
     if (item.efficacy) body += sec('🌿 功效', nl(item.efficacy));
