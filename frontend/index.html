@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V966-20261231-手机号登录按钮去图标改文案'
+        var APP_VER = 'V967-20261231-已安装卡加请从桌面图标打开引导'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -4590,24 +4590,24 @@ html[data-ef="xlarge"] .umr-f-dish-ing { overflow: visible !important; text-over
 
     try { localStorage.removeItem('_pwaGuideDismissed'); } catch(e){}
 
-    // V710ax: 已安装检测 —— 只信 display-mode 和 beforeinstallprompt
-    // 不再信 localStorage 标记（用户删了桌面图标但 localStorage 还记着"装过"会导致永远不弹安装）
+    // V967: 已安装检测 —— 浏览器模式下也看 localStorage 标记（用户之前装过）
+    // 目的：浏览器打开时若已装过，显示"已安装 ✅ + 请从桌面图标打开"的引导卡
     var _alreadyInstalled = false;
-    // 1. 如果当前在 standalone/fullscreen 模式打开 → 100% 已安装
+    // 1. standalone 模式 → 已安装（但上面已 return，不会走到这里）
     if (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches) {
         _alreadyInstalled = true;
         try { localStorage.setItem('_pwaInstalled_' + _v, '1'); } catch(e){}
     } else {
-        // 2. 浏览器模式 → 清掉旧 localStorage 标记（可能是删了桌面图标残留的）
+        // 2. 浏览器模式 → 检查 localStorage 标记（用户之前装过）
         try {
-            localStorage.removeItem('_pwaInstalled_v5-20261201');
-            localStorage.removeItem('_pwaInstalled_v6-20261202');
-            localStorage.removeItem('_pwaInstalled_' + _v);
+            if (localStorage.getItem('_pwaInstalled_' + _v) === '1') {
+                _alreadyInstalled = true;
+            }
         } catch(e){}
     }
 
     // 任何情况都先把卡片塞进 DOM（同步，零延迟）
-    // 如果已安装 → 显示"已安装 ✅"状态卡片
+    // 如果已安装 → 显示"已安装 ✅"状态卡片 + 引导文案
     var _html;
     if (_alreadyInstalled) {
         _html =
@@ -4616,7 +4616,7 @@ html[data-ef="xlarge"] .umr-f-dish-ing { overflow: visible !important; text-over
         + '<img src="/images/pwa-192.png" style="width:36px;height:36px;border-radius:8px;flex-shrink:0;display:block;">'
         + '<div style="flex:1;min-width:0;">'
         + '<div style="font-size:13px;font-weight:700;color:#166534;">家肴记 📲 已安装 ✅</div>'
-        + '<div style="font-size:11px;color:#15803D;margin-top:2px;">从桌面图标打开，体验更好</div>'
+        + '<div style="font-size:11px;color:#15803D;margin-top:2px;line-height:1.5;">请从桌面图标打开家肴记，体验更好</div>'
         + '</div>'
         + '<button onclick="var r=document.getElementById(\'pwaGuideRoot\');if(r)r.remove()" style="background:none;border:none;color:#9CA3AF;font-size:15px;cursor:pointer;padding:2px 6px;">✕</button>'
         + '</div></div>';
