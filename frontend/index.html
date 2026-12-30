@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V959-20261230-外食筛选4下拉+AI推荐同一行'
+        var APP_VER = 'V960-20261230-PWA首启默认大档'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -220,14 +220,9 @@
             var saved = localStorage.getItem('elderFontMode');
             mode = (localStorage.getItem('elderFontUserSet') && saved) ? saved : 'large';
         } catch (e) {}
-        // V909: 去掉 V710bc 的"PWA(standalone)强制normal"——用户在 PWA 里手动选了特大档就应生效，
-        // 否则 html[data-ef="xlarge"] CSS 全不匹配，导致 PWA 内特大档截断而浏览器正常（复测报告V908发现）
-        // 只在用户从未手动选过档时（elderFontUserSet 未设），standalone 才保守降级为 normal
-        try {
-            var isStandalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches;
-            var userSet = localStorage.getItem('elderFontUserSet');
-            if (isStandalone && !userSet) { mode = 'normal'; }
-        } catch(e) {}
+        // V960: PWA 首启默认改为"大"档（照顾老人眼睛），不再因 standalone 降级为 normal；
+        //       用户手动选过档仍以 localStorage elderFontMode 为准
+        //       （保留 V909 修复：用户选过的特大档不会被 fallback 覆盖）
         if (mode !== 'normal' && mode !== 'xlarge') mode = 'large';
         if (mode === 'normal') return;
         var EF_MAP = mode === 'xlarge'
