@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V947-20261230-去掉同步和AI加载黑框Toast'
+        var APP_VER = 'V948-20261230-食方详情去重+食材用量加人数提示'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -41961,13 +41961,25 @@ function _sfOpenDetail(item) {
         + '</div>'
         + '<div style="font-size:19px;font-weight:800;color:#1F2937;line-height:1.5;margin-bottom:12px;">' + escapeHtml(item.title) + '</div>';
     var ings = item.ingredients || [];
-    if (ings.length) body += sec('🥕 食材用量', ings.map(function (x) { return '· ' + escapeHtml(x); }).join('<br>'));
+    // V948: 食材用量标题加人数提示（默认1人份，3人请×3）
+    if (ings.length) body += sec('🥕 食材用量（按1人份计，3人请×3）', ings.map(function (x) { return '· ' + escapeHtml(x); }).join('<br>'));
     var steps = item.steps || [];
     if (steps.length) body += sec('🍲 做法', steps.map(function (x, i) { return (i + 1) + '. ' + escapeHtml(x); }).join('<br>'));
     if (item.efficacy) body += sec('🌿 功效', nl(item.efficacy));
     if (item.suitable) body += sec('✅ 适宜', nl(item.suitable));
     if (item.contraindication) body += sec('⚠️ 禁忌', nl(item.contraindication));
-    if (item.content) body += sec('📖 详细内容', nl(item.content));
+    // V948: content 去重——AI 返回的 content 常把 ingredients/steps 完整复述一遍，
+    //   前端已独立渲染成「食材用量」「做法」卡片，这里剥离避免重复
+    if (item.content) {
+        var _c = String(item.content || '');
+        // 剥离【食材用量】段（到下一个【】为止）
+        _c = _c.replace(/【食材用量】[\s\S]*?(?=【|$)/g, '');
+        // 剥离【做法步骤】段（到下一个【】为止）
+        _c = _c.replace(/【做法步骤】[\s\S]*?(?=【|$)/g, '');
+        // 清理残留空行
+        _c = _c.replace(/\n{3,}/g, '\n\n').trim();
+        if (_c) body += sec('📖 详细内容', nl(_c));
+    }
     if (item.source) body += '<div style="font-size:11px;color:#9CA3AF;margin:2px 2px 10px;">来源：' + escapeHtml(item.source) + '</div>';
     try { body += dietDisclaimerFooterHtml('general'); } catch (e) {}
     var ov = document.createElement('div');
