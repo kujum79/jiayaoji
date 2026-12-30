@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V953-20261230-关于家肴记改完整弹窗'
+        var APP_VER = 'V954-20261230-食材换算串行修复g个粒'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -41979,28 +41979,28 @@ function _sfOpenDetail(item) {
         if (m && /水|汤/.test(line)) {
             var v = parseFloat(m[1]);
             var nv = Math.round(v * (0.6 + _famSize * 0.2)); // 2人×1.0, 3人×1.2, 4人×1.4
-            return line.replace(m[1], String(nv));
+            line = line.replace(m[1], String(nv));
         }
-        // 主食材：g 数线性乘 N
+        // 主食材：g 数线性乘 N（V954: 一行常同时含 g/个/粒，改为串行替换不再提前 return，避免只改 g 漏改个数）
         var gm = line.match(/(\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?)\s*g/);
         if (gm) {
             var range = gm[1].split('-');
             var scaled = range.map(function (x) { return String(Math.round(parseFloat(x) * _famSize)); });
-            return line.replace(gm[1], scaled.join('-'));
+            line = line.replace(gm[1], scaled.join('-'));
         }
         // 个数（鸡蛋/栗子/核桃）线性乘 N
         var cm = line.match(/(\d+(?:-\d+)?)\s*个/);
         if (cm) {
             var r2 = cm[1].split('-');
             var sc2 = r2.map(function (x) { return String(Math.round(parseInt(x, 10) * _famSize)); });
-            return line.replace(cm[1], sc2.join('-'));
+            line = line.replace(cm[1], sc2.join('-'));
         }
         // 粒（莲子/枸杞）线性乘 N
         var pm = line.match(/(\d+(?:-\d+)?)\s*粒/);
         if (pm) {
             var r3 = pm[1].split('-');
             var sc3 = r3.map(function (x) { return String(Math.round(parseInt(x, 10) * _famSize)); });
-            return line.replace(pm[1], sc3.join('-'));
+            line = line.replace(pm[1], sc3.join('-'));
         }
         return line;
     }
