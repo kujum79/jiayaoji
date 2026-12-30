@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V967-20261231-已安装卡加请从桌面图标打开引导'
+        var APP_VER = 'V968-20261231-邀请码自动分配递增密码jiayaojiXXX'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -14394,6 +14394,7 @@ function _openInviteManager() {
         + '<div style="display:flex;gap:8px;margin-bottom:12px;">'
         + '<input id="invFamily" type="text" placeholder="预建家庭名（可选，如：小莉家）" style="flex:1;padding:8px;border:1px solid #D1D5DB;border-radius:8px;font-size:14px;box-sizing:border-box;">'
         + '<button onclick="_genInvite()" style="width:90px;padding:8px 0;background:#F97316;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;">生成</button>'
+        + '<button onclick="_previewNextPwd()" style="width:110px;padding:8px 0;background:#fff;color:#7C3AED;border:1px solid #C4B5FD;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">查下一个密码</button>'
         + '</div>'
         + '<div id="invList" style="font-size:12px;color:#4B5563;"></div>'
         + '<button onclick="this.closest(\'div[style*=fixed]\').remove()" style="margin-top:16px;width:100%;padding:10px;background:#F3F4F6;border:none;border-radius:10px;font-size:14px;font-weight:600;color:#4B5563;cursor:pointer;">关闭</button>'
@@ -14423,6 +14424,7 @@ function _loadInviteList() {
                     + '<div style="color:#9CA3AF;font-size:11px;padding:0 0 6px 46px;">'
                     + (it.bound_family ? '家庭：' + it.bound_family + ' · ' : '')
                     + (source ? '来源：' + source + ' · ' : '')
+                    + (it.assigned_password ? '密码：<span style="font-family:monospace;color:#7C3AED;font-weight:700;">' + it.assigned_password + '</span> · ' : '')
                     + (it.claimed_at ? '领取：' + it.claimed_at : '')
                     + (it.vip_expire_at ? 'VIP到期：' + it.vip_expire_at : '')
                     + '</div>';
@@ -14463,18 +14465,42 @@ function _copyInviteCode(code, source, fam) {
     }
 }
 
+function _previewNextPwd() {
+    fetch('/api/admin/invite/next-password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(j) {
+        if (j.ok) {
+            var previewEl = document.getElementById('invPreview');
+            if (previewEl) {
+                previewEl.innerHTML = '🔑 下一个可用密码：<span style="font-family:monospace;color:#7C3AED;font-weight:700;font-size:16px;">' + j.next_password + '</span><br><span style="color:#9CA3AF;">（点"生成"会自动占用这个密码）</span>';
+                previewEl.style.color = '#4B5563';
+            }
+            showToast('下一个密码：' + j.next_password);
+        } else {
+            showToast(j.error || '查询失败');
+        }
+    })
+    .catch(function() { showToast('网络错误'); });
+}
+
 function _genInvite() {
     var admin = document.getElementById('invAdmin').value || '';
     var source = document.getElementById('invSource').value || '';
     var family = document.getElementById('invFamily').value || '';
     fetch('/api/admin/invite/generate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ count: 1, family_name: family, admin_name: admin, source: source, note: '' })
+        body: JSON.stringify({ count: 1, family_name: family, admin_name: admin, source: source, note: '', assign_password: true })
     })
     .then(function(r) { return r.json(); })
     .then(function(j) {
         if (j.ok) {
-            showToast('已生成邀请码');
+            // V968: 显示生成的密码给超管
+            var pwdTip = (j.passwords && j.passwords.length > 0)
+                ? ' 密码：' + j.passwords[0] + '（请在 Supabase 后台设置此家庭密码）'
+                : '';
+            showToast('已生成邀请码' + pwdTip);
             document.getElementById('invAdmin').value = '';
             document.getElementById('invSource').value = '';
             document.getElementById('invFamily').value = '';
@@ -14494,7 +14520,8 @@ function _openInviteClaimModal(autoCode, autoFam) {
         + '<div style="font-size:18px;font-weight:800;color:#7C3AED;margin-bottom:4px;">🎫 公测快速通道</div>'
         + '<div style="font-size:13px;color:#9CA3AF;margin-bottom:16px;">输入您的专属邀请码，直接进入</div>'
         + '<input id="claimInvCode" type="text" maxlength="20" placeholder="JY-XXXX-YYYY" value="' + (autoCode || '') + '" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:12px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
-        + '<input id="claimFamName" type="text" maxlength="20" placeholder="家庭名称（超管预建）" value="' + (autoFam || '') + '" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:14px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
+        + '<input id="claimFamName" type="text" maxlength="20" placeholder="家庭名称（超管预建）" value="' + (autoFam || '') + '" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:12px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
+        + '<input id="claimFamPass" type="password" maxlength="30" placeholder="家庭密码（默认已填好，无需修改）" style="width:100%;padding:12px 14px;font-size:16px;border:1px solid #C4B5FD;border-radius:10px;margin-bottom:14px;outline:none;background:#F5F3FF;color:#1F2937;text-align:center;box-sizing:border-box;" />'
         + '<button onclick="_doClaimInvite()" style="width:100%;padding:14px;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(135deg,#7C3AED,#6D28D9);border:none;border-radius:12px;cursor:pointer;">领取并进入</button>'
         + '<div id="claimErr" style="display:none;margin-top:10px;padding:8px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;font-size:13px;color:#DC2626;text-align:center;"></div>'
         + '<div onclick="this.closest(\'div[style*=fixed]\').remove()" style="font-size:13px;color:#9CA3AF;margin-top:12px;cursor:pointer;text-decoration:underline;">返回</div>'
@@ -14505,6 +14532,7 @@ function _openInviteClaimModal(autoCode, autoFam) {
 function _doClaimInvite() {
     var code = (document.getElementById('claimInvCode').value || '').trim().toUpperCase();
     var famName = (document.getElementById('claimFamName').value || '').trim();
+    var famPass = (document.getElementById('claimFamPass').value || '').trim();
     var errEl = document.getElementById('claimErr');
     if (!code || !famName) { errEl.textContent = '请输入邀请码和家庭名称'; errEl.style.display = 'block'; return; }
     fetch('/api/beta/claim-invite', {
@@ -14515,9 +14543,26 @@ function _doClaimInvite() {
     .then(function(j) {
         if (j.ok) {
             showToast('✅ 已开通 365 天会员，到期 ' + j.vip_expire_at);
-            // 关闭弹窗，走正常登录流程
+            // V968: 用后端返回的递增密码（或用户填的密码）自动登录
+            var pwdToUse = j.assigned_password || famPass;
+            if (!pwdToUse) {
+                errEl.textContent = '领取成功，但缺少家庭密码，请联系超管'; errEl.style.display = 'block'; return;
+            }
+            // 关闭弹窗
             var ov = document.querySelector('div[style*="z-index: 100010"]');
             if (ov) ov.remove();
+            // 自动用家庭名+密码登录（老人无需手动输）
+            if (typeof doFamilyLogin === 'function') {
+                showToast('正在进入 ' + famName + ' ...');
+                doFamilyLogin(famName, pwdToUse, true).then(function(ok) {
+                    if (ok) {
+                        // 登录成功后把凭据存到 localStorage，下次自动登录
+                        try { setFamilyPassword('', famName, pwdToUse); } catch(e) {}
+                    } else {
+                        showToast('登录失败，请检查家庭名和密码');
+                    }
+                }).catch(function() { showToast('登录异常'); });
+            }
         } else {
             errEl.textContent = j.error || '领取失败';
             errEl.style.display = 'block';

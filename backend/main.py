@@ -8393,6 +8393,11 @@ def _beta_db():
             note TEXT DEFAULT ''
         )
     """)
+    # V968: invite_codes 加 assigned_password 字段（递增密码 jiayaojiXXX）
+    try:
+        conn.execute("ALTER TABLE invite_codes ADD COLUMN assigned_password TEXT DEFAULT ''")
+    except Exception:
+        pass  # 字段已存在
     conn.commit()
     return conn
 
@@ -8419,28 +8424,61 @@ class InviteGenerateRequest(BaseModel):
     note: str = Field(default='', max_length=200)
     family_name: str = Field(default='', max_length=50)  # V930: 预建家庭名
     admin_name: str = Field(default='', max_length=50)   # V930: 邀请人姓名
+    assign_password: bool = Field(default=True)          # V968: 是否自动分配递增密码
+
+@app.post("/api/admin/invite/next-password")
+async def admin_invite_next_password() -> Dict[str, Any]:
+    """V968: 返回下一个可用的递增密码（不占用，仅预览）。"""
+    conn = _beta_db()
+    # 找已分配的最大编号
+    row = conn.execute("SELECT assigned_password FROM invite_codes WHERE assigned_password != '' ORDER BY id DESC LIMIT 1").fetchone()
+    next_num = 1
+    if row and row["assigned_password"]:
+        try:
+            last = row["assigned_password"].replace("jiayaoji", "")
+            next_num = int(last) + 1
+        except Exception:
+            next_num = 1
+    conn.close()
+    if next_num > 999:
+        return {"ok": False, "error": "编号已用完（>999）"}
+    return {"ok": True, "next_password": f"jiayaoji{next_num:03d}", "next_num": next_num}
 
 @app.post("/api/admin/invite/generate")
 async def admin_invite_generate(req: InviteGenerateRequest) -> Dict[str, Any]:
     """批量生成邀请码（超管后台）。预建家庭名+邀请人时直接绑定并标记'已发放'。"""
     conn = _beta_db()
     codes = []
+    passwords = []  # V968: 返回每个邀请码对应的密码
     now_str = _dt_cls.now().strftime("%Y-%m-%d %H:%M:%S")
     expire_str = (_dt_cls.now() + _td_cls(days=7)).strftime("%Y-%m-%d %H:%M:%S")
     for _ in range(req.count):
         code = _gen_invite_code()
         while conn.execute("SELECT 1 FROM invite_codes WHERE code=?", (code,)).fetchone():
             code = _gen_invite_code()
+        # V968: 自动分配递增密码
+        assigned_pwd = ''
+        if req.assign_password:
+            row = conn.execute("SELECT assigned_password FROM invite_codes WHERE assigned_password != '' ORDER BY id DESC LIMIT 1").fetchone()
+            next_num = 1
+            if row and row["assigned_password"]:
+                try:
+                    next_num = int(row["assigned_password"].replace("jiayaoji", "")) + 1
+                except Exception:
+                    next_num = 1
+            if next_num <= 999:
+                assigned_pwd = f"jiayaoji{next_num:03d}"
+                passwords.append(assigned_pwd)
         # 有预建家庭名 → 直接绑定，状态"已发放"；否则"未发放"
         status = '已发放' if req.family_name else '未发放'
         conn.execute(
-            "INSERT INTO invite_codes (code, status, bound_family, bound_admin, source, note, created_at, issued_at, expire_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (code, status, req.family_name, req.admin_name, req.source, req.note, now_str, now_str if req.family_name else '', expire_str if req.family_name else '')
+            "INSERT INTO invite_codes (code, status, bound_family, bound_admin, source, note, created_at, issued_at, expire_at, assigned_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (code, status, req.family_name, req.admin_name, req.source, req.note, now_str, now_str if req.family_name else '', expire_str if req.family_name else '', assigned_pwd)
         )
         codes.append(code)
     conn.commit()
     conn.close()
-    return {"ok": True, "codes": codes, "count": len(codes)}
+    return {"ok": True, "codes": codes, "passwords": passwords, "count": len(codes)}
 
 @app.post("/api/admin/invite/list")
 async def admin_invite_list(status: str = "", page: int = 1, page_size: int = 50) -> Dict[str, Any]:
@@ -8487,8 +8525,10 @@ async def beta_claim_invite(req: InviteClaimRequest) -> Dict[str, Any]:
         (req.family_name, req.admin_name, now.strftime("%Y-%m-%d %H:%M:%S"), vip_expire.strftime("%Y-%m-%d %H:%M:%S"), code)
     )
     conn.commit()
+    # V968: 返回该邀请码绑定的递增密码（前端自动登录用）
+    assigned_pwd = row["assigned_password"] if "assigned_password" in row.keys() else ''
     conn.close()
-    return {"ok": True, "vip_expire_at": vip_expire.strftime("%Y-%m-%d %H:%M:%S")}
+    return {"ok": True, "vip_expire_at": vip_expire.strftime("%Y-%m-%d %H:%M:%S"), "assigned_password": assigned_pwd or ''}
 
 
 class LoginEventRequest(BaseModel):
