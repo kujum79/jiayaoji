@@ -8444,6 +8444,25 @@ async def admin_invite_next_password() -> Dict[str, Any]:
         return {"ok": False, "error": "编号已用完（>999）"}
     return {"ok": True, "next_password": f"jiayaoji{next_num:03d}", "next_num": next_num}
 
+class InviteDeleteRequest(BaseModel):
+    id: int = Field(...)
+
+@app.post("/api/admin/invite/delete")
+async def admin_invite_delete(req: InviteDeleteRequest) -> Dict[str, Any]:
+    """V979: 删除指定邀请码（仅超管用于清理测试数据）。已领取的不允许删。"""
+    conn = _beta_db()
+    row = conn.execute("SELECT * FROM invite_codes WHERE id=?", (req.id,)).fetchone()
+    if not row:
+        conn.close()
+        return {"ok": False, "error": "邀请码不存在"}
+    if row["status"] == '已领取':
+        conn.close()
+        return {"ok": False, "error": "已领取的邀请码不允许删除（避免影响已开通的 VIP）"}
+    conn.execute("DELETE FROM invite_codes WHERE id=?", (req.id,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
 @app.post("/api/admin/invite/generate")
 async def admin_invite_generate(req: InviteGenerateRequest) -> Dict[str, Any]:
     """批量生成邀请码（超管后台）。预建家庭名+邀请人时直接绑定并标记'已发放'。"""
