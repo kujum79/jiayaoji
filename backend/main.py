@@ -8449,15 +8449,12 @@ class InviteDeleteRequest(BaseModel):
 
 @app.post("/api/admin/invite/delete")
 async def admin_invite_delete(req: InviteDeleteRequest) -> Dict[str, Any]:
-    """V979: 删除指定邀请码（仅超管用于清理测试数据）。已领取的不允许删。"""
+    """V979: 删除指定邀请码（仅超管用于清理测试数据）。"""
     conn = _beta_db()
     row = conn.execute("SELECT * FROM invite_codes WHERE id=?", (req.id,)).fetchone()
     if not row:
         conn.close()
         return {"ok": False, "error": "邀请码不存在"}
-    if row["status"] == '已领取':
-        conn.close()
-        return {"ok": False, "error": "已领取的邀请码不允许删除（避免影响已开通的 VIP）"}
     conn.execute("DELETE FROM invite_codes WHERE id=?", (req.id,))
     conn.commit()
     conn.close()
