@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V983-20270102-首页三tab时令家乡清冰箱'
+        var APP_VER = 'V985-20270102-食记评分降级+跨tab去重'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -18393,6 +18393,9 @@ function _switchHomeSeasonTab(tab) {
     renderHomeSeasonal();
 }
 
+// ===== V985: 跨 tab 去重（已加入此餐的菜不重复推荐） =====
+var _checkedDishes = {}; // {菜名: true}
+
 function renderHomeSeasonal() {
     var listEl = document.getElementById('homeSeasonalList');
     var emptyEl = document.getElementById('homeSeasonalEmpty');
@@ -18411,42 +18414,52 @@ function renderHomeSeasonal() {
         if (expiring.length === 0) {
             emptyMsg = '清冰箱：冰箱是空的，先看时令菜';
         } else {
-            // 用临期食材名生成推荐（简化：返回食材本身）
             dishes = expiring.map(function (e) {
                 return { name: '用' + e.name + '做菜', reason: e.name + '还有' + e.days + '天过期 · 优先用掉', source: '清冰箱' };
             });
         }
     } else if (_currentHomeSeasonTab === 'hometown') {
-        // 家乡：暂无映射表（第3期做），降级家常味
         var addr = lsGet('familyHomeAddress') || '';
         if (!addr) {
             emptyMsg = '家乡味：先填家庭地址，或直接看家常菜';
         } else {
-            dishes = applyFamilyFilter(getSeasonalRecipes()); // 暂时降级到时令
+            dishes = applyFamilyFilter(getSeasonalRecipes());
             emptyMsg = '家乡映射表筹备中，先看时令菜';
         }
     }
 
-    // 渲染菜列表
-    if (dishes.length === 0) {
+    // V985: 跨 tab 去重——已加入此餐的菜灰显
+    var visibleDishes = [];
+    for (var i = 0; i < dishes.length; i++) {
+        if (!_checkedDishes[dishes[i].name]) visibleDishes.push(dishes[i]);
+    }
+
+    if (visibleDishes.length === 0) {
         listEl.innerHTML = '';
         emptyEl.style.display = 'block';
-        emptyEl.textContent = emptyMsg;
+        emptyEl.textContent = emptyMsg + '（已加入此餐的菜不再重复推荐）';
         return;
     }
     emptyEl.style.display = 'none';
     var html = '';
-    for (var i = 0; i < dishes.length; i++) {
-        var d = dishes[i];
+    for (var j = 0; j < visibleDishes.length; j++) {
+        var d = visibleDishes[j];
         html += '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:#F9FAFB;border-radius:10px;">'
              + '  <div style="flex:1;min-width:0;">'
              + '    <div style="font-size:14px;font-weight:700;color:#1F2937;">' + escapeHtml(d.name) + '</div>'
              + '    <div style="font-size:11px;color:#6B7280;margin-top:2px;">' + escapeHtml(d.reason) + '</div>'
              + '  </div>'
-             + '  <button onclick="alert(\'已加入此餐：' + escapeHtml(d.name) + '\')" style="flex-shrink:0;width:28px;height:28px;border-radius:50%;border:none;background:#EA580C;color:#fff;font-size:16px;font-weight:700;cursor:pointer;line-height:1;">+</button>'
+             + '  <button onclick="_addDishToMeal(\'' + escapeHtml(d.name) + '\')" style="flex-shrink:0;width:28px;height:28px;border-radius:50%;border:none;background:#EA580C;color:#fff;font-size:16px;font-weight:700;cursor:pointer;line-height:1;">+</button>'
              + '</div>';
     }
     listEl.innerHTML = html;
+}
+
+// V985: 加入此餐（标记已选，跨 tab 去重）
+function _addDishToMeal(name) {
+    _checkedDishes[name] = true;
+    alert('已加入此餐：' + name);
+    renderHomeSeasonal(); // 刷新列表，去掉已选的菜
 }
 
 // V983: 清冰箱角标 + 置顶提示条初始化
@@ -34425,6 +34438,11 @@ async function _generateAiRecipesForSingleDateMeal(dateKey, mealKey, retryFeedba
             var sys = '你是家肴记饮食策划。只返回 JSON：{byDate:{"' + dateKey + '":{"' + mealKey + '":[{dish:"菜名",reason:"15-28字"}]}}}。'
                 + '每餐' + _needN + '道（' + _fmN + '人，宁少勿多）；菜名真实家常菜，reason 中文。'
                 + '结合节气与成员健康，优先当季：请优先推荐用当季食材制作的菜谱，并在 reason 中说明节气养生原则；使用当季食材的菜，reason 以"🌿当季食材"开头；健康推荐菜 reason 含"适合生长发育期/术后/慢病/孕期/产后"。'
+                // V984: 时令天气降级为硬约束（防反季节，不占分）
+                + '\n【硬约束·防反季节】'
+                + '当前节气：' + (solarTermName || '未知') + '（季节：' + ((term && term.season) || '未知') + '）。'
+                + '严禁推荐反季节菜：冬季（立冬/小雪/大雪/冬至/小寒/大寒）不推荐凉拌/凉菜/冰镇甜品；夏季（立夏/小满/芒种/夏至/小暑/大暑）不推荐大补羊肉/火锅/红烧肉类。'
+                + '如果推荐了反季节菜，必须在 reason 开头标"⚠️反季节"并说明理由（如：老人想吃），否则一律不得出现。'
                 + '流质（粥/豆浆/羹/甜汤）与汤同餐≤1道，超出换炒菜/凉拌。';
             // V138: 天气段等待（最多 3s，与 sys 构建并行）
             var weatherHint = '';
