@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V980-20270102-时令推荐+清冰箱角标+隐含过滤器'
+        var APP_VER = 'V983-20270102-首页三tab时令家乡清冰箱'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -5356,6 +5356,25 @@ async function _submitFeedback() {
             </div>
             <!-- 节气饮食小贴士另起一行 -->
             <div id="homeSolarTipContent" style="font-size:13px;color:#374151;line-height:1.65;">正在生成今日节气提示…</div>
+        </div>
+        <!-- ===== V983: 时令推荐三 tab（时令/家乡/清冰箱） ===== -->
+        <div class="home-card" id="homeSeasonalCard" style="padding:12px 14px;background:#fff;border:1px solid #FED7AA;border-radius:14px;margin-top:6px;">
+            <div style="display:flex;gap:6px;margin-bottom:10px;">
+                <button class="home-season-tab" data-tab="seasonal" onclick="_switchHomeSeasonTab('seasonal')"
+                        style="flex:1;padding:6px 0;border:1.5px solid #EA580C;background:#FFF7ED;color:#EA580C;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;">🌿 时令</button>
+                <button class="home-season-tab" data-tab="hometown" onclick="_switchHomeSeasonTab('hometown')"
+                        style="flex:1;padding:6px 0;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;">🏠 家乡</button>
+                <button class="home-season-tab" data-tab="fridge" onclick="_switchHomeSeasonTab('fridge')" id="homeSeasonFridgeTab"
+                        style="flex:1;padding:6px 0;border:1.5px solid #E5E7EB;background:#fff;color:#6B7280;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;position:relative;">🧊 清冰箱 <span id="homeSeasonFridgeBadge" style="display:none;position:absolute;top:-6px;right:-4px;background:#EF4444;color:#fff;font-size:10px;font-weight:700;min-width:16px;height:16px;line-height:16px;text-align:center;border-radius:50%;padding:0 3px;">0</span></button>
+            </div>
+            <!-- V983: 清冰箱置顶提示条（仅临期时显示） -->
+            <div id="homeExpiringTip" style="display:none;margin-bottom:8px;padding:8px 10px;background:#FEF3C7;border:1px solid #FCD34D;border-radius:10px;font-size:12px;color:#92400E;">
+                ⚡ 冰箱有 <span id="homeExpiringCount">0</span> 样快过期 <span id="homeExpiringNames" style="font-weight:700;"></span> <button onclick="_switchHomeSeasonTab('fridge')" style="margin-left:4px;padding:2px 8px;background:#F59E0B;color:#fff;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">【优先用掉】</button>
+            </div>
+            <!-- 推荐菜列表 -->
+            <div id="homeSeasonalList" style="display:flex;flex-direction:column;gap:8px;"></div>
+            <!-- 空态文案 -->
+            <div id="homeSeasonalEmpty" style="display:none;padding:16px;text-align:center;font-size:13px;color:#9CA3AF;">本期时令菜筹备中，先看家常菜</div>
         </div>
         <!-- 完整版：食养堂文章卡片（ENABLE_FOOD_EDUCATION=true 时显示） -->
         <div class="home-card daily-tip-card" id="homeDailyTipCard" data-flag="ENABLE_FOOD_EDUCATION"></div>
@@ -18348,6 +18367,118 @@ function applyFamilyFilter(dishes) {
         out[j].reason = (out[j].reason || '') + ' · ' + tags.join('·');
     }
     return out;
+}
+
+// ===== V983: 首页三 tab 渲染逻辑 =====
+var _currentHomeSeasonTab = 'seasonal';
+
+function _switchHomeSeasonTab(tab) {
+    _currentHomeSeasonTab = tab;
+    // 更新 tab 按钮样式
+    var tabs = document.querySelectorAll('.home-season-tab');
+    for (var i = 0; i < tabs.length; i++) {
+        var t = tabs[i];
+        if (t.getAttribute('data-tab') === tab) {
+            t.style.border = '1.5px solid #EA580C';
+            t.style.background = '#FFF7ED';
+            t.style.color = '#EA580C';
+            t.style.fontWeight = '700';
+        } else {
+            t.style.border = '1.5px solid #E5E7EB';
+            t.style.background = '#fff';
+            t.style.color = '#6B7280';
+            t.style.fontWeight = '600';
+        }
+    }
+    renderHomeSeasonal();
+}
+
+function renderHomeSeasonal() {
+    var listEl = document.getElementById('homeSeasonalList');
+    var emptyEl = document.getElementById('homeSeasonalEmpty');
+    if (!listEl) return;
+
+    var dishes = [];
+    var emptyMsg = '';
+
+    if (_currentHomeSeasonTab === 'seasonal') {
+        // 时令：getSeasonalRecipes + applyFamilyFilter
+        dishes = applyFamilyFilter(getSeasonalRecipes());
+        emptyMsg = '本期时令菜筹备中，先看家常菜';
+    } else if (_currentHomeSeasonTab === 'fridge') {
+        // 清冰箱：优先用临期食材
+        var expiring = checkExpiringItems();
+        if (expiring.length === 0) {
+            emptyMsg = '清冰箱：冰箱是空的，先看时令菜';
+        } else {
+            // 用临期食材名生成推荐（简化：返回食材本身）
+            dishes = expiring.map(function (e) {
+                return { name: '用' + e.name + '做菜', reason: e.name + '还有' + e.days + '天过期 · 优先用掉', source: '清冰箱' };
+            });
+        }
+    } else if (_currentHomeSeasonTab === 'hometown') {
+        // 家乡：暂无映射表（第3期做），降级家常味
+        var addr = lsGet('familyHomeAddress') || '';
+        if (!addr) {
+            emptyMsg = '家乡味：先填家庭地址，或直接看家常菜';
+        } else {
+            dishes = applyFamilyFilter(getSeasonalRecipes()); // 暂时降级到时令
+            emptyMsg = '家乡映射表筹备中，先看时令菜';
+        }
+    }
+
+    // 渲染菜列表
+    if (dishes.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.style.display = 'block';
+        emptyEl.textContent = emptyMsg;
+        return;
+    }
+    emptyEl.style.display = 'none';
+    var html = '';
+    for (var i = 0; i < dishes.length; i++) {
+        var d = dishes[i];
+        html += '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:#F9FAFB;border-radius:10px;">'
+             + '  <div style="flex:1;min-width:0;">'
+             + '    <div style="font-size:14px;font-weight:700;color:#1F2937;">' + escapeHtml(d.name) + '</div>'
+             + '    <div style="font-size:11px;color:#6B7280;margin-top:2px;">' + escapeHtml(d.reason) + '</div>'
+             + '  </div>'
+             + '  <button onclick="alert(\'已加入此餐：' + escapeHtml(d.name) + '\')" style="flex-shrink:0;width:28px;height:28px;border-radius:50%;border:none;background:#EA580C;color:#fff;font-size:16px;font-weight:700;cursor:pointer;line-height:1;">+</button>'
+             + '</div>';
+    }
+    listEl.innerHTML = html;
+}
+
+// V983: 清冰箱角标 + 置顶提示条初始化
+function initHomeSeasonal() {
+    var expiring = checkExpiringItems();
+    var badgeEl = document.getElementById('homeSeasonFridgeBadge');
+    var tipEl = document.getElementById('homeExpiringTip');
+    if (badgeEl) {
+        if (expiring.length > 0) {
+            badgeEl.style.display = 'inline-block';
+            badgeEl.textContent = expiring.length;
+        } else {
+            badgeEl.style.display = 'none';
+        }
+    }
+    if (tipEl) {
+        if (expiring.length > 0) {
+            tipEl.style.display = 'block';
+            document.getElementById('homeExpiringCount').textContent = expiring.length;
+            document.getElementById('homeExpiringNames').textContent = '（' + expiring.map(function(e){return e.name;}).join('、') + '）';
+        } else {
+            tipEl.style.display = 'none';
+        }
+    }
+    renderHomeSeasonal();
+}
+
+// 等 DOM 加载完初始化
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initHomeSeasonal);
+} else {
+    initHomeSeasonal();
 }
 
 let familyData = JSON.parse(lsGet('familyData')) || [...DEFAULT_FAMILY, ...DEFAULT_SOCIAL_MEMBERS];
