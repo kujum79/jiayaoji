@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V979-20261231-恢复未安装时的浮动安装引导卡'
+        var APP_VER = 'V980-20270102-时令推荐+清冰箱角标+隐含过滤器'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -18261,6 +18261,94 @@ const SOLAR_TERMS_2026 = {
     '12-07': { name: '大雪', season: '冬', diet: '温补肾阳', foods: ['羊肉', '牛肉', '韭菜', '核桃'], dishes: ['羊肉炖萝卜', '核桃粥'], tip: '大雪时节，天气寒冷' },
     '12-22': { name: '冬至', season: '冬', diet: '温补养阳', foods: ['羊肉', '饺子', '汤圆', '糯米'], dishes: ['羊肉汤', '饺子', '汤圆'], tip: '冬至是一年中夜晚最长的一天' }
 };
+
+// ===== V980: 时令推荐函数（饮食文库→季节食 + 硬编码表 + 家常菜兜底） =====
+function getCurrentSolarTermInfo() {
+    var cur = String(window.__currentSolarTerm || '');
+    for (var md in SOLAR_TERMS_2026) {
+        if (SOLAR_TERMS_2026[md].name === cur) return SOLAR_TERMS_2026[md];
+    }
+    // 兜底：取最近节气
+    var d = new Date(), m = d.getMonth() + 1, day = d.getDate();
+    var best = null;
+    for (var md2 in SOLAR_TERMS_2026) {
+        var p = md2.split('-');
+        var mo = +p[0], da = +p[1];
+        if (m > mo || (m === mo && day >= da)) best = SOLAR_TERMS_2026[md2];
+    }
+    return best || { name: '冬至', season: '冬', diet: '温补', foods: ['羊肉'], dishes: ['羊肉汤'], tip: '' };
+}
+
+function getSeasonalRecipes() {
+    var info = getCurrentSolarTermInfo();
+    // 1. 硬编码节气菜名（已有 2-4 道）
+    var dishes = (info.dishes || []).slice(0, 3).map(function (d) {
+        return { name: d, reason: info.name + '应季 · ' + (info.tip || '暖身'), source: '节气硬编码' };
+    });
+    // 2. 不足 3 道 → 补同季节家常菜
+    if (dishes.length < 3) {
+        var fallback = {
+            '冬': [{ name: '白萝卜排骨汤', reason: '冬季暖身 · 软烂', source: '家常菜' }, { name: '小米红枣粥', reason: '冬季养胃 · 易做', source: '家常菜' }],
+            '春': [{ name: '春笋炒肉', reason: '春季应季 · 下饭', source: '家常菜' }, { name: '菠菜猪肝汤', reason: '春季养肝', source: '家常菜' }],
+            '夏': [{ name: '凉拌黄瓜', reason: '夏季清爽 · 快手', source: '家常菜' }, { name: '绿豆汤', reason: '夏季消暑', source: '家常菜' }],
+            '秋': [{ name: '莲藕排骨汤', reason: '秋季润肺 · 暖身', source: '家常菜' }, { name: '银耳羹', reason: '秋季润燥', source: '家常菜' }]
+        };
+        var fb = fallback[info.season] || fallback['冬'];
+        for (var i = 0; i < fb.length && dishes.length < 3; i++) dishes.push(fb[i]);
+    }
+    return dishes.slice(0, 3);
+}
+
+// ===== V981: 清冰箱临期检测（临期≤3天触发角标） =====
+function checkExpiringItems() {
+    try {
+        var fid = getFamilyId();
+        var items = JSON.parse(lsGet('fridgeItems') || '[]');
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        var expiring = [];
+        for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            if (!it || !it.expiryDate) continue;
+            var exp = new Date(it.expiryDate);
+            if (isNaN(exp.getTime())) continue;
+            var diffDays = Math.ceil((exp - today) / 86400000);
+            if (diffDays <= 3 && diffDays >= -7) {
+                expiring.push({ name: it.name, days: diffDays });
+            }
+        }
+        return expiring;
+    } catch (e) { return []; }
+}
+
+// ===== V982: 隐含过滤器（人数决定菜数，口味决定软烂/下饭） =====
+function applyFamilyFilter(dishes) {
+    var familySize = parseInt(lsGet('familySize') || '2', 10);
+    if (isNaN(familySize) || familySize < 1 || familySize > 6) familySize = 2;
+    // 人数 → 推荐菜数
+    var targetCount = familySize <= 2 ? 1 : (familySize <= 3 ? 2 : (familySize <= 5 ? 3 : 4));
+    // 口味偏好（从 familyMembers 提取）
+    var members = [];
+    try { members = JSON.parse(lsGet('familyMembers') || '[]'); } catch (e) {}
+    var hasElder = false, hasChild = false, hasSpicy = false;
+    for (var i = 0; i < members.length; i++) {
+        var m = members[i] || {};
+        var age = parseInt(m.age || '0', 10);
+        if (age >= 60) hasElder = true;
+        if (age > 0 && age <= 12) hasChild = true;
+        if (String(m.taste || '').indexOf('辣') >= 0) hasSpicy = true;
+    }
+    // 按人数截断
+    var out = dishes.slice(0, targetCount);
+    // 加隐含过滤器理由
+    for (var j = 0; j < out.length; j++) {
+        var tags = [familySize + '人量'];
+        if (hasElder) tags.push('软烂适老');
+        if (hasChild) tags.push('下饭适幼');
+        if (hasSpicy) tags.push('可加辣');
+        out[j].reason = (out[j].reason || '') + ' · ' + tags.join('·');
+    }
+    return out;
+}
 
 let familyData = JSON.parse(lsGet('familyData')) || [...DEFAULT_FAMILY, ...DEFAULT_SOCIAL_MEMBERS];
 let contactsData = JSON.parse(lsGet('contactsData')) || DEFAULT_CONTACTS;
