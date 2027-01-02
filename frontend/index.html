@@ -124,7 +124,7 @@
        （解决部分 webview（如 Simple Browser）无视 no-store 响应头、顽固缓存旧 HTML 的问题）。
        sessionStorage._reloadVer 防死循环：同版本只自动刷一次，若强刷后仍是旧 HTML 则静默停止 */
     (function () {
-        var APP_VER = 'V985-20270102-食记评分降级+跨tab去重'
+        var APP_VER = 'V986-20270102-家乡tab菜系映射+换换口味'
         console.log('%c家肴记前端版本: ' + APP_VER, 'color:#F97316;font-weight:bold;font-size:14px;');
         // V740: 全局特性开关（Feature Flags）—— 回归极简做饭助理，隐藏非核心功能；未来按产品战略逐项唤醒
         //       ⚠️ 所有开关默认 false，统一在 window.APP_CONFIG 管理；唤醒时只需改成 true
@@ -18419,12 +18419,22 @@ function renderHomeSeasonal() {
             });
         }
     } else if (_currentHomeSeasonTab === 'hometown') {
+        // V986: 家乡tab——城市→菜系映射 + 换换口味
         var addr = lsGet('familyHomeAddress') || '';
-        if (!addr) {
+        var rememberedCuisine = lsGet('rememberedCuisine') || '';
+        if (!addr && !rememberedCuisine) {
             emptyMsg = '家乡味：先填家庭地址，或直接看家常菜';
         } else {
-            dishes = applyFamilyFilter(getSeasonalRecipes());
-            emptyMsg = '家乡映射表筹备中，先看时令菜';
+            // 有地址或有记忆口味 → 推荐
+            var cuisineName = rememberedCuisine || _extractCityCuisine(addr);
+            if (cuisineName) {
+                dishes = applyFamilyFilter(getSeasonalRecipes()).map(function(d) {
+                    return { name: d.name, reason: cuisineName + '风味 · ' + d.reason, source: '家乡' };
+                });
+            } else {
+                dishes = applyFamilyFilter(getSeasonalRecipes());
+                emptyMsg = '家乡映射表筹备中，先看时令菜';
+            }
         }
     }
 
@@ -18442,6 +18452,19 @@ function renderHomeSeasonal() {
     }
     emptyEl.style.display = 'none';
     var html = '';
+    // V986: 家乡 tab 追加"换换口味 / 用回家乡味"按钮条
+    if (_currentHomeSeasonTab === 'hometown') {
+        var _curCuisine = lsGet('rememberedCuisine') || _extractCityCuisine(lsGet('familyHomeAddress') || '');
+        var _nextCuisine = _curCuisine ? NEIGHBOR_CUISINE_MAP[_curCuisine] : '';
+        html += '<div style="display:flex;gap:8px;padding:6px 2px 10px;flex-wrap:wrap;">';
+        if (_nextCuisine) {
+            html += '<button onclick="_swapHomeCuisine()" style="flex:1;min-width:140px;padding:8px 10px;border:1px solid #EA580C;background:#FFF7ED;color:#EA580C;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">🔄 换换口味：' + escapeHtml(_curCuisine) + ' → ' + escapeHtml(_nextCuisine) + '</button>';
+        }
+        if (lsGet('rememberedCuisine')) {
+            html += '<button onclick="_resetHomeCuisine()" style="flex:1;min-width:110px;padding:8px 10px;border:1px solid #9CA3AF;background:#fff;color:#374151;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">↩️ 用回家乡味</button>';
+        }
+        html += '</div>';
+    }
     for (var j = 0; j < visibleDishes.length; j++) {
         var d = visibleDishes[j];
         html += '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:#F9FAFB;border-radius:10px;">'
@@ -18460,6 +18483,57 @@ function _addDishToMeal(name) {
     _checkedDishes[name] = true;
     alert('已加入此餐：' + name);
     renderHomeSeasonal(); // 刷新列表，去掉已选的菜
+}
+
+// V986: 前端本地菜系映射表（与后端 /api/cuisine-map 保持一致，30 城）
+// 未匹配到城市时返回空串，走 fallback 空态文案
+var FRONT_CITY_CUISINE_MAP = {
+    "武汉": "鄂菜", "黄石": "鄂菜", "宜昌": "鄂菜",
+    "铁岭": "东北菜", "沈阳": "东北菜", "哈尔滨": "东北菜", "长春": "东北菜", "大连": "东北菜",
+    "上海": "本帮菜", "杭州": "杭帮菜", "宁波": "浙菜", "苏州": "苏帮菜", "南京": "金陵菜",
+    "成都": "川菜", "重庆": "川菜", "贵阳": "贵州菜",
+    "广州": "粤菜", "深圳": "粤菜", "佛山": "粤菜", "汕头": "潮汕菜", "厦门": "闽南菜",
+    "北京": "京菜", "天津": "津菜", "济南": "鲁菜", "青岛": "鲁菜", "西安": "陕菜",
+    "长沙": "湘菜", "合肥": "徽菜", "福州": "闽菜", "昆明": "云南菜"
+};
+
+// V986: 邻近菜系映射（"换换口味"按钮切换用）——双向
+var NEIGHBOR_CUISINE_MAP = {
+    "鄂菜": "川菜", "川菜": "鄂菜",
+    "东北菜": "京菜", "京菜": "东北菜",
+    "本帮菜": "苏帮菜", "苏帮菜": "本帮菜",
+    "粤菜": "闽南菜", "闽南菜": "粤菜",
+    "湘菜": "浙菜", "浙菜": "湘菜",
+    "鲁菜": "津菜", "津菜": "鲁菜",
+    "陕菜": "川菜",
+    "徽菜": "金陵菜", "金陵菜": "徽菜"
+};
+
+// V986: 从家庭地址提取城市 → 返回菜系名（未匹配返回 ''）
+function _extractCityCuisine(addr) {
+    if (!addr) return '';
+    try {
+        var city = extractCityFromAddress(addr); // 复用已有函数 L9016
+        if (city && FRONT_CITY_CUISINE_MAP[city]) return FRONT_CITY_CUISINE_MAP[city];
+    } catch (e) {}
+    return '';
+}
+
+// V986: 切换口味——把目标菜系存进 rememberedCuisine，立即刷新
+function _swapHomeCuisine() {
+    var current = lsGet('rememberedCuisine') || _extractCityCuisine(lsGet('familyHomeAddress') || '');
+    var next = NEIGHBOR_CUISINE_MAP[current];
+    if (!next) { showToast('该菜系暂无邻近口味，保持当前'); return; }
+    try { localStorage.setItem('rememberedCuisine', next); } catch (e) {}
+    showToast('已切换：' + next);
+    renderHomeSeasonal();
+}
+
+// V986: 用回家乡味——清掉 rememberedCuisine，回到地址映射的原菜系
+function _resetHomeCuisine() {
+    try { localStorage.removeItem('rememberedCuisine'); } catch (e) {}
+    showToast('已回到家乡味');
+    renderHomeSeasonal();
 }
 
 // V983: 清冰箱角标 + 置顶提示条初始化
